@@ -46,9 +46,24 @@ const cloudSave = createToyCloudSaveAdapter({ bridge: toy });
 - **内置防限流规范**：云存储按「内存读写 + 关键节点/切后台批量 `flush()`」，并内置 `307044` 抖动指数退避重试。
 - **全能力覆盖**：支持用户/作者/视频互动数据、云存储、跨作品共享存档（`sharedStorage`）、排行榜（1–5 榜位）、输入内容安全检测（`checkInputSafety`）、二维码与 App/Web 自适应保存图片、容器模式控制、摄像头/麦克风及充电档位解锁（`minPrice` 单位为分，建议 >= 1200）。
 
+### 3.1 安全区适配规范（`safeArea`）
+
+B 站 App 沉浸态下，顶部系统状态栏/右上角胶囊与底部互动条会压住页面边缘；**禁止用 `window.innerHeight` 或 `env(safe-area-inset-*)` 估算**，Web 端调用容器 API 会抛 `unsupported`，应按普通浏览器布局（`0px`）平滑降级：
+
+1. **首屏读取 + 动态监听**：启动时调用 `toy.getContainerState()`，同时注册 `toy.onContainerChange(state => ...)` 监听旋转/尺寸变化（返回取消函数并在卸载时释放）。`safeArea` 单位已是 CSS `px`，无需再除以 `devicePixelRatio`。
+2. **背景满屏 + 内容让行**：将 `safeArea.{top,right,bottom,left}` 写入 `:root` CSS 变量（`--toy-safe-top/right/bottom/left`，默认 `0px`），把 `padding-top: calc(... + var(--toy-safe-top))` 与 `padding-bottom: var(--toy-safe-bottom)` 加在内容视图/底栏/弹层内部，既保证背景菱格纹全屏铺满、无色块断层，又让所有按钮清晰留在安全区内。
+3. **避开右上角胶囊区**：容器右上角胶囊按钮区域不计入 `safeArea.top`，禁止将核心交互按钮（如设置、抽卡、关闭）放在屏幕右上角。
+
 ## 4. 提交流程（两段式预览确认）
 
 1. 运行 `npm run package:toy -- ...`（或 `npm run toy:check -- <dir|zip>`）。
 2. 先执行不带 `--yes` 的 `toy create <dir|zip> --json ...`（或 `toy update <id> <dir|zip> --json`）获取 `preview_url`。
 3. 人工在浏览器/B 站 App 核验预览效果并明确确认后，再带同参数与 `--yes` 提交审核。
 4. 发布后分享请使用 `https://www.bilibili.com/toy/<slug>/index.html`。
+
+## 5. 实战避坑清单（打包、预检与包体瘦身）
+
+1. **JSON 数据表必须使用 `new URL('../data/*.json', import.meta.url)` 加载**：若在 `src/main.js` 中写字符串 `fetch('./data/cards.json')`，`package-game.mjs` 的模块依赖图不会自动收录 `data/` 目录，导致上传 B 站预览后 JSON 404、脚本首屏报错且动态 UI 成空条。
+2. **严禁在 `style.css` 内联 SVG Data URI 中使用 `fill="url(%23id)"`**：`toy-preflight.mjs` 会把 `%23id` 误判为本地资源缺失（`missing-local-ref` ERROR）并阻断打包；统一改用纯色或多层渐变 `<path>` 替代 `<linearGradient>` 引用。
+3. **严格区分 `--target toy` 与 `--target standard`**：面向 B 站务必使用 `npm run package:toy`，自动平铺根目录、生成指纹 CSS/JS 并注入 `//s1.hdslb.com/bfs/seed/toy/app/sdk/toy-sdk.js`。
+4. **上传前必须巡检并清理死资产**：打包器 `assetMode: "all"` 会完整带上 `assets/`。从旧 2D 立牌/试用 `.glb`/多版本 UI 迭代升级后，务必删除零引用文件（旧 `.glb`、旧立牌、废弃卡面与未用贴图），确保打包产物远低于 50 MB 预算并加入单测 `!fs.existsSync(...)` 防回流。

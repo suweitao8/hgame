@@ -37,6 +37,12 @@ What `--target toy` enforces automatically:
    - All images `< 10,000 px` on both width and height; `--icon` PNG/JPEG `<= 512 KB` and `<= 1024x1024 px`; `--poster` PNG/JPEG (4:3 landscape preferred, e.g. `1200x900`).
    - Clean exclusion of `.git/`, `node_modules/`, `__MACOSX/`, `toy.yaml`, `assets.manifest.json`, `.md`, and raw DCC files.
 
+> **Packaging Pitfalls & Hygiene (Production Lessons)**:
+> - **Always use `--target toy` (`npm run package:toy`)** — never upload a `standard` release zip to Bilibili Toy (lacks flat root / contenthash / injected SDK script).
+> - **Static `new URL(...)` for JSON tables**: Load `fetch(new URL('../data/cards.json', import.meta.url))` instead of plain `fetch('./data/cards.json')`; string literals inside `fetch()` are not traced by `package-game.mjs`, causing missing `data/*.json` (404s / blank dynamic UI on Toy upload!).
+> - **No `url(%23id)` inside CSS `data:image/svg+xml`**: `<linearGradient id="x">` + `fill="url(%23x)"` in `style.css` fails `toy-preflight.mjs` (`missing-local-ref`). Use flat or layered hex fills inside inline SVG data URIs.
+> - **Prune dead assets before upload**: `package-game.mjs` defaults to `assetMode: "all"`. Remove obsolete `.glb` prototypes, replaced 2D cutouts, legacy UI sheets, and cut card portraits so the ZIP stays well below the 50 MB budget.
+
 Standalone preflight command:
 ```powershell
 npm run toy:check -- "<dir-or-zip>" --slug <slug> --poster cover.png --icon icon.png
@@ -75,6 +81,7 @@ await cloudSave.load();
 9. **Container Mode Verification**: `setContainerMode` Promise resolution does NOT mean the mode switched; subscribe with `onContainerChange` first and verify the emitted state. Mobile does not support `landscape` with `immersive: false`.
 10. **Charge Unlock (`charge_unlock`, whitelist-only)**: `minPrice` is in **fen (分)** (`1200` = 12 RMB; 6 RMB does NOT unlock content). Treat any `status !== 'ok'` as locked. On `onChargeUnlockChange`, update UI in-place — **NEVER `location.reload()`**.
 11. **Privacy (`toyOpenId`)**: Never log `toyOpenId` publicly or send it to third-party analytics.
+12. **Safe Area Adaptation (`#safe-area`, Bilibili App only)**: Never estimate with `window.innerHeight` or CSS `env(safe-area-inset-*)`. Call `toy.getContainerState()` on boot **and** subscribe with `toy.onContainerChange()` to read `state.safeArea` (`{ top, right, bottom, left }` in CSS px — do not divide by `devicePixelRatio`). Bind these to CSS variables (`--toy-safe-top/right/bottom/left`, `0px` fallback on Web where container methods throw `unsupported`) applied as **inner padding** on full-bleed views/bottom nav (`calc(1.4cqw + var(--toy-safe-top))`, `padding-bottom: var(--toy-safe-bottom)`) so backgrounds remain edge-to-edge while controls clear the system status bar and bottom interaction bar. Remember: the **top-right capsule button zone is NOT included in `safeArea`** — never place critical interactive buttons in the top-right corner.
 
 See [toy-sdk-api.md](references/toy-sdk-api.md) and [types/toy.d.ts](types/toy.d.ts) for every method signature and constraint.
 

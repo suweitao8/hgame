@@ -214,3 +214,23 @@ node scripts/verify-character-lods.mjs <low.glb>
   - `node scripts/package-game.mjs` audits every packaged `.ktx2`: uncompressed payloads or incomplete mip chains fail the package (`--allow-uncompressed-ktx2` opts out for development only).
 - **Install (optional, no PATH changes required)**: download a KTX-Software release, unzip anywhere, and point `.hgame.local.json` at it: `"toktxPath": "<path-to>/toktx.exe"`.
 - **Verify an artifact**: `inspectKtx2(buffer)` (exported by `scripts/lib/toktx.mjs`) reads the header and reports `vkFormat`, `levelCount`, `compressed`, `fullMipChain`; the release-gate tests (`tests/ktx2-release-gate.test.mjs`) cover the strict/non-strict and audit paths with a stub encoder.
+
+---
+
+## 6. 场景沙盘、原创视觉替换与包体瘦身实战规范
+
+以下规范沉淀自《皇室闯关（BHero）》实机打磨与全量原创改造经验，适用于多章节大厅展示、3D 战斗场景视觉统一及发布瘦身：
+
+### 6.1 大厅章节微缩沙盘构图与展示比例标准
+- **多章节沙盘锁定同一透视**：第 1/2/3/N 大关的大厅微缩沙盘必须统一使用**正前方对称 3/4 俯视方石底座视角**（底部石台前沿水平正对镜头、双塔位于后方左右角、中轴河流/瀑布垂直居中贯穿上下双桥）。严禁一关正视角、一关斜 45° 菱形混用，否则会出现视觉尺寸悬殊及 CSS 瀑布/雪花特效错位。
+- **展示尺寸与特效对齐**：9:16 移动端舞台中，`.arena-visual-wrap` 推荐设置为 `height: 96%; max-height: 66cqw; max-width: 80cqw`，保证沙盘饱满充盈上部展示区且不挤压下方关卡网格；叠加瀑布/水雾/飘落动画时，`left: 50%; transform: translateX(-50%)` 必须水平居中以严格贴合中轴水流。
+- **彩带与镂空背景精确扣底**：纯深蓝/纯白底沙盘在四边 BFS 泛洪去底后，需针对上方彩带/拱门形成的**封闭天空口袋区域**补充色相保护扣底（例如仅对 `B - R >= 24` 的纯深蓝天空像素扣透，保护建筑暗部暖色石墙），再做 `0.75px` 高斯抗锯齿边缘羽化并紧裁留 `4px` 透明边距。
+
+### 6.2 原创零版权 UI、程序化场景纹理与视觉统一
+- **纯 CSS 与 Canvas 2D 替代切图和旧版权 UI**：大厅网格/菱格底纹（`linear-gradient` 多层斜纹叠加放射辉光）与 3D 斜切高光按钮全部用纯 CSS 实现（零切图依赖、无畸变）；局内卡牌金属稀有度边框、无缝 3D 河水贴图与 3D 火焰/烟尘粒子直接用 Canvas 2D 运行时生成（`createCanvas` + `CanvasTexture`）。
+- **角色「服装—武器—攻击飞弹」色相统一**：程序化 3D 兵种（`procedural-characters`）的衣着主色、手持武器配饰色与远程投射物（`projectiles3d`）及命中光效须保持同色系对应（例如黑皮衣配钛银钢枪、绯红围巾法杖配绯红晶球、紫雷法袍配紫金双环雷球），避免“黑衣拿霓虹绿武器”等色相割裂，并以单元测试校验配色映射不回归。
+- **3D 与 2D/UI 分层清理**：当战场单位与建筑已切换为程序化 3D 模型后，移除场景对遗留 2D 纸片立牌贴图和旧 `.glb` 试用模型的构建引用，仅保留真实加载的地形法线/图集（如 `card_normal.jpg`、`page_normal.jpg`、`atlas.webp`、`tower_rubble.png`）。
+
+### 6.3 发布前死资产巡检与单测防回流
+- 每次大规模美术重构或打包前，按资产子目录统计体积并核查 `src/` / `index.html` / `style.css` 真实引用；清理废弃 `.glb`、旧 2D 立牌、`assets/vfx/`、删减卡面及冗余 `albedo` 大图，可使包体从 ~87 MB 降至 ~11 MB（低于 50 MB 预算线 `30%` 以内）。
+- 在项目单元测试（如 `tests/paper-terrain.test.mjs`）中明确加入 **`!fs.existsSync(legacyPath)`** 与**源码零遗留路径引用**断言，防止后续开发误引旧版/版权/臃肿资源回流。
