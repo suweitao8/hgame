@@ -141,6 +141,8 @@ function initSchema(db) {
       props_json TEXT NOT NULL DEFAULT '[]',
       personality_json TEXT NOT NULL DEFAULT '[]',
       research_json TEXT,
+      flow_voice TEXT NOT NULL DEFAULT '',
+      flow_voice_style TEXT NOT NULL DEFAULT '',
       sort_order INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
@@ -220,6 +222,14 @@ function initSchema(db) {
     );
   `);
 
+  const charCols = new Set(db.prepare('PRAGMA table_info(characters)').all().map(col => col.name));
+  if (!charCols.has('flow_voice')) {
+    db.exec(`ALTER TABLE characters ADD COLUMN flow_voice TEXT NOT NULL DEFAULT ''`);
+  }
+  if (!charCols.has('flow_voice_style')) {
+    db.exec(`ALTER TABLE characters ADD COLUMN flow_voice_style TEXT NOT NULL DEFAULT ''`);
+  }
+
   db.prepare(`INSERT OR IGNORE INTO meta (key, value) VALUES ('schemaVersion', '1')`).run();
 }
 
@@ -284,8 +294,8 @@ export function openAssetDb(dbPath) {
     const insertChar = db.prepare(`
       INSERT OR IGNORE INTO characters (
         id, name, gender, keywords_json, aliases_json, props_json, personality_json,
-        research_json, sort_order, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        research_json, flow_voice, flow_voice_style, sort_order, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
     const insertAsset = db.prepare(`
       INSERT OR IGNORE INTO character_assets (
@@ -307,6 +317,8 @@ export function openAssetDb(dbPath) {
           JSON.stringify(Array.isArray(entry.props) ? entry.props : []),
           JSON.stringify(Array.isArray(entry.personality) ? entry.personality : []),
           entry.research ? JSON.stringify(entry.research) : null,
+          typeof entry.flowVoice === 'string' ? entry.flowVoice : '',
+          typeof entry.flowVoiceStyle === 'string' ? entry.flowVoiceStyle : '',
           idx,
           now,
           now,
@@ -424,6 +436,8 @@ export function openAssetDb(dbPath) {
       props: parseJsonSafe(row.props_json, []),
       personality: parseJsonSafe(row.personality_json, []),
       ...(row.research_json ? { research: parseJsonSafe(row.research_json, null) } : {}),
+      flowVoice: row.flow_voice || '',
+      flowVoiceStyle: row.flow_voice_style || '',
       assets,
       generatedAssets,
       ...(row.created_at ? { createdAt: row.created_at } : {}),
@@ -466,8 +480,8 @@ export function openAssetDb(dbPath) {
     db.prepare(`
       INSERT INTO characters (
         id, name, gender, keywords_json, aliases_json, props_json, personality_json,
-        research_json, sort_order, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        research_json, flow_voice, flow_voice_style, sort_order, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       character.id,
       character.name,
@@ -477,6 +491,8 @@ export function openAssetDb(dbPath) {
       JSON.stringify(character.props || []),
       JSON.stringify(character.personality || []),
       character.research ? JSON.stringify(character.research) : null,
+      character.flowVoice || '',
+      character.flowVoiceStyle || '',
       minOrder - 1,
       now,
       now,
@@ -484,11 +500,32 @@ export function openAssetDb(dbPath) {
     return getCharacter(character.id);
   }
 
-  function renameCharacter(id, name) {
+  function updateCharacter(id, patch = {}) {
+    const sets = [];
+    const values = [];
+    if (patch.name !== undefined) {
+      sets.push('name = ?');
+      values.push(patch.name);
+    }
+    if (patch.flowVoice !== undefined) {
+      sets.push('flow_voice = ?');
+      values.push(patch.flowVoice);
+    }
+    if (patch.flowVoiceStyle !== undefined) {
+      sets.push('flow_voice_style = ?');
+      values.push(patch.flowVoiceStyle);
+    }
+    if (!sets.length) return getCharacter(id);
     const now = new Date().toISOString();
-    const info = db.prepare('UPDATE characters SET name = ?, updated_at = ? WHERE id = ?').run(name, now, id);
+    sets.push('updated_at = ?');
+    values.push(now, id);
+    const info = db.prepare(`UPDATE characters SET ${sets.join(', ')} WHERE id = ?`).run(...values);
     if (info.changes === 0) return null;
     return getCharacter(id);
+  }
+
+  function renameCharacter(id, name) {
+    return updateCharacter(id, { name });
   }
 
   function addCharacterReferenceAsset(characterId, { name, relPath, sha256 = '', bytes = 0 }) {
@@ -971,6 +1008,7 @@ export function openAssetDb(dbPath) {
     getCharacter,
     findCharacterByName,
     insertCharacter,
+    updateCharacter,
     renameCharacter,
     addCharacterReferenceAsset,
     deleteCharacterReferenceAsset,

@@ -9,6 +9,7 @@ import sharp from 'sharp';
 import { openAssetDb, resolveDefaultDbPath } from './asset-db.mjs';
 import { buildCharacterSheetPrompt } from './character-image-prompt.mjs';
 import { researchCharacterOnline } from './character-research.mjs';
+import { GOOGLE_FLOW_VOICES, GOOGLE_FLOW_VOICE_MAP } from './google-flow-voices.mjs';
 
 const IMAGE_EXTENSIONS = new Set(['.svg', '.png', '.jpg', '.jpeg', '.webp', '.gif']);
 const MODEL_EXTENSIONS = new Set(['.glb']);
@@ -455,6 +456,36 @@ export function createAssetHandler({
     return result;
   }
 
+  function parseFlowVoicePatch(input, { defaults = false } = {}) {
+    const patch = {};
+    if (input.flowVoice !== undefined) {
+      if (input.flowVoice === null || input.flowVoice === '') {
+        patch.flowVoice = '';
+      } else if (typeof input.flowVoice === 'string' && GOOGLE_FLOW_VOICE_MAP.has(input.flowVoice.trim())) {
+        patch.flowVoice = input.flowVoice.trim();
+      } else {
+        throw new Error('BAD_FLOW_VOICE');
+      }
+    } else if (defaults) {
+      patch.flowVoice = '';
+    }
+
+    if (input.flowVoiceStyle !== undefined) {
+      if (input.flowVoiceStyle === null || input.flowVoiceStyle === '') {
+        patch.flowVoiceStyle = '';
+      } else if (typeof input.flowVoiceStyle === 'string') {
+        const style = input.flowVoiceStyle.trim();
+        if (style.length > 240 || /[\x00-\x1f\x7f]/.test(style)) throw new Error('BAD_FLOW_VOICE_STYLE');
+        patch.flowVoiceStyle = style;
+      } else {
+        throw new Error('BAD_FLOW_VOICE_STYLE');
+      }
+    } else if (defaults) {
+      patch.flowVoiceStyle = '';
+    }
+    return patch;
+  }
+
   async function createCharacter(input) {
     return withMutationLock(async () => {
       if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('BAD_BODY');
@@ -474,6 +505,7 @@ export function createAssetHandler({
       const personality = cleanUniqueStringList(input.personality);
       const research = input.research === undefined ? null : cleanResearch(input.research);
       if (input.research !== undefined && input.research !== null && !research) throw new Error('BAD_RESEARCH');
+      const voicePatch = parseFlowVoicePatch(input, { defaults: true });
 
       const db = await ensureDbReady();
       if (db.findCharacterByName(name)) {
@@ -488,6 +520,7 @@ export function createAssetHandler({
         aliases,
         props,
         personality,
+        ...voicePatch,
         ...(research ? { research } : {}),
       });
       await syncCatalogSnapshot(db);
@@ -496,32 +529,47 @@ export function createAssetHandler({
     });
   }
 
-  async function renameCharacter(idValue, input) {
+  async function updateCharacter(idValue, input) {
     return withMutationLock(async () => {
       const characterId = safeCharacterId(idValue);
       if (!characterId) throw new Error('BAD_CHARACTER');
       if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('BAD_BODY');
-      const name = typeof input.name === 'string' ? input.name.trim() : '';
-      if (!name || name.length > 64 || /[\x00-\x1f\x7f]/.test(name)) throw new Error('BAD_NAME');
+
+      const hasName = input.name !== undefined;
+      const hasVoice = input.flowVoice !== undefined;
+      const hasVoiceStyle = input.flowVoiceStyle !== undefined;
+      if (!hasName && !hasVoice && !hasVoiceStyle) throw new Error('BAD_BODY');
+
+      const patch = parseFlowVoicePatch(input);
+      if (hasName) {
+        const name = typeof input.name === 'string' ? input.name.trim() : '';
+        if (!name || name.length > 64 || /[\x00-\x1f\x7f]/.test(name)) throw new Error('BAD_NAME');
+        patch.name = name;
+      }
 
       const db = await ensureDbReady();
       const existing = db.getCharacter(characterId);
       if (!existing) throw new Error('CHARACTER_NOT_FOUND');
 
-      const duplicate = db.findCharacterByName(name);
-      if (duplicate && duplicate.id !== characterId) {
-        throw new Error('NAME_EXISTS');
+      if (patch.name !== undefined) {
+        const duplicate = db.findCharacterByName(patch.name);
+        if (duplicate && duplicate.id !== characterId) {
+          throw new Error('NAME_EXISTS');
+        }
       }
 
-      if (existing.name === name) {
+      const unchanged = Object.entries(patch).every(([key, value]) => existing[key] === value);
+      if (unchanged) {
         return { ok: true, character: existing };
       }
 
-      const character = db.renameCharacter(characterId, name);
+      const character = db.updateCharacter(characterId, patch);
       await syncCatalogSnapshot(db);
       indexPromise = null;
-      for (const job of generationJobs.values()) {
-        if (job.characterId === characterId) job.characterName = character.name;
+      if (patch.name !== undefined) {
+        for (const job of generationJobs.values()) {
+          if (job.characterId === characterId) job.characterName = character.name;
+        }
       }
       return { ok: true, character };
     });
@@ -1045,6 +1093,8 @@ export function createAssetHandler({
             props: cleanStringList(entry.props),
             personality: cleanStringList(entry.personality),
             research: cleanResearch(entry.research),
+            flowVoice: GOOGLE_FLOW_VOICE_MAP.has(entry.flowVoice) ? entry.flowVoice : '',
+            flowVoiceStyle: cleanText(entry.flowVoiceStyle),
             assets,
             generatedAssets,
             models,
@@ -1226,6 +1276,16 @@ export function createAssetHandler({
       return;
     }
 
+    if (url.pathname === '/api/flow-voices') {
+      if (request.method !== 'GET') {
+        response.writeHead(405, { Allow: 'GET, OPTIONS' });
+        response.end('Method Not Allowed');
+        return;
+      }
+      sendJson(response, 200, { ok: true, voices: GOOGLE_FLOW_VOICES });
+      return;
+    }
+
     if (url.pathname === '/api/characters/research') {
       if (request.method !== 'POST') {
         response.writeHead(405, { Allow: 'POST, OPTIONS' });
@@ -1300,6 +1360,8 @@ export function createAssetHandler({
             BAD_GENDER: [400, '性别只能填写男或女，或留空等待 AI 判断。'],
             BAD_LIST: [400, '辅助关键词、别名、道具和性格必须使用列表格式。'],
             BAD_RESEARCH: [400, 'AI 搜索资料格式不正确。'],
+            BAD_FLOW_VOICE: [400, '请选择有效的 Google Flow 音色。'],
+            BAD_FLOW_VOICE_STYLE: [400, 'Flow 演出提示词格式不合法或超过 240 个字符。'],
             NAME_EXISTS: [409, '已经存在同名角色。'],
           };
           const [status, message] = errors[code] || [500, '新增角色失败。'];
@@ -1322,7 +1384,7 @@ export function createAssetHandler({
             : (input && typeof input === 'object' && !Array.isArray(input)
               ? (input.characterId ?? input.id ?? url.searchParams.get('characterId'))
               : url.searchParams.get('characterId'));
-          sendJson(response, 200, await renameCharacter(characterId, input));
+          sendJson(response, 200, await updateCharacter(characterId, input));
         } catch (error) {
           const code = error?.message || 'ERROR';
           const errors = {
@@ -1331,10 +1393,12 @@ export function createAssetHandler({
             BAD_BODY: [400, '请填写有效的角色资料。'],
             BAD_CHARACTER: [400, '角色编号不合法。'],
             BAD_NAME: [400, '角色名称不能为空，且不能超过 64 个字符。'],
+            BAD_FLOW_VOICE: [400, '请选择有效的 Google Flow 音色。'],
+            BAD_FLOW_VOICE_STYLE: [400, 'Flow 演出提示词格式不合法或超过 240 个字符。'],
             CHARACTER_NOT_FOUND: [404, '找不到该角色。'],
             NAME_EXISTS: [409, '已经存在同名角色。'],
           };
-          const [status, message] = errors[code] || [500, '角色改名失败。'];
+          const [status, message] = errors[code] || [500, '更新角色资料失败。'];
           sendJson(response, status, { error: code, message });
         }
         return;

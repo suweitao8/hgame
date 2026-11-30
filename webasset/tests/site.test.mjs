@@ -136,6 +136,8 @@ test('new character creation needs only a name and initializes other fields empt
       const { character } = await response.json();
       assert.equal(character.name, '新角色');
       assert.equal(character.gender, '');
+      assert.equal(character.flowVoice, '');
+      assert.equal(character.flowVoiceStyle, '');
       assert.deepEqual(character.keywords, []);
       assert.deepEqual(character.aliases, []);
       assert.deepEqual(character.props, []);
@@ -566,5 +568,55 @@ test('characters prioritize missing-reference and newly created entries at the t
       payload.items.map(item => item.name),
       ['New Newer', 'Seeded NoRef', 'New Older', 'Seeded A', 'Seeded B'],
     );
+  });
+});
+
+test('Google Flow voices API exposes 30 presets and PATCH /api/characters/:id persists flowVoice and flowVoiceStyle', async t => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'webasset-flow-voice-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const assetRoot = path.join(dir, 'assets');
+  const catalogFile = path.join(assetRoot, 'characters', 'index.json');
+  await mkdir(path.dirname(catalogFile), { recursive: true });
+  await writeFile(catalogFile, JSON.stringify({
+    schemaVersion: 3,
+    characters: [{ id: 'hero-voice', name: '鸣人', props: [], personality: [], assets: [], generatedAssets: [] }],
+  }));
+
+  await withServer({ siteRoot: root, imageRoot: assetRoot, characterCatalog: catalogFile }, async base => {
+    const voicesRes = await fetch(base + '/api/flow-voices');
+    assert.equal(voicesRes.status, 200);
+    const voicesPayload = await voicesRes.json();
+    assert.equal(voicesPayload.ok, true);
+    assert.equal(voicesPayload.voices.length, 30);
+    for (const v of voicesPayload.voices) {
+      assert.ok(v.id && ['male', 'female'].includes(v.gender) && v.traitEn && v.traitZh);
+    }
+
+    const patchRes = await fetch(base + '/api/characters/hero-voice', {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        flowVoice: 'Fenrir',
+        flowVoiceStyle: 'loud passionate anime teen boy',
+      }),
+    });
+    assert.equal(patchRes.status, 200);
+    const patched = (await patchRes.json()).character;
+    assert.equal(patched.flowVoice, 'Fenrir');
+    assert.equal(patched.flowVoiceStyle, 'loud passionate anime teen boy');
+
+    const assetsRes = await fetch(base + '/api/assets?category=characters:all&limit=120');
+    assert.equal(assetsRes.status, 200);
+    const listed = (await assetsRes.json()).items.find(item => item.id === 'hero-voice');
+    assert.equal(listed.flowVoice, 'Fenrir');
+    assert.equal(listed.flowVoiceStyle, 'loud passionate anime teen boy');
+
+    const badVoiceRes = await fetch(base + '/api/characters/hero-voice', {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ flowVoice: 'NotARealVoice' }),
+    });
+    assert.equal(badVoiceRes.status, 400);
+    assert.equal((await badVoiceRes.json()).error, 'BAD_FLOW_VOICE');
   });
 });

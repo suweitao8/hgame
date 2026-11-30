@@ -1,0 +1,1320 @@
+import { apiRequestJson } from './hgame-shared.js';
+import { groupDramaShotsByScene } from './hgame-drama-scene-state.mjs';
+import { readDramaSelection, restoreDramaChapter, writeDramaSelection } from './hgame-drama-selection.mjs';
+import { characterCategory, characterCategoryLabel, compareChapterCharacters, compareCharactersByCategory } from './hgame-drama-character-class.mjs';
+
+const dramaView = document.querySelector('#drama-view');
+const bodyGrid = document.querySelector('#drama-body-grid');
+const projectSelect = document.querySelector('#drama-project-select');
+const prevChapterBtn = document.querySelector('#drama-ch-prev');
+const nextChapterBtn = document.querySelector('#drama-ch-next');
+const chapterSearchInput = document.querySelector('#drama-chapter-search');
+const chapterDropdown = document.querySelector('#drama-chapter-dropdown');
+const statusEl = document.querySelector('#drama-status');
+const sidebarContent = document.querySelector('#drama-sidebar-content');
+const stageBody = document.querySelector('#drama-stage-body');
+const chapterPreviewBtn = document.querySelector('#drama-chapter-preview');
+const chapterPreviewDialog = document.querySelector('#drama-chapter-preview-dialog');
+const chapterPreviewText = document.querySelector('#drama-chapter-preview-text');
+const chapterPreviewConfirm = document.querySelector('#drama-chapter-preview-confirm');
+const subtabBtns = [...document.querySelectorAll('#drama-view .drama-subtab')];
+const selection = readDramaSelection();
+let projectRequestId = 0;
+let chapterRequestId = 0;
+let previewingStoryboard = null;
+
+const CHAPTER_STATUS_LABELS = {
+  unstarted: '未开始',
+  outlined: '已拆场',
+  storyboarded: '分镜定稿',
+  imaging: '出图中',
+  producing: '视频/配音',
+  done: '成片',
+};
+
+const state = {
+  initialized: false,
+  projects: [],
+  activeSlug: '',
+  bundle: null, // { project, chapters, characters, scenes, props, glossary }
+  subtab: selection.tab,
+  charFilter: '',
+  selectedCharId: '',
+  selectedVariantId: '',
+  flowVoices: [],
+  flowVoicesLoaded: false,
+  sceneFilter: '',
+  selectedSceneId: '',
+  selectedSceneStateId: '',
+  propFilter: '',
+  selectedPropId: '',
+  sbChapterId: null,
+  chapterLoading: false,
+  chapterLoaded: false,
+  storyboard: null, // { exists, chapterId, title, scenes, shots }
+  sbSourceText: '',
+  sbCurrentLine: null, // 正文页点击钉住的行号（按显示段落顺序编号）
+};
+
+function esc(value) {
+  return String(value ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+}
+
+function setStatus(msg, isError = false) {
+  if (!statusEl) return;
+  statusEl.textContent = msg || '';
+  statusEl.style.color = isError ? '#f29b9b' : '';
+}
+
+function rememberSelection() {
+  if (state.activeSlug) {
+    selection.projectId = state.activeSlug;
+    if (state.sbChapterId !== null) selection.chapters[state.activeSlug] = state.sbChapterId;
+  }
+  selection.tab = state.subtab;
+  writeDramaSelection(selection);
+}
+
+async function loadProjects() {
+  setStatus('加载项目中…');
+  try {
+    const data = await apiRequestJson('/api/drama/projects');
+    state.projects = Array.isArray(data.projects) ? data.projects : [];
+    renderProjectSelector();
+    if (state.projects.length === 0) {
+      state.activeSlug = '';
+      state.bundle = null;
+      setStatus('暂无漫剧项目');
+      render();
+      return;
+    }
+    const target = state.projects.find((project) => project.id === selection.projectId)?.id
+      ?? state.projects[0].id;
+    await loadProjectBundle(target);
+  } catch (err) {
+    setStatus(err.message, true);
+  }
+}
+
+async function loadProjectBundle(slug) {
+  if (!slug) return;
+  const requestId = ++projectRequestId;
+  setStatus(`加载 ${slug}…`);
+  try {
+    const data = await apiRequestJson(`/api/drama/projects/${encodeURIComponent(slug)}`);
+    if (requestId !== projectRequestId) return;
+    ++chapterRequestId;
+    state.activeSlug = slug;
+    state.bundle = data;
+    state.storyboard = null;
+    state.sbSourceText = '';
+    state.sbCurrentLine = null;
+    state.chapterLoading = false;
+    state.chapterLoaded = false;
+    state.selectedCharId = data.characters?.[0]?.id || '';
+    state.selectedVariantId = '';
+    state.selectedSceneId = data.scenes?.[0]?.id || '';
+    state.selectedSceneStateId = '';
+    state.sbChapterId = restoreDramaChapter(data.chapters || [], selection.chapters[slug]);
+    if (projectSelect) projectSelect.value = slug;
+    if (state.sbChapterId !== null) {
+      await loadStoryboard(state.sbChapterId);
+    } else {
+      rememberSelection();
+      syncChapterPickerInput();
+      setStatus('');
+      render();
+    }
+  } catch (err) {
+    if (requestId !== projectRequestId) return;
+    if (projectSelect) projectSelect.value = state.activeSlug;
+    setStatus(err.message, true);
+  }
+}
+
+function formatChapterLabel(ch) {
+  if (!ch) return '';
+  return `#${String(ch.chapter_id).padStart(3, '0')} ${ch.title}`;
+}
+
+function syncChapterPickerInput() {
+  const chapters = state.bundle?.chapters || [];
+  const idx = chapters.findIndex((c) => Number(c.chapter_id) === Number(state.sbChapterId));
+  const cur = idx >= 0 ? chapters[idx] : chapters[0];
+  if (chapterSearchInput) {
+    chapterSearchInput.value = cur ? formatChapterLabel(cur) : '';
+  }
+  if (prevChapterBtn) prevChapterBtn.disabled = idx <= 0;
+  if (nextChapterBtn) nextChapterBtn.disabled = idx < 0 || idx >= chapters.length - 1;
+}
+
+function getMatchedChapters(query) {
+  const chapters = state.bundle?.chapters || [];
+  const q = String(query || '').trim().toLowerCase();
+  if (!q) return chapters;
+  return chapters.filter((c) => {
+    const hay = `${c.chapter_id} ${String(c.chapter_id).padStart(3, '0')} ${c.title}`.toLowerCase();
+    return hay.includes(q);
+  });
+}
+
+function closeChapterDropdown({ restore = true } = {}) {
+  if (chapterDropdown) chapterDropdown.hidden = true;
+  if (restore) syncChapterPickerInput();
+}
+
+function selectChapterFromPicker(chapterId) {
+  void loadStoryboard(chapterId);
+  closeChapterDropdown({ restore: true });
+}
+
+function renderChapterDropdown(query = '') {
+  if (!chapterDropdown || !state.bundle) return;
+  const matched = getMatchedChapters(query);
+  if (matched.length === 0) {
+    chapterDropdown.innerHTML = '<div class="drama-chapter-empty">无匹配章节</div>';
+    chapterDropdown.hidden = false;
+    return;
+  }
+  chapterDropdown.innerHTML = matched
+    .map((c) => {
+      const active = Number(c.chapter_id) === Number(state.sbChapterId);
+      const badge = c.shotCount ? `${c.shotCount}镜` : (CHAPTER_STATUS_LABELS[c.status] || '未开始');
+      return `<button type="button" class="drama-chapter-option ${active ? 'is-active' : ''}" data-pick-ch="${c.chapter_id}">
+        <span class="drama-chapter-option-title">#${String(c.chapter_id).padStart(3, '0')} ${esc(c.title)}</span>
+        <span class="drama-badge">${esc(badge)}</span>
+      </button>`;
+    })
+    .join('');
+  chapterDropdown.hidden = false;
+  chapterDropdown.querySelector('.is-active')?.scrollIntoView({ block: 'nearest' });
+  chapterDropdown.querySelectorAll('[data-pick-ch]').forEach((btn) => {
+    btn.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      selectChapterFromPicker(Number(btn.dataset.pickCh));
+    });
+  });
+}
+
+function renderProjectSelector() {
+  if (!projectSelect) return;
+  if (state.projects.length === 0) {
+    projectSelect.innerHTML = '<option value="">无项目</option>';
+    return;
+  }
+  projectSelect.innerHTML = state.projects
+    .map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`)
+    .join('');
+  if (state.activeSlug) projectSelect.value = state.activeSlug;
+}
+
+function syncSubtabButtons() {
+  for (const btn of subtabBtns) {
+    const active = btn.dataset.dramaTab === state.subtab;
+    btn.setAttribute('aria-selected', String(active));
+    btn.tabIndex = active ? 0 : -1;
+  }
+}
+
+function setSubtab(tab, { preserveSelection = false } = {}) {
+  state.subtab = tab;
+  syncSubtabButtons();
+  rememberSelection();
+  if (!preserveSelection && state.bundle) {
+    const { isCurrentChar, isCurrentScene, isCurrentProp, isStoryboardChar, isStoryboardScene, isStoryboardProp } = getCurrentChapterMatchSets();
+    if (tab === 'characters') {
+      const curChars = (state.bundle.characters || [])
+        .filter(isCurrentChar)
+        .sort((a, b) => compareChapterCharacters(a, b, isStoryboardChar));
+      if (curChars.length && !curChars.some((c) => c.id === state.selectedCharId)) {
+        state.selectedCharId = curChars[0].id;
+        state.selectedVariantId = '';
+        state.charRenaming = false;
+      }
+    } else if (tab === 'scenes') {
+      const curScenes = (state.bundle.scenes || [])
+        .filter(isCurrentScene)
+        .sort((a, b) => (Number(isStoryboardScene(b)) - Number(isStoryboardScene(a))) || ((b.appearances || 0) - (a.appearances || 0)));
+      if (curScenes.length && !curScenes.some((s) => s.id === state.selectedSceneId)) {
+        state.selectedSceneId = curScenes[0].id;
+        state.selectedSceneStateId = '';
+      }
+    } else if (tab === 'props') {
+      const curProps = (state.bundle.props || [])
+        .filter(isCurrentProp)
+        .sort((a, b) => Number(isStoryboardProp(b)) - Number(isStoryboardProp(a)));
+      if (curProps.length && !curProps.some((p) => p.id === state.selectedPropId)) {
+        state.selectedPropId = curProps[0].id;
+      }
+    }
+  }
+  if ((tab === 'storyboard' || tab === 'source') && state.sbChapterId !== null && !state.chapterLoaded && !state.chapterLoading) {
+    void loadStoryboard(state.sbChapterId);
+    return;
+  }
+  render();
+}
+
+async function loadStoryboard(chapterId) {
+  const slug = state.activeSlug;
+  const id = Number(chapterId);
+  if (!slug || !Number.isSafeInteger(id) || id < 1) return;
+  if (id === state.sbChapterId && (state.chapterLoading || state.chapterLoaded)) return;
+  const requestId = ++chapterRequestId;
+  state.sbChapterId = id;
+  state.storyboard = null;
+  state.sbSourceText = '';
+  state.sbCurrentLine = null;
+  state.chapterLoading = true;
+  state.chapterLoaded = false;
+  state.sbDirty = false;
+  rememberSelection();
+  syncChapterPickerInput();
+  setStatus(`读取第 ${id} 章分镜与正文…`);
+  render();
+  try {
+    const project = `/api/drama/projects/${encodeURIComponent(slug)}`;
+    const [sb, src] = await Promise.all([
+      apiRequestJson(`${project}/storyboards/${id}`),
+      apiRequestJson(`${project}/chapters/${id}/source`).catch(() => ({ text: '' })),
+    ]);
+    if (requestId !== chapterRequestId) return;
+    state.storyboard = sb;
+    state.sbSourceText = src?.text || '';
+    state.chapterLoading = false;
+    state.chapterLoaded = true;
+    setStatus('');
+    render();
+  } catch (err) {
+    if (requestId !== chapterRequestId) return;
+    state.chapterLoading = false;
+    setStatus(err.message, true);
+    render();
+  }
+}
+
+function getCurrentChapterMatchSets() {
+  const chMeta = state.bundle?.chapters?.find((c) => Number(c.chapter_id) === Number(state.sbChapterId));
+  const charNames = new Set(chMeta?.characters_present || []);
+  const locNames = new Set(chMeta?.locations_present || []);
+  const srcText = state.sbSourceText || '';
+
+  const sbCharIds = new Set();
+  const sbSceneIds = new Set();
+  const sbPropIds = new Set();
+  for (const sc of state.storyboard?.scenes || []) {
+    if (sc?.locationId) sbSceneIds.add(sc.locationId);
+    const sid = String(sc?.sceneStateId || '').split(':')[0];
+    if (sid) sbSceneIds.add(sid);
+  }
+  for (const sh of state.storyboard?.shots || []) {
+    const sid = String(sh?.sceneStateId || '').split(':')[0];
+    if (sid) sbSceneIds.add(sid);
+    for (const b of sh?.characterIds || []) {
+      const cid = typeof b === 'string' ? b : b?.characterId;
+      if (cid) sbCharIds.add(cid);
+    }
+    for (const pid of sh?.propIds || []) {
+      if (pid) sbPropIds.add(String(pid));
+    }
+  }
+
+  const matchEntity = (item, set) => {
+    if (set.has(item.name)) return true;
+    const aliases = Array.isArray(item.aliases) ? item.aliases : [];
+    for (const a of aliases) {
+      if (set.has(a)) return true;
+    }
+    if (srcText) {
+      if (item.name && srcText.includes(item.name)) return true;
+      for (const a of aliases) {
+        if (a && srcText.includes(a)) return true;
+      }
+    }
+    return false;
+  };
+
+  return {
+    isStoryboardChar: (c) => sbCharIds.has(c.id),
+    isStoryboardScene: (s) => sbSceneIds.has(s.id),
+    isStoryboardProp: (p) => sbPropIds.has(p.id),
+    isCurrentChar: (c) => sbCharIds.has(c.id) || matchEntity(c, charNames),
+    isCurrentScene: (s) => sbSceneIds.has(s.id) || matchEntity(s, locNames),
+    isCurrentProp: (p) => sbPropIds.has(p.id) || matchEntity(p, new Set()),
+  };
+}
+
+function render() {
+  syncChapterPreview();
+  const needsSidebar = state.subtab === 'characters' || state.subtab === 'scenes' || state.subtab === 'props';
+  const sidebarEl = dramaView?.querySelector('.drama-sidebar');
+  if (sidebarEl) sidebarEl.hidden = !needsSidebar;
+  bodyGrid?.classList.toggle('no-sidebar', !needsSidebar);
+  stageBody?.classList.toggle('is-source', state.subtab === 'source');
+
+  if (!state.bundle) {
+    if (sidebarContent) sidebarContent.innerHTML = '';
+    if (stageBody) {
+      stageBody.innerHTML = '<div class="hgame-empty">暂无漫剧项目，请使用导入接口或脚本导入小说素材包。</div>';
+    }
+    return;
+  }
+  if (needsSidebar) {
+    renderSidebar();
+  } else if (sidebarContent) {
+    sidebarContent.innerHTML = '';
+  }
+
+  if (state.chapterLoading && !needsSidebar) {
+    stageBody.innerHTML = '';
+    return;
+  }
+  if (state.subtab === 'characters') renderCharactersStage();
+  else if (state.subtab === 'scenes') renderScenesStage();
+  else if (state.subtab === 'props') renderPropsStage();
+  else if (state.subtab === 'source') renderSourceStage();
+  else renderStoryboardStage();
+}
+
+function renderSidebar() {
+  if (!sidebarContent || !state.bundle) return;
+  const { characters, scenes, props } = state.bundle;
+  const { isCurrentChar, isCurrentScene, isCurrentProp, isStoryboardChar, isStoryboardScene, isStoryboardProp } = getCurrentChapterMatchSets();
+
+  if (state.subtab === 'characters') {
+    const q = state.charFilter.trim().toLowerCase();
+    const list = characters.filter((c) => {
+      if (!q) return true;
+      const aliases = (c.aliases || []).join(' ').toLowerCase();
+      return c.name.toLowerCase().includes(q) || (c.role || '').toLowerCase().includes(q) || aliases.includes(q);
+    });
+    const inChapter = list
+      .filter(isCurrentChar)
+      .sort((a, b) => compareChapterCharacters(a, b, isStoryboardChar));
+    const others = list.filter((c) => !isCurrentChar(c)).sort(compareCharactersByCategory);
+    // 右侧只放分类标签（人类 / 妖兽 / 群像），不再显示定位、分镜或章数角标。
+    const renderCharBtn = (c) => `
+      <button type="button" class="drama-side-btn ${c.id === state.selectedCharId ? 'is-active' : ''}" data-char-id="${esc(c.id)}">
+        <span>${esc(c.name)}</span>
+        <span class="drama-badge is-category" data-category="${characterCategory(c)}">${characterCategoryLabel(c)}</span>
+      </button>
+    `;
+    sidebarContent.innerHTML = `
+      <div class="drama-side-tools">
+        <input id="drama-char-search" class="drama-input" type="search" placeholder="搜角色…" value="${esc(state.charFilter)}">
+      </div>
+      ${inChapter.length ? `
+        <div class="drama-side-section">
+          <div class="drama-side-label">第 ${state.sbChapterId} 章涉及 (${inChapter.length})</div>
+          <div class="drama-side-list">${inChapter.map(renderCharBtn).join('')}</div>
+        </div>
+      ` : ''}
+      <div class="drama-side-section">
+        <div class="drama-side-label">${inChapter.length ? `其他角色 (${others.length})` : `全部角色 (${others.length})`}</div>
+        <div class="drama-side-list">${others.map(renderCharBtn).join('')}</div>
+      </div>
+    `;
+    sidebarContent.querySelector('#drama-char-search')?.addEventListener('input', (e) => {
+      state.charFilter = e.target.value;
+      renderSidebar();
+    });
+    sidebarContent.querySelectorAll('[data-char-id]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.selectedCharId = btn.dataset.charId;
+        state.selectedVariantId = '';
+        render();
+      });
+    });
+    return;
+  }
+
+  if (state.subtab === 'scenes') {
+    const q = state.sceneFilter.trim().toLowerCase();
+    const list = scenes.filter((s) => {
+      if (!q) return true;
+      const aliases = (s.aliases || []).join(' ').toLowerCase();
+      return s.name.toLowerCase().includes(q) || (s.desc || '').toLowerCase().includes(q) || aliases.includes(q);
+    });
+    const inChapter = list
+      .filter(isCurrentScene)
+      .sort((a, b) => (Number(isStoryboardScene(b)) - Number(isStoryboardScene(a))) || ((b.appearances || 0) - (a.appearances || 0)));
+    const others = list.filter((s) => !isCurrentScene(s)).sort((a, b) => (b.appearances || 0) - (a.appearances || 0));
+    const renderSceneBtn = (s, current) => {
+      const badgeText = current ? (isStoryboardScene(s) ? '分镜' : '本章') : `${s.appearances || 0}章`;
+      return `
+      <button type="button" class="drama-side-btn ${s.id === state.selectedSceneId ? 'is-active' : ''}" data-scene-id="${esc(s.id)}">
+        <span>${esc(s.name)}</span>
+        <span class="drama-badge ${current ? 'is-current' : ''}">${badgeText}</span>
+      </button>
+    `;
+    };
+    sidebarContent.innerHTML = `
+      <div class="drama-side-tools">
+        <input id="drama-scene-search" class="drama-input" type="search" placeholder="搜场景…" value="${esc(state.sceneFilter)}">
+      </div>
+      ${inChapter.length ? `
+        <div class="drama-side-section">
+          <div class="drama-side-label">第 ${state.sbChapterId} 章涉及 (${inChapter.length})</div>
+          <div class="drama-side-list">${inChapter.map((s) => renderSceneBtn(s, true)).join('')}</div>
+        </div>
+      ` : ''}
+      <div class="drama-side-section">
+        <div class="drama-side-label">${inChapter.length ? `其他场景 (${others.length})` : `全部场景 (${others.length})`}</div>
+        <div class="drama-side-list">${others.map((s) => renderSceneBtn(s, false)).join('')}</div>
+      </div>
+    `;
+    sidebarContent.querySelector('#drama-scene-search')?.addEventListener('input', (e) => {
+      state.sceneFilter = e.target.value;
+      renderSidebar();
+    });
+    sidebarContent.querySelectorAll('[data-scene-id]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.selectedSceneId = btn.dataset.sceneId;
+        state.selectedSceneStateId = '';
+        render();
+      });
+    });
+    return;
+  }
+
+  if (state.subtab === 'props') {
+    const propList = Array.isArray(props) ? props : [];
+    const q = state.propFilter.trim().toLowerCase();
+    const list = propList.filter((p) => {
+      if (!q) return true;
+      const aliases = (p.aliases || []).join(' ').toLowerCase();
+      return p.name.toLowerCase().includes(q) || (p.category || '').toLowerCase().includes(q) || (p.desc || '').toLowerCase().includes(q) || aliases.includes(q);
+    });
+    const inChapter = list.filter(isCurrentProp).sort((a, b) => Number(isStoryboardProp(b)) - Number(isStoryboardProp(a)));
+    const others = list.filter((p) => !isCurrentProp(p));
+    const renderPropBtn = (p, current) => {
+      const hasImg = Boolean(String(p.refImageUrl || '').trim());
+      const badgeText = current ? (isStoryboardProp(p) ? '分镜' : '本章') : (hasImg ? '' : '缺图');
+      return `
+      <button type="button" class="drama-side-btn ${p.id === state.selectedPropId ? 'is-active' : ''}" data-prop-id="${esc(p.id)}">
+        <span>${esc(p.name)} <small class="drama-muted">${esc(p.category || '')}</small></span>
+        <span class="drama-badge ${current ? 'is-current' : ''}">${badgeText}</span>
+      </button>
+    `;
+    };
+    sidebarContent.innerHTML = `
+      <div class="drama-side-tools">
+        <input id="drama-prop-search" class="drama-input" type="search" placeholder="搜道具…" value="${esc(state.propFilter)}">
+      </div>
+      ${inChapter.length ? `
+        <div class="drama-side-section">
+          <div class="drama-side-label">第 ${state.sbChapterId} 章涉及 (${inChapter.length})</div>
+          <div class="drama-side-list">${inChapter.map((p) => renderPropBtn(p, true)).join('')}</div>
+        </div>
+      ` : ''}
+      <div class="drama-side-section">
+        <div class="drama-side-label">${inChapter.length ? `其他道具 (${others.length})` : `全部道具 (${others.length})`}</div>
+        <div class="drama-side-list">${others.map((p) => renderPropBtn(p, false)).join('')}</div>
+      </div>
+    `;
+    sidebarContent.querySelector('#drama-prop-search')?.addEventListener('input', (e) => {
+      state.propFilter = e.target.value;
+      renderSidebar();
+    });
+    sidebarContent.querySelectorAll('[data-prop-id]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.selectedPropId = btn.dataset.propId;
+        render();
+      });
+    });
+    return;
+  }
+
+  if (sidebarContent) sidebarContent.innerHTML = '';
+}
+
+async function ensureFlowVoices() {
+  if (state.flowVoicesLoaded) return;
+  state.flowVoicesLoaded = true;
+  try {
+    const data = await apiRequestJson('/api/flow-voices');
+    if (Array.isArray(data?.voices)) {
+      state.flowVoices = data.voices;
+      if (state.subtab === 'characters' && state.bundle) renderCharactersStage();
+      else if (state.subtab === 'storyboard' && state.storyboard && !activeLightboxCleanup) renderStoryboardStage();
+    }
+  } catch {
+    // Ignore optional voice list fetch failure
+  }
+}
+
+function getVariantSixViewUrl(v) {
+  return String(v?.sixViewUrl || v?.refImageUrl || '').trim();
+}
+
+// 视图标签取自 bundle.viewStructures（服务端 drama-character-views.mjs 单源）；人形/缺省回落「六视图」。
+function getVariantViewLabel(v) {
+  const views = state.bundle?.viewStructures;
+  const entry = Array.isArray(views) ? views.find((item) => item.id === v?.viewLayout) : null;
+  return entry?.sheetLabel || '六视图';
+}
+
+function formatVoiceReadout(voiceId, voiceStyle) {
+  if (!voiceId && !voiceStyle) return '';
+  const meta = voiceId ? state.flowVoices.find((item) => item.id === voiceId) : null;
+  const label = voiceId ? (meta ? `${meta.id} · ${meta.traitZh}` : voiceId) : '';
+  return [label, voiceStyle].filter(Boolean).join(' — ');
+}
+
+function renderCharactersStage() {
+  void ensureFlowVoices();
+  const ch = state.bundle.characters.find((c) => c.id === state.selectedCharId) || state.bundle.characters[0];
+  if (!ch) {
+    stageBody.innerHTML = '<div class="hgame-empty">暂无角色</div>';
+    return;
+  }
+  state.selectedCharId = ch.id;
+  const variants = Array.isArray(ch.variants) && ch.variants.length > 0
+    ? ch.variants
+    : [{ id: 'v_default', name: '基础造型', prompt: '', sixViewUrl: '', refImageUrl: '' }];
+  const activeVariant = variants.find((v) => v.id === state.selectedVariantId) || variants[0];
+  state.selectedVariantId = activeVariant.id;
+
+  const sixViewUrl = getVariantSixViewUrl(activeVariant);
+  const viewLabel = getVariantViewLabel(activeVariant);
+  const aliases = Array.isArray(ch.aliases) ? ch.aliases.map((a) => String(a || '').trim()).filter(Boolean) : [];
+  const voiceText = formatVoiceReadout(ch.voiceId, ch.voiceStyle);
+  const promptText = String(activeVariant.prompt || '').trim();
+
+  stageBody.innerHTML = `
+    <div class="drama-char-workbench">
+      <header class="drama-char-profile">
+        <div class="drama-char-profile-head">
+          <h2 id="dc-title">${esc(ch.name)}</h2>
+          <span class="drama-char-meta-pill is-category" data-category="${characterCategory(ch)}">${characterCategoryLabel(ch)}</span>
+          ${voiceText ? `<span class="drama-char-meta-pill drama-char-voice-pill">${esc(voiceText)}</span>` : ''}
+        </div>
+        ${ch.origin ? `<div class="drama-char-origin">${esc(ch.origin)}</div>` : ''}
+        ${aliases.length ? `<div class="drama-char-aliases">别名：${esc(aliases.join('、'))}</div>` : ''}
+      </header>
+
+      <section class="drama-char-states" aria-label="角色状态展示">
+        <div class="character-mode-tabs drama-char-state-tabs" role="tablist" aria-label="角色状态">
+          ${variants.map((v) => {
+            const active = v.id === activeVariant.id;
+            const hasImg = Boolean(getVariantSixViewUrl(v));
+            return `<button type="button" class="character-mode-tab drama-char-state-pill ${hasImg ? 'has-image' : ''}" role="tab" data-dc-variant="${esc(v.id)}" aria-selected="${active}" tabindex="${active ? 0 : -1}">${esc(v.name || '未命名状态')}</button>`;
+          }).join('')}
+        </div>
+
+        <div class="drama-prompt-readonly ${promptText ? '' : 'is-empty'}">${promptText ? esc(promptText) : '暂无提示词'}</div>
+
+        <div class="asset-ai-results">
+          ${sixViewUrl ? `
+            <article class="asset-ai-card">
+              <a class="asset-ai-image-link" href="${esc(sixViewUrl)}" target="_blank" rel="noopener" title="${esc(`${ch.name} · ${activeVariant.name} ${viewLabel}`)}">
+                <img src="${esc(sixViewUrl)}" alt="${esc(`${ch.name} · ${activeVariant.name} 影视${viewLabel}`)}" loading="lazy" decoding="async">
+              </a>
+            </article>
+          ` : `<div class="asset-ai-form-empty">暂无「${esc(activeVariant.name || '当前状态')}」${viewLabel}</div>`}
+        </div>
+      </section>
+    </div>
+  `;
+
+  stageBody.querySelectorAll('[data-dc-variant]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.selectedVariantId = btn.dataset.dcVariant;
+      renderCharactersStage();
+    });
+  });
+}
+
+function renderScenesStage() {
+  const sc = state.bundle.scenes.find((s) => s.id === state.selectedSceneId) || state.bundle.scenes[0];
+  if (!sc) {
+    stageBody.innerHTML = '<div class="hgame-empty">暂无场景</div>';
+    return;
+  }
+  state.selectedSceneId = sc.id;
+  const states = Array.isArray(sc.states) && sc.states.length > 0
+    ? sc.states
+    : [{ id: 's_default', name: '常规', prompt: '', refImageUrl: '' }];
+  const activeState = states.find((st) => st.id === state.selectedSceneStateId) || states[0];
+  state.selectedSceneStateId = activeState.id;
+
+  const promptText = String(activeState.prompt || '').trim();
+  const generationPrompt = String(activeState.generationPrompt || '').trim();
+  const lighting = String(activeState.lighting || '').trim();
+  const imgUrl = String(activeState.refImageUrl || '').trim();
+  const hasMultipleStates = states.length > 1;
+
+  stageBody.innerHTML = `
+    <div class="drama-char-workbench">
+      <header class="drama-char-profile">
+        <div class="drama-char-profile-head">
+          <h2 id="ds-title">${esc(sc.name)}</h2>
+        </div>
+      </header>
+
+      <section class="drama-char-states" aria-label="场景状态展示">
+        ${hasMultipleStates ? `
+          <div class="character-mode-tabs drama-char-state-tabs" role="tablist" aria-label="场景状态">
+            ${states.map((st) => {
+              const active = st.id === activeState.id;
+              const hasImg = Boolean(String(st.refImageUrl || '').trim());
+              return `<button type="button" class="character-mode-tab drama-char-state-pill ${hasImg ? 'has-image' : ''}" role="tab" data-ds-state="${esc(st.id)}" aria-selected="${active}" tabindex="${active ? 0 : -1}">${esc(st.name || '默认状态')}</button>`;
+            }).join('')}
+          </div>
+        ` : ''}
+
+        <div class="drama-prompt-readonly ${promptText ? '' : 'is-empty'}">${promptText ? esc(promptText) : '暂无提示词'}</div>
+        ${generationPrompt ? `
+          <details>
+            <summary>生图提示词</summary>
+            <div class="drama-prompt-readonly">${esc(generationPrompt)}</div>
+          </details>
+        ` : ''}
+        ${lighting ? `
+          <details>
+            <summary>光照锁定</summary>
+            <div class="drama-prompt-readonly">${esc(lighting)}</div>
+          </details>
+        ` : ''}
+
+        <div class="asset-ai-results">
+          ${imgUrl ? `
+            <article class="asset-ai-card">
+              <a class="asset-ai-image-link" href="${esc(imgUrl)}" target="_blank" rel="noopener" title="${esc(`${sc.name}${hasMultipleStates ? ` · ${activeState.name}` : ''}`)}">
+                <img src="${esc(imgUrl)}" alt="${esc(`${sc.name}${hasMultipleStates ? ` · ${activeState.name}` : ''} 场景图`)}" loading="lazy" decoding="async">
+              </a>
+            </article>
+          ` : `<div class="asset-ai-form-empty">${hasMultipleStates ? `暂无「${esc(activeState.name || '当前状态')}」场景图` : '暂无场景图'}</div>`}
+        </div>
+      </section>
+    </div>
+  `;
+
+  stageBody.querySelectorAll('[data-ds-state]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.selectedSceneStateId = btn.dataset.dsState;
+      renderScenesStage();
+    });
+  });
+}
+
+// 道具页：参考图 + 出图提示词 + 本章绑定它的分镜；道具本身由 CLI / API 维护，这里只读
+function renderPropsStage() {
+  const props = Array.isArray(state.bundle?.props) ? state.bundle.props : [];
+  if (!props.length) {
+    stageBody.innerHTML = '<div class="hgame-empty">暂无道具</div>';
+    return;
+  }
+  const pr = props.find((p) => p.id === state.selectedPropId) || props[0];
+  state.selectedPropId = pr.id;
+  const imgUrl = String(pr.refImageUrl || '').trim();
+  const promptText = String(pr.prompt || '').trim();
+  const aliases = Array.isArray(pr.aliases) ? pr.aliases.map((a) => String(a || '').trim()).filter(Boolean) : [];
+  const usedShots = (state.storyboard?.shots || []).filter((sh) => Array.isArray(sh.propIds) && sh.propIds.includes(pr.id));
+
+  stageBody.innerHTML = `
+    <div class="drama-char-workbench">
+      <header class="drama-char-profile">
+        <div class="drama-char-profile-head">
+          <h2 id="dp-title">${esc(pr.name)}</h2>
+          ${pr.category ? `<span class="drama-char-meta-pill">${esc(pr.category)}</span>` : ''}
+          <span class="drama-char-meta-pill">${esc(pr.id)}</span>
+        </div>
+        ${pr.desc ? `<div class="drama-char-origin">${esc(pr.desc)}</div>` : ''}
+        ${aliases.length ? `<div class="drama-char-aliases">别名：${esc(aliases.join('、'))}</div>` : ''}
+        <div class="drama-sb-tags">${usedShots.length
+          ? usedShots.map((sh) => `<button type="button" class="drama-chip drama-chip-link" data-dp-shot="${esc(sh.id)}" title="跳到分镜 ${esc(sh.id)}">${esc(sh.id)}</button>`).join('')
+          : '<span class="drama-muted">本章分镜未绑定</span>'}</div>
+      </header>
+
+      <section class="drama-char-states" aria-label="道具参考图">
+        <div class="drama-prompt-readonly ${promptText ? '' : 'is-empty'}">${promptText ? esc(promptText) : '暂无出图提示词'}</div>
+
+        <div class="asset-ai-results">
+          ${imgUrl ? `
+            <article class="asset-ai-card">
+              <a class="asset-ai-image-link" href="${esc(imgUrl)}" target="_blank" rel="noopener" title="${esc(pr.name)}">
+                <img src="${esc(imgUrl)}" alt="${esc(`${pr.name} 道具参考图`)}" loading="lazy" decoding="async">
+              </a>
+            </article>
+          ` : `<div class="asset-ai-form-empty">暂无「${esc(pr.name)}」参考图</div>`}
+        </div>
+      </section>
+    </div>
+  `;
+
+  stageBody.querySelectorAll('[data-dp-shot]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const idx = (state.storyboard?.shots || []).findIndex((sh) => sh.id === btn.dataset.dpShot);
+      if (idx < 0) return;
+      setSubtab('storyboard');
+      stageBody.querySelector(`[data-video-shot="${idx}"]`)?.scrollIntoView({ block: 'center' });
+    });
+  });
+}
+
+// 行号按显示段落顺序 1..N 编号：空行、首行 # 标题与 --- 分隔线不占号。
+function formatSourceHtml(text, currentLine = null) {
+  const lines = String(text || '').split(/\r?\n/);
+  const out = [];
+  let strippedHeading = false;
+  let lineNo = 0;
+  for (const raw of lines) {
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    if (!strippedHeading && /^#\s+/.test(trimmed)) {
+      strippedHeading = true;
+      continue;
+    }
+    strippedHeading = true;
+    if (/^---+$/.test(trimmed)) {
+      out.push('<hr class="drama-src-sep">');
+      continue;
+    }
+    let html = esc(trimmed);
+    html = html.replace(/「[^」]*」/g, (m) => `<span class="drama-tok-dlg">${m}</span>`);
+    html = html.replace(/『[^』]*』/g, (m) => `<span class="drama-tok-tel">${m}</span>`);
+    html = html.replace(/‘[^’]*’/g, (m) => `<span class="drama-tok-nar">${m}</span>`);
+    lineNo += 1;
+    out.push(
+      `<div class="drama-src-line${lineNo === currentLine ? ' is-current' : ''}" data-line="${lineNo}">` +
+        `<span class="drama-src-ln">${lineNo}</span><span class="drama-src-text">${html}</span>`,
+      '</div>',
+    );
+  }
+  return out.join('');
+}
+
+function renderSourceStage() {
+  stageBody.innerHTML = `
+    <article class="drama-source-reader">
+      ${state.sbSourceText ? formatSourceHtml(state.sbSourceText, state.sbCurrentLine) : '<div class="drama-muted">暂无正文</div>'}
+    </article>
+  `;
+  stageBody.querySelector('.drama-source-reader')?.addEventListener('click', (event) => {
+    if (!window.getSelection()?.isCollapsed) return; // 拖选文字不算点击
+    const row = event.target.closest('.drama-src-line[data-line]');
+    if (row) setCurrentSourceLine(Number(row.dataset.line));
+  });
+}
+
+function setCurrentSourceLine(line) {
+  state.sbCurrentLine = line;
+  for (const row of stageBody.querySelectorAll('.drama-src-line.is-current')) row.classList.remove('is-current');
+  stageBody.querySelector(`.drama-src-line[data-line="${line}"]`)?.classList.add('is-current');
+}
+
+function sceneGroupLabel({ scene, state: sceneState, section }) {
+  if (!scene) return section?.title || '未分场景';
+  return scene.states?.length > 1 && sceneState?.name
+    ? `${scene.name}（${sceneState.name}）`
+    : scene.name;
+}
+
+function resolveShotCharactersInfo(shot) {
+  const characters = state.bundle?.characters || [];
+  const out = [];
+  for (const b of shot.characterIds || []) {
+    const cid = typeof b === 'string' ? b : b?.characterId;
+    const vid = typeof b === 'object' ? b?.variantId : '';
+    const ch = characters.find((c) => c.id === cid || c.name === cid);
+    if (!ch) continue;
+    const v = (ch.variants || []).find((x) => x.id === vid);
+    out.push({
+      charId: ch.id,
+      label: v?.name && v.id !== 'v_default' ? `${ch.name}（${v.name}）` : ch.name,
+    });
+  }
+  return out;
+}
+
+function resolveShotPropsInfo(shot) {
+  const props = state.bundle?.props || [];
+  return (Array.isArray(shot.propIds) ? shot.propIds : [])
+    .map((pid) => props.find((p) => p.id === pid || p.name === pid))
+    .filter(Boolean)
+    .map((p) => ({ propId: p.id, label: p.name, hasImg: Boolean(String(p.refImageUrl || '').trim()) }));
+}
+
+function formatClock(sec) {
+  const total = Math.max(0, Math.floor(Number(sec) || 0));
+  const m = Math.floor(total / 60);
+  const s = total % 60;
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+function resolveShotVoiceInfo(shot) {
+  const project = state.bundle?.project || {};
+  const characters = state.bundle?.characters || [];
+  const audioType = shot?.audioType || 'silent';
+  if (audioType === 'silent') return null;
+
+  let voiceId = '';
+  let voiceStyle = '';
+  if (audioType === 'narration') {
+    voiceId = String(project.defaultNarratorVoice || '').trim();
+    voiceStyle = String(project.narratorVoiceStyle || '').trim();
+  } else {
+    const speakerName = String(shot?.speaker || '').trim();
+    let ch = speakerName
+      ? characters.find((c) => c.name === speakerName || (c.aliases || []).includes(speakerName))
+      : null;
+    if (!ch && Array.isArray(shot?.characterIds) && shot.characterIds.length > 0) {
+      const first = shot.characterIds[0];
+      const cid = typeof first === 'string' ? first : first?.characterId;
+      ch = characters.find((c) => c.id === cid);
+    }
+    voiceId = String(ch?.voiceId || '').trim();
+    voiceStyle = String(ch?.voiceStyle || '').trim();
+  }
+  if (!voiceId) return null;
+  const meta = state.flowVoices.find((item) => item.id === voiceId);
+  return {
+    voiceId,
+    label: meta ? `${voiceId} · ${meta.traitZh}` : voiceId,
+    style: voiceStyle,
+  };
+}
+
+let activeLightboxCleanup = null;
+
+function syncChapterPreview() {
+  if (!chapterPreviewBtn) return;
+  const processing = previewingStoryboard !== null && previewingStoryboard === state.storyboard;
+  chapterPreviewBtn.disabled = processing || !state.storyboard?.shots?.some(shot => shot.videoUrl);
+  chapterPreviewBtn.textContent = processing ? ({ check: '检查中…', merge: '拼接中…' }[chapterPreviewStage] || '章节预览') : '章节预览';
+}
+
+// 章节预览：先问服务端章节视频是否需要更新，需要就弹窗确认后再把已有成片的镜头拼起来（没成片的留空），不用就直接播。
+let chapterPreviewStage = 'check';
+
+async function previewChapter() {
+  const board = state.storyboard;
+  if (!board || chapterPreviewBtn.disabled) return;
+  const previewUrl = `/api/drama/projects/${encodeURIComponent(state.activeSlug)}/storyboards/${state.sbChapterId}/preview`;
+  previewingStoryboard = board;
+  chapterPreviewStage = 'check';
+  syncChapterPreview();
+  try {
+    const status = await apiRequestJson(`${previewUrl}/status`);
+    if (state.storyboard !== board) return;
+    if (!status.upToDate && !(await askChapterPreviewUpdate(status))) return;
+    if (state.storyboard !== board) return;
+    chapterPreviewStage = 'merge';
+    syncChapterPreview();
+    const result = await apiRequestJson(previewUrl, { method: 'POST' });
+    if (state.storyboard !== board) return;
+    const url = `${result.videoUrl}?v=${encodeURIComponent(result.mergedAt)}`;
+    const cues = result.subtitles?.cues ? ` · 字幕 ${result.subtitles.cues} 条` : '';
+    setStatus(`${result.shotCount} / ${board.shots.length} 镜 · ${formatClock(result.durationSec)}${cues}`);
+    openMediaLightbox({ src: url, video: true });
+  } catch (error) {
+    if (state.storyboard === board) setStatus(error.message, true);
+  } finally {
+    if (previewingStoryboard === board) previewingStoryboard = null;
+    syncChapterPreview();
+  }
+}
+
+// 弹窗说明为什么要更新，resolve true = 用户点了更新 / 生成
+function askChapterPreviewUpdate(status) {
+  if (!chapterPreviewDialog?.showModal) return Promise.resolve(true);
+  const { changes } = status;
+  const parts = [];
+  if (!status.exists) parts.push('还没有章节视频');
+  else {
+    if (changes.added?.length) parts.push(`新增 ${changes.added.length} 条成片`);
+    if (changes.replaced?.length) parts.push(`替换 ${changes.replaced.length} 条成片`);
+    if (changes.removed?.length) parts.push(`移除 ${changes.removed.length} 条`);
+    if (changes.subtitles) parts.push('台词或字幕有变化');
+    if (!parts.length) parts.push('成片有变化');
+  }
+  const missing = status.missingShotIds?.length || 0;
+  chapterPreviewText.textContent = `${parts.join('、')}。更新后拼接 ${status.shotCount} / ${status.totalShots} 条成片${missing ? `，${missing} 条未生成先留空` : ''}，并加上字幕。`;
+  chapterPreviewConfirm.textContent = status.exists ? '更新' : '生成';
+  // 等用户决定期间按钮不再写「检查中…」
+  chapterPreviewStage = 'ask';
+  syncChapterPreview();
+  chapterPreviewDialog.returnValue = '';
+  chapterPreviewDialog.showModal();
+  return new Promise((resolve) => {
+    chapterPreviewDialog.addEventListener('close', () => resolve(chapterPreviewDialog.returnValue === 'confirm'), { once: true });
+  });
+}
+
+chapterPreviewConfirm?.addEventListener('click', () => chapterPreviewDialog.close('confirm'));
+chapterPreviewDialog?.querySelector('[data-close-chapter-preview]')?.addEventListener('click', () => chapterPreviewDialog.close());
+chapterPreviewDialog?.addEventListener('click', (event) => {
+  if (event.target === chapterPreviewDialog) chapterPreviewDialog.close();
+});
+
+chapterPreviewBtn?.addEventListener('click', previewChapter);
+
+// 分镜媒体放大预览：画面 = 纯图；视频 = 视频 + 播放/暂停 + 进度条 + 时间。点四周黑色区域关闭。
+function openMediaLightbox({ src, poster = '', video = false }) {
+  if (!src) return;
+  if (activeLightboxCleanup) activeLightboxCleanup();
+
+  const backdrop = document.createElement('div');
+  backdrop.className = 'drama-preview-backdrop';
+  backdrop.setAttribute('role', 'dialog');
+  backdrop.setAttribute('aria-modal', 'true');
+  backdrop.setAttribute('aria-label', video ? '视频预览' : '画面预览');
+  backdrop.innerHTML = video
+    ? `<video src="${esc(src)}" playsinline autoplay${poster ? ` poster="${esc(poster)}"` : ''}></video>
+      <div class="drama-lightbox-controls">
+        <button type="button" class="drama-lightbox-toggle" aria-label="暂停"></button>
+        <input type="range" class="drama-lightbox-bar" min="0" max="1000" step="1" value="0" aria-label="视频进度条">
+        <span class="drama-lightbox-time num">00:00 / 00:00</span>
+      </div>`
+    : `<img src="${esc(src)}" alt="">`;
+  document.body.appendChild(backdrop);
+
+  const el = backdrop.querySelector('video');
+  const toggle = backdrop.querySelector('.drama-lightbox-toggle');
+  const bar = backdrop.querySelector('.drama-lightbox-bar');
+  const time = backdrop.querySelector('.drama-lightbox-time');
+  const controls = backdrop.querySelector('.drama-lightbox-controls');
+
+  // 视频元素按自身比例贴满可用区域：黑边只留在外面，外面的黑色区域就是关闭区
+  const fit = () => {
+    if (!el || !el.videoWidth || !el.videoHeight) return;
+    const availW = window.innerWidth - 36;
+    const availH = window.innerHeight - 36 - 46;
+    let width = availW;
+    let height = (width * el.videoHeight) / el.videoWidth;
+    if (height > availH) {
+      height = availH;
+      width = (height * el.videoWidth) / el.videoHeight;
+    }
+    el.style.width = `${Math.round(width)}px`;
+    el.style.height = `${Math.round(height)}px`;
+    controls.style.width = el.style.width;
+  };
+  const syncProgress = () => {
+    if (bar) bar.value = String(el.duration > 0 ? Math.round((el.currentTime / el.duration) * 1000) : 0);
+    if (time) time.textContent = `${formatClock(el.currentTime)} / ${formatClock(Number.isFinite(el.duration) ? el.duration : 0)}`;
+  };
+  const syncToggle = () => {
+    toggle.textContent = el.paused ? '▶' : '❚❚';
+    toggle.setAttribute('aria-label', el.paused ? '播放' : '暂停');
+  };
+
+  const cleanup = () => {
+    document.removeEventListener('keydown', onKeyDown);
+    window.removeEventListener('resize', fit);
+    if (el) {
+      el.pause();
+      el.removeEventListener('timeupdate', syncProgress);
+    }
+    backdrop.remove();
+    if (activeLightboxCleanup === cleanup) activeLightboxCleanup = null;
+  };
+  const onKeyDown = (e) => {
+    if (e.key === 'Escape') cleanup();
+  };
+  activeLightboxCleanup = cleanup;
+  document.addEventListener('keydown', onKeyDown);
+  // 点四周黑色区域关闭；图片点图本身也关闭
+  backdrop.addEventListener('click', (e) => {
+    if (e.target === backdrop || e.target.tagName === 'IMG') cleanup();
+  });
+
+  if (!video) return;
+  el.addEventListener('loadedmetadata', () => {
+    fit();
+    syncProgress();
+  });
+  el.addEventListener('durationchange', syncProgress);
+  window.addEventListener('resize', fit);
+  el.addEventListener('timeupdate', syncProgress);
+  el.addEventListener('play', syncToggle);
+  el.addEventListener('pause', syncToggle);
+  bar.addEventListener('input', () => {
+    if (el.duration > 0) el.currentTime = (Number(bar.value) / 1000) * el.duration;
+  });
+  toggle.addEventListener('click', () => {
+    if (el.paused) void el.play().catch(() => {});
+    else el.pause();
+  });
+  syncToggle();
+  void el.play().catch(() => {});
+}
+
+// 按连续的 sceneId 分组，保留每组在整章中的起始镜号。
+const collapsedSceneGroups = new Set();
+const videoStatusLabels = { missing: '缺成片', stale: '台词已改', fail: '念白有误', review: '待试听', pass: '已通过' };
+
+function sceneRowHtml(group, collapsed) {
+  const totalSec = group.shots.reduce((sum, s) => sum + (Number(s.durationSec) || 0), 0);
+  const missing = group.shots.filter((s) => !s.videoUrl).map((s) => s.id);
+  const passed = group.shots.filter(s => s.videoStatus === 'pass').length;
+  return `
+            <tr class="drama-scene-row" data-scene-row="${group.startIndex}">
+              <td colspan="7">
+                <div class="drama-scene-row-inner">
+                  <div class="drama-scene-row-info">
+                    <button type="button" class="drama-scene-toggle" aria-expanded="${!collapsed}" aria-controls="drama-scene-shots-${group.startIndex}">
+                      <span class="drama-scene-chevron" aria-hidden="true"></span>
+                      <span class="drama-scene-row-title">${esc(sceneGroupLabel(group))}</span>
+                    </button>
+                    <span class="drama-sb-summary num">${group.shots.length}镜 · ${formatClock(totalSec)} · 视频 ${group.videoCount}/${group.shots.length} · 通过 ${passed}/${group.shots.length}</span>
+                    ${missing.length ? `<span class="drama-scene-row-missing">缺 ${esc(missing.join(' / '))}</span>` : ''}
+                  </div>
+                  ${group.canPreview ? '<button type="button" class="drama-preview-launch drama-scene-merge-btn" title="合并本组已有成片并连播预览">▶ 场景预览</button>' : ''}
+                </div>
+              </td>
+            </tr>`;
+}
+
+function renderStoryboardStage() {
+  void ensureFlowVoices();
+  const shots = state.storyboard?.shots || [];
+  if (shots.length === 0) {
+    stageBody.innerHTML = '<div class="hgame-empty">暂无分镜</div>';
+    return;
+  }
+  const sceneGroups = groupDramaShotsByScene(state.storyboard, state.bundle?.scenes || []);
+  const collapseKey = (group) => JSON.stringify([state.activeSlug, state.sbChapterId, group.key, group.shots[0].id]);
+  const sceneInfoByShot = sceneGroups.flatMap((group, index) => {
+    const info = group.scene ? {
+      sceneId: group.scene.id,
+      stateId: group.state?.id || '',
+      label: sceneGroupLabel(group),
+      bandIndex: index % 6,
+    } : null;
+    return group.shots.map(() => info);
+  });
+
+  const shotRows = shots.map((sh, idx) => {
+    const sceneInfo = sceneInfoByShot[idx];
+    const charInfos = resolveShotCharactersInfo(sh);
+    const propInfos = resolveShotPropsInfo(sh);
+    const voiceInfo = resolveShotVoiceInfo(sh);
+    const audioCls = sh.audioType === 'telepathy'
+      ? 'drama-tok-tel'
+      : sh.audioType === 'narration'
+        ? 'drama-tok-nar'
+        : 'drama-tok-dlg';
+    const audioLabel = sh.audioType === 'narration'
+      ? '旁白'
+      : sh.audioType === 'telepathy'
+        ? '传音'
+        : sh.audioType === 'dialogue'
+          ? '台词'
+          : '无声';
+    // 画面列：只放分镜 AI 首帧图，不挂视频（成片在「视频」列）
+    const thumbMedia = sh.keyframeUrl
+      ? `<img src="${esc(sh.keyframeUrl)}" alt="分镜 ${idx + 1}">`
+      : '<span>待出图</span>';
+    // 视频列：有首帧时用首帧当封面（不预加载视频），点击走单镜视频弹窗
+    const videoThumb = sh.videoUrl
+      ? `<button type="button" class="drama-shot-thumb drama-shot-thumb-btn drama-shot-video-btn" data-video-shot="${idx}" title="点击弹窗预览 ${esc(sh.id)} 视频">
+          ${sh.keyframeUrl
+            ? `<img src="${esc(sh.keyframeUrl)}" alt="视频 ${idx + 1}">`
+            : `<video src="${esc(sh.videoUrl)}" muted playsinline preload="metadata"></video>`}
+          <span class="drama-shot-play-badge">▶</span>
+        </button>`
+      : '<div class="drama-shot-thumb drama-shot-thumb-empty" title="尚未生成视频"><span>缺成片</span></div>';
+    const band = sceneInfo?.bandIndex ?? -1;
+    const entitiesCls = band >= 0 ? `col-entities drama-scene-band drama-scene-band-${band}` : 'col-entities';
+    return `
+    <tr>
+      <td class="col-idx num">${idx + 1}</td>
+      <td class="col-img">
+        <button type="button" class="drama-shot-thumb drama-shot-thumb-btn" data-preview-shot="${idx}" title="查看画面 ${esc(sh.id)}">
+          ${thumbMedia}
+        </button>
+      </td>
+      <td class="col-video" data-video-status="${esc(sh.videoStatus || '')}">${videoThumb}${sh.videoUrl ? `<span class="drama-muted">${videoStatusLabels[sh.videoStatus] || ''}</span>` : ''}</td>
+      <td class="col-params">
+        <div class="drama-sb-params">
+          <span class="drama-param-pill">${esc(sh.shotType || '中景')}</span>
+          <span class="drama-param-pill">${esc(sh.camera || '固定')}</span>
+          <span class="drama-param-pill num">${esc(String(Number(sh.durationSec) || 0))}s</span>
+          <span class="drama-param-pill is-audio">${audioLabel}</span>
+        </div>
+      </td>
+      <td class="${entitiesCls}">
+        ${sceneInfo ? `<div class="drama-sb-tags"><button type="button" class="drama-chip drama-chip-loc drama-chip-link" data-jump-scene="${esc(sceneInfo.sceneId)}" data-jump-state="${esc(sceneInfo.stateId)}">${esc(sceneInfo.label)}</button></div>` : ''}
+        ${charInfos.length ? `<div class="drama-sb-tags">${charInfos.map((c) => `<button type="button" class="drama-chip drama-chip-link" data-jump-char="${esc(c.charId)}">${esc(c.label)}</button>`).join('')}</div>` : ''}
+        ${propInfos.length ? `<div class="drama-sb-tags">${propInfos.map((p) => `<button type="button" class="drama-chip drama-chip-prop drama-chip-link${p.hasImg ? '' : ' is-missing'}" data-jump-prop="${esc(p.propId)}" title="道具 ${esc(p.label)}${p.hasImg ? '' : '（缺参考图）'}">${esc(p.label)}</button>`).join('')}</div>` : ''}
+        ${!sceneInfo && !charInfos.length && !propInfos.length ? '<span class="drama-muted">—</span>' : ''}
+      </td>
+      <td class="col-visual"><div class="drama-sb-visual">${esc(sh.visual || '—')}</div></td>
+      <td class="col-audio">
+        ${voiceInfo ? `<div class="drama-voice-row"><span class="drama-voice-tag" title="${esc(voiceInfo.style || voiceInfo.label)}">${esc(voiceInfo.label)}</span></div>` : ''}
+        ${sh.dialogue
+          ? `<div class="drama-sb-audio">${sh.speaker ? `<b class="${audioCls}">${esc(sh.speaker)}：</b>` : ''}<span class="${audioCls}">${esc(sh.dialogue)}</span></div>`
+          : '<span class="drama-muted">—</span>'}
+      </td>
+    </tr>`;
+  });
+
+  stageBody.innerHTML = `
+    <div class="drama-table-wrap">
+      <table class="drama-table drama-sb-table">
+        <thead>
+          <tr>
+            <th class="col-idx">#</th>
+            <th class="col-img">画面</th>
+            <th class="col-video">视频</th>
+            <th class="col-params">参数</th>
+            <th>场景 / 角色</th>
+            <th>画面描述</th>
+            <th>对话旁白</th>
+          </tr>
+        </thead>
+        ${sceneGroups.map((group) => {
+          const collapsed = collapsedSceneGroups.has(collapseKey(group));
+          const { startIndex } = group;
+          return `
+            <tbody class="drama-scene-head">${sceneRowHtml(group, collapsed)}</tbody>
+            <tbody class="drama-scene-shots" id="drama-scene-shots-${startIndex}"${collapsed ? ' hidden' : ''}>
+              ${shotRows.slice(startIndex, startIndex + group.shots.length).join('')}
+            </tbody>`;
+        }).join('')}
+      </table>
+    </div>
+  `;
+
+
+  // 画面列：点击放大看图；视频列：点击放大看视频（带进度条）
+  stageBody.querySelectorAll('[data-preview-shot]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const sh = shots[Number(btn.dataset.previewShot)];
+      openMediaLightbox({ src: sh?.keyframeUrl });
+    });
+  });
+  stageBody.querySelectorAll('[data-video-shot]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const sh = shots[Number(btn.dataset.videoShot)];
+      openMediaLightbox({ video: true, src: sh?.videoUrl, poster: sh?.keyframeUrl || '' });
+    });
+  });
+
+  // 场景行：点一次 = 合并该场景全部分镜视频（输入未变时服务端直接复用）→ 弹窗连播
+  const groupsByStart = new Map(sceneGroups.map((group) => [group.startIndex, group]));
+  stageBody.querySelectorAll('[data-scene-row]').forEach((row) => {
+    const group = groupsByStart.get(Number(row.dataset.sceneRow));
+    const key = collapseKey(group);
+    const toggle = row.querySelector('.drama-scene-toggle');
+    const details = document.getElementById(toggle.getAttribute('aria-controls'));
+    toggle.addEventListener('click', () => {
+      details.hidden = !details.hidden;
+      toggle.setAttribute('aria-expanded', String(!details.hidden));
+      if (details.hidden) collapsedSceneGroups.add(key);
+      else collapsedSceneGroups.delete(key);
+    });
+    const btn = row.querySelector('.drama-scene-merge-btn');
+    btn?.addEventListener('click', async () => {
+      if (btn.disabled || !state.activeSlug) return;
+      const label = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = '合并中…';
+      try {
+        const project = `/api/drama/projects/${encodeURIComponent(state.activeSlug)}`;
+        const res = await apiRequestJson(`${project}/storyboards/${state.sbChapterId}/scene-runs/${encodeURIComponent(group.shots[0].id)}/merge`, { method: 'POST' });
+        if (!btn.isConnected) return;
+        const missing = Array.isArray(res.missingShotIds) ? res.missingShotIds : [];
+        setStatus(`${sceneGroupLabel(group)} · ${res.shotCount} 镜 · ${formatClock(Number(res.durationSec) || 0)}${missing.length ? `，缺 ${missing.join(' ')}` : ''}`);
+        // src 带版本号，避免重合并后读到浏览器旧缓存
+        const mergedSrc = res.videoUrl ? `${res.videoUrl}${res.videoUrl.includes('?') ? '&' : '?'}v=${encodeURIComponent(res.mergedAt || '')}` : '';
+        openMediaLightbox({ video: true, src: mergedSrc, poster: group.shots.find((s) => s.keyframeUrl)?.keyframeUrl || '' });
+      } catch (err) {
+        if (btn.isConnected) setStatus(err.message, true);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = label;
+      }
+    });
+  });
+
+  stageBody.querySelectorAll('[data-jump-scene]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.selectedSceneId = btn.dataset.jumpScene;
+      state.selectedSceneStateId = btn.dataset.jumpState;
+      setSubtab('scenes', { preserveSelection: true });
+    });
+  });
+  stageBody.querySelectorAll('[data-jump-char]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.selectedCharId = btn.dataset.jumpChar;
+      state.selectedVariantId = '';
+      state.charRenaming = false;
+      setSubtab('characters', { preserveSelection: true });
+    });
+  });
+  stageBody.querySelectorAll('[data-jump-prop]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.selectedPropId = btn.dataset.jumpProp;
+      setSubtab('props', { preserveSelection: true });
+    });
+  });
+}
+
+if (dramaView) {
+  syncSubtabButtons();
+  subtabBtns.forEach((btn) => {
+    btn.addEventListener('click', () => setSubtab(btn.dataset.dramaTab));
+  });
+
+  projectSelect?.addEventListener('change', () => {
+    if (projectSelect.value) void loadProjectBundle(projectSelect.value);
+  });
+
+  const stepChapter = (delta) => {
+    const chapters = state.bundle?.chapters || [];
+    const idx = chapters.findIndex((c) => Number(c.chapter_id) === Number(state.sbChapterId));
+    const target = idx >= 0 ? chapters[idx + delta] : null;
+    if (target) void loadStoryboard(target.chapter_id);
+  };
+  prevChapterBtn?.addEventListener('click', () => stepChapter(-1));
+  nextChapterBtn?.addEventListener('click', () => stepChapter(1));
+
+  chapterSearchInput?.addEventListener('focus', () => {
+    chapterSearchInput.select();
+    renderChapterDropdown('');
+  });
+
+  chapterSearchInput?.addEventListener('input', () => {
+    renderChapterDropdown(chapterSearchInput.value);
+  });
+
+  chapterSearchInput?.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      closeChapterDropdown({ restore: true });
+      chapterSearchInput.blur();
+      return;
+    }
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      const first = getMatchedChapters(chapterSearchInput.value)[0];
+      if (first) selectChapterFromPicker(first.chapter_id);
+    }
+  });
+
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest?.('.drama-chapter-picker')) {
+      closeChapterDropdown({ restore: true });
+    }
+  });
+
+  window.addEventListener('webasset:workspace-change', (event) => {
+    if (event.detail?.workspace !== 'drama') return;
+    if (!state.initialized) {
+      state.initialized = true;
+      void loadProjects();
+    }
+  });
+
+  if (location.hash === '#drama') {
+    state.initialized = true;
+    void loadProjects();
+  }
+}

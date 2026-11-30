@@ -1,0 +1,245 @@
+---
+name: drama-production
+description: WebAsset 漫剧项目管理工作区（#drama）端到端制作管线与标准规范。Use whenever the user asks to 制作漫剧、生成漫剧角色六视图、生成场景空镜参考图、拆解分镜、生成16:9分镜AI首帧、用 Google Flow 生成分镜视频（flow-gen.mjs）、在 ZCode 里用 Codex CLI 生图、配置Google Flow音色、或审计与入库漫剧章节资产（包括操作 webasset/data/drama/* 与 #drama 预览窗口）。
+---
+
+# WebAsset 漫剧制作管线（35mm 超写实横屏标准）
+
+面向 `http://127.0.0.1:4174/#drama` 漫剧工作区与 `webasset/data/drama/<slug>/` 的标准化 AI 影视漫剧生产规范。所有高频审计、入库、提示词刷新与校验操作统一通过 [drama-ops.mjs](scripts/drama-ops.mjs) 完成。
+
+## 一、核心制作铁律（已实测踩坑沉淀）
+
+1. **统一画风与三类画幅规范（禁白模、全横屏）**
+   - **画风**：35mm 电影级超写实真人影视摄影质感（真实皮肤毛孔、毛发、布料肌理与自然电影布光），**严禁动漫、卡通、手绘插画或文字水印**。
+   - **角色参考图**：**`16:9` 深灰影棚（`#3A3A3A`）六视图**——左 `2×2` 网格（正面特写 / `3/4` 侧脸特写 / `90°` 正侧面特写 / 双手背掌特写）+ 右侧全身站姿（`3/4` 正面 + `3/4` 背面），中性平静表情、无特效、无手持杂物。
+   - **非人形生物 / 怪物参考图**：不套人形六视图，按体态选注册视图（版式移植自 cg58，单源注册表 [drama-character-views.mjs](../../../webasset/lib/drama-character-views.mjs)，`view-prompt --list` 可查原文）：**四脚怪兽**（四足 / 多足 / 蠕行 / 浮游 / 触手等自由构型）→ `2×2` 非等分（左列 40% / 右列 60%，上排 60% / 下排 40%：左上正面全身、右上 `3/4` 主视、左下 `3/4` 头部特写、右下 `90°` 完整侧面）；**双足尾兽**（两脚直立 + 粗长尾）→ 三列 `1:1:2`（左上正面头部、左下 `3/4` 头部、中列正面全身、右列 `3/4` 全身含完整尾巴）；**飞行怪兽**（有翼）→ 三列 `1:2:1`（左上正面面部、左下 `3/4` 面部、中列正面全身含翼展、右列 `3/4` 背面全身）。同样 `16:9` 深灰影棚、静止姿态、无特效；画风仍是真人影视实拍质感（真实皮毛 / 鳞甲 / 骨质肌理），不是 CG。体态不明确的怪物先问用户，不要猜。
+   - **群像 / 背景板角色参考图**（`role=群像·…`，如御剑修士、世家长老、护卫队）：**不出单人六视图**，一张 `16:9` 群像四列图一次给出四名不同成员——横向四等分，每列一人正面全身站姿，从左至右 ①–④，逐人精准写长相与穿搭（五维差异：年龄、脸型、体型、袍色、发型），袍色拉开以便远景靠色块剪影区分。用 `view-prompt --form ensemble --member ×4` 组提示词（`--write` 把四人编号名册写进 `shotPrompt`），`register-char --view ensemble` 入库。写分镜时**只描述四人各自在什么位置、在做什么**（用 ①–④ 指代），不再逐人复述长相。
+   - **场景参考图**：按实际机位出**项目画幅的直线透视空镜**，严格无人物、无文字招牌/水印；**停用 360° 全景、鱼眼与拼接**。出图范围、同址变体与入库细则见 [DRAMA-SCENE-WORKFLOW.md](../../../webasset/docs/DRAMA-SCENE-WORKFLOW.md)。
+   - **分镜首帧与成品视频**：**`16:9`（`1280×720`）平直电影透视**；不做白模过渡，直接拿角色 + 场景参考图生成 AI 首帧，再转成品视频。
+2. **角色防撞脸与造型规范**
+   - 必须显式写出互不重叠的 **7 维五官档案**：脸型（窄鹅蛋/国字/长方菱形/方圆/窄瓜子/心形）、眉型、眼型（丹凤/杏眼/圆眼/下垂眼）、鼻型、嘴型、肤色、年龄纹路（皱纹/胡茬/泪沟/微痣）。
+   - 同一角色跨年龄/换装形态（如老人 vs 青年）**必须把基准造型图作为参考图传入**，锁死同一张骨相。
+   - **成年女性角色**：除非原著明确设定容貌平庸，否则按顶流影视女主/女团门面标准设计高颜值 + 匀称曲线身材，采用轻盈显身材的日常时尚穿搭（露肩/吊带/超短裙/热裤），避免强行套硬挺通勤外套和违和丝袜；**未成年角色严格保持质朴幼态**。
+3. **具体子空间独立建场景**
+   - 按实际镜头机位所在的具体空间拆分场景（如 `徐恩贤木屋`、`徐恩贤肥皂作坊`、`登仙乡草地`、`登仙乡断崖`、`普通集市`、`盘山公路`、`武林盟演武台`），禁止用泛化大词（如“仙侠世界集市”）。
+4. **分镜时长 `<= 10s` 与 Google Flow 单镜指令**
+   - **单镜硬上限 `<= 10s`**（最佳 `3s–8.5s`）。[drama-server.mjs](../../../webasset/lib/drama-server.mjs) 的 `splitSpeechToMaxDuration()` 与 Flow 提交共用念白预算。先按语句和意群拆分，计入语速、标点停顿和首尾留白。超过 10 秒须拆镜。
+   - **旁白风格**：固定为**影视解说风**（第三人称强钩子、口语短句顿挫、克制不啰嗦）。
+   - **Flow 视频 `motionPrompt` 规范**（由 `buildFlowMotionPrompt()` 模板生成，`flow-gen.mjs` 原文提交；手写版须遵守同一结构）：
+     - 固定骨架：① 单镜锁 `Single continuous unbroken shot, no cuts, no camera angle changes.` → ② `Duration: Ns.` + 无缝衔接首帧（保留构图/身份/服装/光线/调色）+ `Camera:` → ③ `Starting state (as in the first frame):`（照抄 `visual`，只是首帧现状描述）→ ④ 时间轴 → ⑤ `Audio:`；
+     - **时间轴由 `motionAction` 驱动**：一句一拍（按 `。`/`；`/换行切分，上限 `min(4, ⌊秒数/2⌋)`，超出的相邻句自动合并），按顺序首尾相接铺满 `0 → N-尾帧`，从首帧起就开始动作；尾帧预留 `2s`（`>= 6s` 镜）/ `1s`（`4–5s` 镜）写「运镜缓停、动作收住、无新动作、画面稳定」，`<= 3s` 镜不留尾帧。每拍写首帧**之后**发生的动作、运镜与环境动势（雪/风/火光/布料），不重复首帧前已完成的动作，姿势须与首帧一致（如首帧侧卧就不要写「伏在」）；
+     - **显式时间码直通**：`motionAction` 含 `0-2s:` / `2–8s：` 形式时整段原样输出，不再自动排布；
+     - **`Audio:`**（模板生成，台词经 `spokenLineForFlow` 整理）：说话人作主语、紧贴引号台词。旁白镜 `An off-screen Mandarin narrator (音色). Nobody on screen speaks; their mouths stay closed. The narrator says only the following line, verbatim and exactly once, with no repetition, stutter or added words, at a clear natural pace, starting within the first 0.5 seconds: "台词"。 After the line there is no more speech until the shot ends.`；对话镜 `Only <角色> speaks in Mandarin (音色), with synchronized lips. Every other character stays silent. <角色> says only the following line…`；众人镜 `They say only the following line…`。台词只做不改变字数的整理：以逗号 / 顿号结尾的半句补成「。」、破折号当「，」、去掉「」。两者都带 `Ambience:`（取自 `sfx`）并写死 `no background music, subtitles, on-screen text`。依据（2026-12-01 实测 53 条成片）：以逗号结尾的半句重复 / 多说率 29%、整句 7%，三处「把最后一个分句再说一遍」全是半句——所以**台词必须写成整句**（`audit` 的 `speechScriptRisk.fragmentLineShots` 会列出半句），单镜超过 20 字容易结巴（`longLineShots`）。
+   - **时长估算分两层**（`drama-shot-timing.mjs`）：纯说话时长 = 字数 ÷ 语速（旁白 `3`、台词 `2.6` 字/秒）+ 标点停顿；生成时长 = 纯说话时长 + `1.25s` 安全余量，Flow 取整秒。`flow-gen --dry-run` 的 `speech` 字段与 `audit` 的 `speechBudget` 都列出「字数 → 纯说话时长 → 生成时长」。**不要压预算**：实测 54 镜有 5 镜话说到片尾最后 0.02 秒，预算一紧就被截断；空白靠入库裁剪解决，不靠缩短生成时长。
+   - **成片入库必须过语音核对并裁掉首尾无人声**（`register-shot --video` 自动做，`check-speech` 可对存量重跑）：FunASR 人声检测定首尾，裁到「首音前 `0.12s` / 尾音后 `0.3s`」；转写与剧本逐字比对，**重复、多说、漏说**判 `fail`，同音字识别误差不算；呻吟、语气词这类非台词人声识别不了属正常（`review`），用户已确认可以接受，不列入重出。实测 54 镜裁剪后 389s → 262s（片尾无人声中位 `2.4s`）。下载原件不动（`media/flow-downloads/`），`check-speech --trim` 可重复裁；场景合并片按成片文件变化自动重合。**核对之后又改了台词的镜头，旧结论作废**（成片念的还是旧文本）：`audit` 把它们列在 `speechCheck.scriptChangedShots`、不计入 `pass`。**重出规则（用户 2026-12-01 定）**：只有旁白 / 对白的内容不对才需要重出（漏说、重复、多说、说错，或台词改过后成片还是旧文本）；一律先把清单列给用户判断——镜号 + 剧本台词 + 成片实际念的——**不要直接重出**。开发测试阶段额度充足，不用汇报点数，也不要拿额度当理由去卡重出。
+5. **Google Flow 官方 30 音色强制绑定**
+   - **成片原声**：对白、旁白和传音在生成视频时完成。禁止独立试读、VoxCPM2 配音和后期更换人声音轨。FunASR 仅识别成片已有语音。
+   - Flow 不使用外部参考音频，必须在 `project.json`（`defaultNarratorVoice`）和 `characters.json`（每角色 `voiceId` + `voiceStyle`）中绑定官方 30 音色（见 [google-flow-voices.mjs](../../../webasset/lib/google-flow-voices.mjs)）。默认旁白使用 `Charon`（沉稳知性）。
+   - 音色绑定会以**文字声线**写进 `motionPrompt` 的 `Audio:`（Flow 不认音色名，`flow-gen.mjs` 也不操作音色选择器），只能缩小跨镜差异，成片旁白音色仍以试听为准（见 `references/flow-video.md`）。
+6. **复用早期 360° 全景图时避免广角首帧带出鱼眼弯曲**
+   - 生成中近景或特写首帧时，直接引用 360° 场景参考图通常可保持正常透视；若广角全景首帧继承了 360° 图像的弯曲墙面，优先复用**同场景已通过质检的平直透视首帧**（注明机位微调、人物出场增删）作为场景底图重出，或先用 `ffmpeg v360=input=equirect:output=flat` 展开平直底图。
+7. **动分镜 JSON 前先备份**
+   - `webasset/data/` 不在 git 里，没有历史可回（2026-12-01 丢过一次手写精修版）。只有 `motionPromptAuto: true` 或带旧模板句 `Continue smoothly from the provided first frame and establish the initial movement.` 的提示词会被自动重写；手写版在保存与 `refresh-prompts` 中一律保留。`refresh-prompts --force-motion` 会自动存一份到 `<slug>/.backups/`；重建分镜（auto-parse）仍会整章覆盖，操作前先复制 `storyboards/<章三位>.json`。
+
+## 二、6 步标准作业流
+
+1. **审计当前章缺口**：运行 `audit` 查看角色/场景/分镜超时/音色覆盖情况。
+2. **确认音色齐全**：运行 `check-voices` 确保旁白与本章所有角色均绑定合法 Flow 音色。
+3. **补齐 16:9 角色六视图**：用宿主内置生图（见下方「按宿主生图」）并行生成缺图角色 → 逐张看图质检 → `register-char` 入库。怪物 / 非人形生物改用对应体态视图：`view-prompt --form <quadruped|bipedal|flying> --desc "<体貌>"` 组提示词（`--write` 写回造型），入库时带 `register-char --view <同一体态>`。群像 / 背景板角色（`role=群像·…`）不出六视图，改出群像四列图：`view-prompt --form ensemble --member ×4`（每条一人长相+穿搭），`register-char --view ensemble`。
+4. **补齐场景直线透视空镜**：按 [DRAMA-SCENE-WORKFLOW.md](../../../webasset/docs/DRAMA-SCENE-WORKFLOW.md) 的机位清单并行生成缺图场景（严禁人物/文字） → 逐张看图质检 → `register-scene` 入库。
+5. **拆分审校分镜并出 16:9 首帧**：确认无 `>10s` 镜头与 `9:16/anime` 残留（需要时跑 `refresh-prompts`） → 并行出首帧 → 看图质检（核查人脸一致性与无鱼眼弯曲；镜多时先跑 `contact-sheet` 拼联络表总览） → `register-shot --keyframe` 入库。**只用首帧生成，不出尾帧**（见下文）。
+6. **生成 Flow 视频并入库**：`flow-gen.mjs --dry-run` 核对每镜秒数与 `motionPrompt`（对照首帧查姿势/口型） → 把镜数、每镜秒数、设置组合、目标 Flow 项目页报给用户确认，并说明旁白音色不受控 → 去掉 `--dry-run` 真跑（每镜只点一次；`--inflight 2` 流水线：提交下一镜不等上一镜出片，首帧相像的镜头自动退回串行） → 整批 `register-videos` 入库（门禁全过才写；语音识别整批只加载一次模型，逐镜 `register-shot` 每条约多等 16 秒；核对 `fail` 的镜头列入重出清单给用户判断） → 试听成片 → 在 WebAsset `#drama` 用「视频」列逐镜弹窗审片，整场出完后点场景行的「▶ 场景预览」合并连播检查切换（等价 `merge-scene`）。**台词定稿后再出视频**：视频出完之后改台词 / 拆镜，成片念的就是旧文本，整镜要重出（`audit` 的 `speechCheck.scriptChangedShots`）。前置条件、事件流与排错见 [references/flow-video.md](references/flow-video.md)。
+
+### 按宿主生图
+
+角色六视图、场景空镜、分镜首帧都用宿主内置生图，不走本地 ComfyUI。
+
+| 宿主 | 方式 |
+|---|---|
+| Antigravity | 内置 `image-generator` |
+| Codex | 内置 `image_gen`（按其 imagegen Skill） |
+| ZCode | 没有内置生图模型，转调本机 Codex CLI：`node .agents/skills/drama-production/scripts/codex-imagegen.mjs --prompt @提示词文件 --ref <参考图> --out <目标文件>`（加 `--dry-run` 只看将提交的任务，不生图） |
+
+- 画幅写在提示词里（如 `16:9 横版`）；实测 16:9 出 `1672×941` PNG，约 4 分钟、Codex 侧约 3 万 token。
+- `--ref` 传入的图是唯一视觉依据：换装、跨年龄形态必须带基准造型图。
+- 用 `--out` 直接落到 `webasset/data/drama/<slug>/media/`，别让原图只留在 `~/.codex/generated_images/`。
+
+**出分镜首帧**（以 S01-02 为例）。提示词用该镜的 `prompt` 字段（`composeShotPrompt` 已拼好角色与环境）；`--ref` 带 `characterIds` 里每个造型在 `characters.json` 的 `sixViewUrl`（没有则 `refImageUrl`），加 `sceneStateId`（如 `LOC_12:s_default`）对应状态在 `scenes.json` 的 `refImageUrl`：
+
+```bash
+node -e "const sb=require('./webasset/data/drama/huigui-xiuxian/storyboards/001.json');process.stdout.write(sb.shots.find(s=>s.id==='S01-02').prompt)" > s01-02-prompt.txt
+node .agents/skills/drama-production/scripts/codex-imagegen.mjs --prompt @s01-02-prompt.txt \
+  --ref webasset/data/drama/huigui-xiuxian/media/char-CHAR_01-v_ch0_elder-sixview.png \
+  --ref webasset/data/drama/huigui-xiuxian/media/scene-LOC_12-s_default-rectilinear-v1.png \
+  --out s01-02-kf.png
+ffmpeg -y -i s01-02-kf.png -vf "scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720" -frames:v 1 s01-02-kf.jpg
+node .agents/skills/drama-production/scripts/drama-ops.mjs register-shot --slug huigui-xiuxian --chapter 1 --shot S01-02 --keyframe s01-02-kf.jpg
+```
+
+- 各宿主出图尺寸不一（Codex `1672×941`，盘上旧首帧有 `1376×768`），而 Flow 以 `crop_16_9` 裁首帧：看图质检通过后，先按上面的 ffmpeg 缩放裁切到 `1280×720` 再入库，免得被 Flow 二次裁切。`register-shot` 会按 `shot-<章三位>-<镜号>-kf.<ext>` 命名拷进 `media/`，所以 `--out` 放暂存目录即可。
+
+**按场景批量出首帧**（镜多时用这条）：`kf-jobs.mjs` 为整个场景生成分镜提示词 + 参考图清单（场景空镜 + 各角色定妆图 + `propIds` 道具图，每镜再补一句「镜头起始画面」），`imagegen-batch.mjs` 并行调 `codex-imagegen.mjs`（每张约 1 分钟，并发 5–6 路稳定），拼联络表看图质检后逐镜 `register-shot --keyframe`。
+
+```bash
+# overrides.json 按镜号覆盖：chars（只带某几个角色或 "none"）、noEnv / noSceneRef（天空等不落地点的镜头）、noVfx、extra（镜头起始画面）、refs（追加参考图）、anchor / anchorPath（延续参考用哪一镜或哪张图，"none" 关闭）
+node .agents/skills/drama-production/scripts/kf-jobs.mjs --slug huigui-xiuxian --chapter 1 --scene SC02 --out kf-sc02-jobs.json --overrides sc02-overrides.json
+node .agents/skills/drama-production/scripts/imagegen-batch.mjs kf-sc02-jobs.json 5          # 加 --dry-run 只校验任务
+```
+
+- Codex `image_gen` **最多接受 5 张参考图**，超出直接拒绝；人多的大全景用 `chars` 只带最要紧的 3–4 个角色（S05-03 六人群像带了 4 个）。
+- 偶发输出 2×2 拼贴/分格（S03-05 出过一次），提示词末尾已固定追加「只输出单幅完整电影画面」；仍出拼贴就换措辞重出一张。
+- 首帧里的 VFX 文字（`vfxCue`，如「五气朝元·…」）对静态首帧没有意义甚至会跑偏，御剑/雷法类镜头用 `noVfx` 去掉。
+- **光照与人物延续（前后镜头必须像同一场戏）**：首帧逐镜独立生成时，特写会被模型打成正面美颜光、近景按文字走逆光，脸也会漂移（2026-12-01 第 48→49 镜中心亮 1.35 倍并偏暖）。`kf-jobs.mjs` 现在默认把同场景、同场景状态的前一镜首帧作为第一张参考图（延续参考），再加一张同角色最近的特写/近景/中景首帧稳住面孔，并在提示词末尾加「光照与色调严格延续参考图里的前一镜头」；参考图优先级 延续 > 人物延续 > 角色定妆 > 场景空镜 > 道具，超 5 张从低优先级丢。每个场景状态还要在场景表里写 `lighting`（光照锁定，一段光位/色温/曝光描述），`composeShotPrompt` 会把它拼进该状态所有镜头的提示词。组内第一镜没有前一镜时用 `anchorPath` 指定一张同地点已通过的首帧做光照种子；`anchor: "none"` / `--no-continuity` 关闭。
+
+```bash
+# 链式重出：按顺序逐镜「带延续参考出首帧」，前一镜刚出的图立即成为后一镜的参考；产物先放暂存目录，质检后再入库
+node .agents/skills/drama-production/scripts/kf-chain.mjs --slug huigui-xiuxian --chapter 1 --scene SC05 --shots S05-03,S05-04,S05-04-C2 --work-dir "$TEMP/kf-fix" --overrides overrides.json
+# 全章观感告警：相邻同场景状态镜头的中心区域曝光/色温跳变（LOOK 行只是提示人工看一眼）
+node .agents/skills/drama-production/scripts/drama-ops.mjs check-frames --slug huigui-xiuxian --chapter 1
+```
+
+- 延续参考会把前一镜里的人带进后一镜：群像/空镜用 `extra` 写明「画面里只有…，X 不在画内」（S05-03 出过一次，徐恩贤被带进全景中央）。
+- 首帧换了，对应成片必须重做（Flow 从首帧起画），否则 `check-frames` 会判 WRONG；要重做的镜号先列给用户判断，不直接重做。
+- **事件只演一次（分镜规划铁律，用户 2026-12-01 定）**：滑坡、白光吞没、闭眼、踹门这类一次性事件只能分配给**一个**镜头，而且是旁白/台词讲到它的那一镜；相邻镜头只呈现它发生前或发生后的静止状态。2026-12-01 第 9/10 镜各演了一次滑坡、第 11/12 镜各演了一次白光吞没、第 44/45 镜各闭了一次眼，根因是规划没有成文规则。写分镜时四个字段各司其职：
+  - `visual` = 这一镜的**起始状态**（首帧上已经存在的画面），写成状态不写过程：不写「正在 / 骤然 / 瞬间 / 随后 / 最后」。事件镜的 `visual` 写事件发生前一刻；上一镜的 `endVisual` 就是这一镜的 `visual`（接戏）。
+  - `motionAction` = **只写这一镜内发生的变化**；已经发生在首帧上或上一镜里的事不再写。
+  - `endVisual` = 事件完成后的状态。
+  - `sfx` = **只列这一镜里真实发生的声音**。环境声（雨、风、火盆）可跨镜延续，事件声（急刹、崩塌、闪爆、踹门、出鞘、心跳停止）只出现在事件镜；不要把整场音效原样复制到每一镜——Veo 会把音效词直接画成画面（「山石崩塌/白光闪爆」写进环境音，平静行驶的镜头里就长出塌方和爆炸）。
+  - `directing`（可选）= **机位与空间约束**：机位在主体哪一侧、看到哪一面、主体朝向与行进方向，`composeShotPrompt` 与 `buildFlowMotionPrompt` 都会拼进去（视频提示词里另有通用约束：整镜机位不换边、主体不换朝向）。运动主体（车、马、奔跑的人）必写，且整组镜头站在同一侧：2026-12-01 盘山公路四镜里首帧一镜「车头朝向镜头」一镜「车尾朝向镜头」，成片里车就一会儿正开一会儿倒开。写法示例：「机位始终在银色SUV的正后方偏左、与车尾保持固定距离跟拍，整镜只看到车尾和左侧车身、尾灯朝向镜头，不绕到车头前方；车在紧贴岩壁的右侧车道向前驶向远处弯道，全程车头朝前、车尾朝向镜头」。首帧的 `extra` 覆盖也要和 `directing` 同一侧，别再写「车头朝向镜头驶来」又把车放在靠山车道。
+
+**只用首帧生成，不出尾帧（用户 2026-12-01 定）**：每个分镜只出首帧，`flow-gen.mjs` 只挂「开始」帧槽，后续画面交给 AI 发挥——单首帧成片更不容易漂移、更自然，成本也更低。`endVisual` 只是「事件完成后的状态」文字，供 `check-events` 判断一次性事件有没有在相邻镜头重演，不对应任何图片，不要为它出图，也不要给分镜写 `endFrameUrl / endShotType / endPrompt`（保存时会被丢弃）。
+
+## 三、`drama-ops.mjs` / `flow-gen.mjs` 命令速查
+
+脚本按自身位置定位仓库，可在任意目录运行；`register-*` 会经本地 WebAsset 校验媒体可访问（默认 `http://127.0.0.1:4174`，可用 `WEBASSET_URL` 覆盖），先确认服务在跑。
+
+```bash
+# 1. 审计项目与指定章节进度（缺图、超10s分镜、音色、旧提示词残留）
+node .agents/skills/drama-production/scripts/drama-ops.mjs audit --slug huigui-xiuxian --chapter 1
+
+# 2. 校验旁白与全部角色 Google Flow 官方音色
+node .agents/skills/drama-production/scripts/drama-ops.mjs check-voices --slug huigui-xiuxian
+
+# 3. 登记角色 16:9 六视图（可选附带参考图路径与 Flow 音色；怪物带 --view <quadruped|bipedal|flying>）
+node .agents/skills/drama-production/scripts/drama-ops.mjs register-char \
+  --slug huigui-xiuxian --char CHAR_01 --variant v_ch0_elder \
+  --file <image.jpg> --ref /files/drama/huigui-xiuxian/media/char-CHAR_01-v_modern_shirt-sixview.jpg \
+  --voice Schedar
+
+# 3b. 怪物 / 非人形生物：列出视图注册表，或按体态组装定妆图提示词（--write 写回该造型的 viewLayout / prompt / shotPrompt）
+node .agents/skills/drama-production/scripts/drama-ops.mjs view-prompt --list
+node .agents/skills/drama-production/scripts/drama-ops.mjs view-prompt --form quadruped --desc "<怪物体貌>" \
+  --slug huigui-xiuxian --char CHAR_40 --variant v_default --write
+#    入库时文件名按视图后缀落盘：-quadruped-view / -bipedal-view / -flying-view（人形仍为 -sixview）
+node .agents/skills/drama-production/scripts/drama-ops.mjs register-char \
+  --slug huigui-xiuxian --char CHAR_40 --variant v_default --view quadruped --file <image.jpg>
+
+# 3c. 群像 / 背景板角色：一张 16:9 四列图、每列一人；四个 --member 按从左到右顺序各写一人长相+穿搭（恰好 4 条）
+node .agents/skills/drama-production/scripts/drama-ops.mjs view-prompt --form ensemble --name 御剑修士 \
+  --member "<① 长相+穿搭>" --member "<②>" --member "<③>" --member "<④>" \
+  --slug huigui-xiuxian --char CHAR_87 --variant v_default --write
+#    shotPrompt 自动变成带编号名册「御剑修士四人组（参考图从左至右①–④）：①…；②…；③…；④…」；
+#    分镜只写四人的位置与动作（如「①领飞在前，②③并排居中，④殿后」），不再逐人复述长相
+node .agents/skills/drama-production/scripts/drama-ops.mjs register-char \
+  --slug huigui-xiuxian --char CHAR_87 --variant v_default --view ensemble --file <image.jpg>
+
+# 4. 登记场景参考图（直线透视空镜；写入 refImageUrl / generatedAt，prompt 与 generationPrompt 走项目 API PUT /scenes）
+node .agents/skills/drama-production/scripts/drama-ops.mjs register-scene \
+  --slug huigui-xiuxian --scene LOC_12 --state s_default --file <scene.jpg>
+
+# 5. 登记分镜首帧 / 成品视频（--video 会先做首帧对照：成片第 0 帧必须与本镜首帧最像，否则拒绝入库，--force 强制；
+   随后自动语音核对并裁掉首尾无人声，结果写入 shot.speechCheck，fail 会打 WARNING；--no-trim 只核对不裁，--no-speech-check 两者都跳过）
+node .agents/skills/drama-production/scripts/drama-ops.mjs register-shot \
+  --slug huigui-xiuxian --chapter 1 --shot S01-01 \
+  --keyframe <kf.jpg> --video <shot.mp4>
+
+# 5a. 批量入库成片：把 flow-gen 下载到 media/flow-downloads/ 的原件（shot-<章>-<镜号>.mp4）一次入库；
+     --shots all = 本章所有有首帧的镜头。所有门禁和语音识别都过了才动 media/ 与分镜，一条不过整批不入库；
+     识别模型整批只加载一次（逐镜 register-shot 约 16 秒/条的固定开销）；--src-dir 指定其它原件目录
+node .agents/skills/drama-production/scripts/drama-ops.mjs register-videos --slug huigui-xiuxian --chapter 1 --shots S02-01,S02-01-C2 [--no-trim] [--force]
+
+# 5b. 道具表（props.json，ID 固定 PROP_nn）：不带 --prop 新建；--file 把参考图拷进 media/prop-<ID>.<ext>
+node .agents/skills/drama-production/scripts/drama-ops.mjs register-prop --slug huigui-xiuxian \
+  --name "银色公司SUV" --category 载具 --desc "<剧情用途>" --alias "SUV,公司车" --prompt "<出图外观>" --file <ref.png>
+#     绑定到分镜：写入 propIds，并给尚未出首帧的镜头重拼 prompt（道具以「道具「名」：外观」排在角色之后）
+node .agents/skills/drama-production/scripts/drama-ops.mjs bind-prop --slug huigui-xiuxian --chapter 1 --prop PROP_01 --shots S02-01,S02-01B [--remove]
+
+# 6. 刷新本章分镜 prompt（重写模板版 motionPrompt 并升级旧模板，保留手写版；--force-motion 全量重写并自动备份到 <slug>/.backups/）
+node .agents/skills/drama-production/scripts/drama-ops.mjs refresh-prompts --slug huigui-xiuxian --chapter 1
+
+# 7. 拼接本章已出首帧的联络表（默认 media/contact-sheet-ch001.jpg）
+node .agents/skills/drama-production/scripts/drama-ops.mjs contact-sheet --slug huigui-xiuxian --chapter 1
+
+# 8. 预演 Flow 提交载荷（秒数 / 首帧路径 / motionPrompt；不连浏览器、不计费），去掉 --dry-run 才真跑；
+   --attach-check 只演练上传首帧 + 芯片像素比对（不计费）；--recover 不提交，按内容从画廊找回已生成的本镜成片（找不到只记这一镜失败，继续找回后面的）；
+   --inflight 2|3 流水线提交（默认 1 = 提交 → 等出片 → 下载 严格串行）：后提交的镜头先出片会按首帧认给对应镜头，
+   首帧相像（相关系数 ≥ 0.75，认不出是哪镜）的镜头自动退回串行；单镜失败（Flow 策略拦截 / 上传没发出去 / 超时）不中止整批：
+   脚本按「已认领成片 + 新增失败卡 = 在跑条数」把出片的认走、其余记 shot_failed 继续跑，结束输出 ok:false + failed 名单（退出码 2）
+node .agents/skills/drama-production/scripts/flow-gen.mjs --slug huigui-xiuxian --chapter 1 --shots S01-01,S01-01B --dry-run
+node .agents/skills/drama-production/scripts/flow-gen.mjs --slug huigui-xiuxian --chapter 1 --shots S01-01 --recover
+node .agents/skills/drama-production/scripts/flow-gen.mjs --slug huigui-xiuxian --chapter 1 --shots S02-01,S02-01-C2,S02-01B --inflight 2
+
+# 9. 合并某场景已出片的分镜成一条 scene-<章>-<场景>.mp4（写回 scenes[].videoUrl；输入未变直接复用；
+   各镜音频按 -16 LUFS 静态增益归一、真峰封顶 -1 dBTP，镜头硬切时音量不跳；烧字幕并落同名 .srt，见 9d）
+node .agents/skills/drama-production/scripts/drama-ops.mjs merge-scene --slug huigui-xiuxian --chapter 1 --scene SC01
+
+# 9b. 全章首帧对照：每条已入库成片的第 0 帧与本章全部首帧排序，本镜首帧必须排第一且相似度 ≥ 0.75；
+#     WRONG=挂错首帧，STALE=排第一但不够像（首帧重出后成片没跟着重做），任一出现退出码 1；LOOK 行只是观感告警
+node .agents/skills/drama-production/scripts/drama-ops.mjs check-frames --slug huigui-xiuxian --chapter 1
+
+# 9c. 事件规划审计（改完分镜文本、出图出片之前跑）：REPEAT=同一事件在相邻两镜重演，SFX=事件声跟着整场音效复制到相邻镜，
+#     START=visual 写成了正在发生的过程。词表候选，给人复核用，不影响退出码
+node .agents/skills/drama-production/scripts/drama-ops.mjs check-events --slug huigui-xiuxian --chapter 1
+
+# 9d. 章节预览与字幕：分镜表右上「章节预览」每次点击先问 preview/status（成片新增 / 替换 / 移除、台词或字幕变化 = 需要更新），
+#     需要就弹窗确认再 POST preview：把有成片的镜头按镜序拼成 media/chapter-<章三位>.mp4，没成片的留空跳过。
+#     场景预览（scene-runs/<组首镜ID>/merge）与章节预览都烧字幕：文字取 dialogue 原文，时间取成片人声分段
+#     （webasset/scripts/drama-speech-segments.py，缓存 media/.subtitles/<成片名>.json，首次约 20 秒），同时落 .srt。
+#     每条成片在合并片里定长到整帧、清单 segments 记各段起点——字幕偏移只能按它累加，按探测时长累加会逐镜漂移
+curl -s http://127.0.0.1:4174/api/drama/projects/huigui-xiuxian/storyboards/1/preview/status
+curl -s -X POST http://127.0.0.1:4174/api/drama/projects/huigui-xiuxian/storyboards/1/preview
+
+# 10. 手改某镜 motionPrompt 的起幅描述 / 环境音并标记为手写版（Flow 策略误判时改中性措辞）
+node .agents/skills/drama-production/scripts/patch-motion.mjs --slug huigui-xiuxian --chapter 1 --shot S04-04 \
+  --start "病榻上的老人安静地躺着…" --ambience "低沉的环境音/远处清脆的铃声"
+
+# 11. 长任务（整场 flow-gen、批量生图）用分离进程跑，再轮询日志，绕开工具单次 10 分钟上限
+powershell -NoProfile -File .agents/skills/drama-production/scripts/run-detached.ps1 \
+  -Script .agents/skills/drama-production/scripts/flow-gen.mjs -Prefix "$env:TEMP/flow-sc02" \
+  -Args "--slug huigui-xiuxian --chapter 1 --shots S02-01,S02-01-C2 --timeout-sec 900"
+node .agents/skills/drama-production/scripts/job-wait.mjs <pid> "$env:TEMP/flow-sc02"
+
+# 12. 语音核对：识别每条成片的人声首尾与转写，和剧本逐字比对（漏说 / 重复 / 多说 = fail，需重出）；
+     默认只报告；--trim 从下载原件重新裁掉首尾无人声（可重复执行），结果写回 shot.speechCheck
+node .agents/skills/drama-production/scripts/drama-ops.mjs check-speech --slug huigui-xiuxian --chapter 1 [--trim] [--shots S02-01B,S04-01]
+```
+
+## 四、常见排错
+
+| 现象 | 原因 | 处理 |
+|---|---|---|
+| 两个角色长得像 | 仅写了年龄体型，未锁定五官差异 | 为每位角色补齐不同脸型/眼型/眉型/鼻型/唇型/肤色后重生成 |
+| 怪物参考图出了人脸、手部特写或站姿 | 直接套用了人形六视图提示词 | 用 `view-prompt --form quadruped\|bipedal\|flying --desc "<体貌>"` 重组提示词重出，`register-char --view` 入库 |
+| 群像角色（御剑修士、世家长老等）被出了单人六视图，分镜里永远只有一张脸 | 把 `role=群像·…` 当成特定个人定妆 | 改出群像四列图：`view-prompt --form ensemble --member ×4` + `register-char --view ensemble`，分镜用 ①–④ 写位置与动作 |
+| 群像四列图里出现同一人的多角度、或某列挤了两个人 | 成员描述太像，或没写「四人是四个不同的人」 | 四人在年龄 / 脸型 / 体型 / 袍色 / 发型上拉开差异后重出；注册表版式已含约束，不要手写提示词绕过它 |
+| 广角首帧墙体地面呈弧形弯曲 | 直接把 360° 全景图作为广角生图参考 | 改引同场景已出平直首帧（微调机位）或先 `ffmpeg v360` 展平底图 |
+| Flow 生成时人物乱张嘴或切镜 | `motionPrompt` 缺单镜约束或未标旁白闭嘴 | 加上 `Single continuous unbroken shot, no cuts` 与 `subject does not speak and mouth stays closed` |
+| 旁白念不完、单镜超 10 秒 | 原文长段独白未拆分 | 用 `splitSpeechToMaxDuration()` 按意群拆镜，审核每镜预算和实测试听 |
+| 成片片头 / 片尾有长段没人说话 | Veo 开口早晚与语速不可控，生成时长必须留安全余量 | 入库时自动裁到人声首尾（`register-shot --video`）；存量成片跑 `check-speech --trim`，不要去压生成时长 |
+| `check-speech` 报 `fail`：识别文本比剧本多 / 少了字 | Veo 把半句说了两遍、多说或漏说 | 列入重出清单给用户判断，不直接重出；同音字差异不算，呻吟 / 语气词这类非台词人声（`review`）可接受 |
+| `audit` 的 `speechCheck.scriptChangedShots` 非空 | 成片核对之后台词 / 旁白文本又被改写或拆分，成片念的是旧文本 | 列入重出清单给用户判断（镜号 + 新旧台词），不要拿旧的 `pass` 当通过，也不要直接重出；改写或拆分台词后跑 `audit` 取名单 |
+| 成片把最后一个分句又说了一遍 / 句尾多出几个字 / 句中结巴 | 台词是以逗号结尾的半句，或带破折号、单镜超过 20 字（实测半句出错率是整句的 4 倍） | 台词写成整句、拆短（`audit` 的 `speechScriptRisk`）；模板会把半句补成「。」、破折号当停顿兜底；仍出错就改写后重出 |
+| `flow_failure` 后某镜 `shot_failed`（知名人士 / 有害内容政策） | Flow 内容策略误判：年轻女性正面近景/特写的首帧、临终描写 | 改措辞无效；换中景 / 3/4 侧转、视线不看镜头的首帧后单独重试一次，仍失败列入清单给用户；整批不中止 |
+| `shot_failed` 带 `frame upload failed: Uploaded item … never appeared` | 选完文件后上传没发出去（列表里连「正在上传」都没出现） | 脚本 20 秒没见条目已自动重传（`upload_retried`，最多 2 次）；仍失败只废这一镜，单独重跑即可 |
+| 脚本被外部打断（CDP 挂起、进程被杀），当时有多镜在生成 | 画廊里的新成片没被认领 | 对在跑名单跑 `--recover`（找不到的镜只记失败、继续），不要重复提交 |
+| 前端改后 WebAsset 测试校验不过 | 修改了后端解析或 16:9 约束 | 跑 `npm run test:webasset` 并重启 `node webasset/server.mjs` 后实测 HTTP 200 |
+| `flow-gen.mjs` 迟迟没有 `shot_start` 事件 | CDP 连接挂起（偶发） | 终止后重跑；仍挂起用 `browser-automation` 的 rawcdp 单 target 通道排查 |
+| `No flow.google.com tab found in CDP Chrome` | Chrome 没开远程调试，或没开 Flow 项目页 | 先开 `flow.google.com/project/<id>` 标签页，再用 `/json/list` 核对 |
+| `念白至少需要 N 秒` / `视频提示词缺少完整台词` | 分镜时长低于念白预算，或 `motionPrompt` 没带台词 | 按意群拆镜或改提示词，重跑 `--dry-run` 直到通过 |
+| `成片时长不符` / `缺少可覆盖念白时长的音轨` | Veo 实出时长与计划不一致 | 只重跑这一镜，不要整批重跑（先确认该镜是否已扣点） |
+| 提交后脚本报错/超时，但 Flow 里成片已生成 | 等待阶段被旧卡片或别的问题打断 | 用 `flow-gen.mjs --recover --shots <镜号>` 按内容从画廊找回，不要重复提交 |
+| `register-shot --video` 拒绝入库（`Video frame 0 matches … better than …`） | 成片是从别的首帧生成的（首帧挂错） | 作废该条（归档到 media/rejected/），核对首帧后用 flow-gen 重做这一镜，再 `check-frames` 复核全章 |
+| `Attached start frame … does not look like the local keyframe` | 提示栏芯片与本镜首帧像素对不上 | 在计费点击前已中止；先 `--attach-check` 演练，仍不过就核对 Flow 弹层与首帧文件 |
+| `设置触发器`、`选择画面图像` 等步骤超时 | Flow 页面改版，中文文案变了 | 只读核对 `references/flow-video.md` 的选择器表，再改脚本 |
+| `codex-imagegen.mjs` 报 `CODEX_UNAVAILABLE` | Codex CLI 未安装或未登录 | `codex login status`；必要时设 `CODEX_CLI_PATH` |
+| Codex 报 imagegen 工具不可用 | Codex 侧 imagegen 能力不可用 | 原样报错给用户，不切换到 ComfyUI 或 API Key |

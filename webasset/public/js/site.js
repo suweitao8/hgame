@@ -22,6 +22,7 @@ const characterModeTabs = [...document.querySelectorAll('#assets-view .asset-ai-
 const assetStageTabs = [...document.querySelectorAll('#assets-view .asset-stage-tab')];
 const assetStageBody = document.querySelector('#asset-stage-body');
 const assetCharacterTitle = document.querySelector('#asset-character-title');
+const assetCharacterVoiceBadge = document.querySelector('#asset-character-voice-badge');
 const characterRenameButton = document.querySelector('#character-rename-button');
 const characterRenameForm = document.querySelector('#character-rename-form');
 const characterRenameInput = document.querySelector('#character-rename-input');
@@ -47,6 +48,7 @@ const modelViewer = new CharacterModelViewer({
 let characterLibraryLoaded = false;
 let characterRequestVersion = 0;
 let characters = [];
+let flowVoices = [];
 let activeCharacterId = null;
 let assetToastTimer = 0;
 let characterImageGenerationJob = null;
@@ -207,9 +209,16 @@ async function loadCharacters() {
 
   try {
     const params = new URLSearchParams({ category: 'characters:all', limit: '120' });
-    const response = await fetch(ASSET_API + '/api/assets?' + params);
+    const [response, voicesResponse] = await Promise.all([
+      fetch(ASSET_API + '/api/assets?' + params),
+      flowVoices.length ? Promise.resolve(null) : fetch(ASSET_API + '/api/flow-voices').catch(() => null),
+    ]);
     if (!response.ok) throw new Error('HTTP ' + response.status);
     const data = await response.json();
+    if (voicesResponse?.ok) {
+      const voicesData = await voicesResponse.json().catch(() => null);
+      if (Array.isArray(voicesData?.voices)) flowVoices = voicesData.voices;
+    }
     if (requestVersion !== characterRequestVersion) return;
 
     characters = sortCharactersForDisplay(data.items || []);
@@ -222,6 +231,7 @@ async function loadCharacters() {
       activeCharacterId = null;
       closeCharacterRename();
       if (assetCharacterTitle) assetCharacterTitle.textContent = '角色';
+      if (assetCharacterVoiceBadge) assetCharacterVoiceBadge.hidden = true;
       if (characterRenameButton) characterRenameButton.hidden = true;
       assetEmpty.textContent = '角色库中暂时没有可展示的图片。';
       assetEmpty.hidden = false;
@@ -432,6 +442,24 @@ function fitCharacterReferenceImage(image, frame) {
   if (image.complete && image.naturalWidth) fit();
 }
 
+function updateCharacterVoiceBadge(character) {
+  if (!assetCharacterVoiceBadge) return;
+  const voiceId = character?.flowVoice || '';
+  if (!voiceId) {
+    assetCharacterVoiceBadge.hidden = true;
+    assetCharacterVoiceBadge.textContent = '';
+    return;
+  }
+  const meta = flowVoices.find(item => item.id === voiceId);
+  assetCharacterVoiceBadge.textContent = meta ? `Flow · ${meta.id} (${meta.traitZh})` : `Flow · ${voiceId}`;
+  assetCharacterVoiceBadge.title = character?.flowVoiceStyle || 'Google Flow 音色';
+  assetCharacterVoiceBadge.hidden = false;
+}
+
+assetCharacterVoiceBadge?.addEventListener('click', () => {
+  selectAssetStage('settings');
+});
+
 function selectCharacter(characterId) {
   const character = characters.find(item => item.id === characterId);
   if (!character) return;
@@ -439,6 +467,7 @@ function selectCharacter(characterId) {
   activeCharacterId = character.id;
   closeCharacterRename();
   if (assetCharacterTitle) assetCharacterTitle.textContent = character.name || character.id;
+  updateCharacterVoiceBadge(character);
   if (characterRenameButton) characterRenameButton.hidden = false;
   for (const button of characterList.querySelectorAll('.asset-character-item')) {
     button.setAttribute('aria-current', String(button.dataset.character === character.id));
@@ -869,13 +898,131 @@ window.addEventListener('paste', event => {
   void uploadCharacterImages(activeCharacterId, namedFiles);
 });
 
+async function saveCharacterVoice(characterId, flowVoice, flowVoiceStyle) {
+  const response = await fetch(ASSET_API + '/api/characters/' + encodeURIComponent(characterId), {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ flowVoice, flowVoiceStyle }),
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(result.message || `HTTP ${response.status}`);
+  const updated = result.character;
+  const index = characters.findIndex(item => item.id === characterId);
+  if (index >= 0 && updated) {
+    characters[index] = {
+      ...characters[index],
+      flowVoice: updated.flowVoice || '',
+      flowVoiceStyle: updated.flowVoiceStyle || '',
+    };
+    if (activeCharacterId === characterId) {
+      updateCharacterVoiceBadge(characters[index]);
+    }
+  }
+  showAssetToast(`已保存音色：${updated?.flowVoice || '未配置'}`);
+  return updated;
+}
+
 function renderCharacterSettings(character) {
+  const section = assetSettings.closest('.asset-settings-section');
+  section.hidden = false;
+
+  const voiceCard = document.createElement('article');
+  voiceCard.className = 'asset-setting-card asset-setting-card--voice';
+
+  const voiceHeading = document.createElement('div');
+  voiceHeading.className = 'asset-setting-card-heading';
+  const voiceTitle = document.createElement('h3');
+  voiceTitle.textContent = 'Google Flow 音色';
+  voiceHeading.append(voiceTitle);
+
+  const voiceControls = document.createElement('div');
+  voiceControls.className = 'asset-voice-controls';
+
+  const voiceSelect = document.createElement('select');
+  voiceSelect.className = 'asset-voice-select';
+  voiceSelect.setAttribute('aria-label', 'Google Flow 音色');
+
+  const unsetOpt = document.createElement('option');
+  unsetOpt.value = '';
+  unsetOpt.textContent = '未配置';
+  voiceSelect.append(unsetOpt);
+
+  const groups = [
+    { label: '女声 (14)', items: flowVoices.filter(v => v.gender === 'female') },
+    { label: '男声 (16)', items: flowVoices.filter(v => v.gender === 'male') },
+  ];
+  for (const group of groups) {
+    if (!group.items.length) continue;
+    const optgroup = document.createElement('optgroup');
+    optgroup.label = group.label;
+    for (const voice of group.items) {
+      const option = document.createElement('option');
+      option.value = voice.id;
+      option.textContent = `${voice.id} · ${voice.traitZh}`;
+      optgroup.append(option);
+    }
+    voiceSelect.append(optgroup);
+  }
+  if (character.flowVoice && !flowVoices.some(v => v.id === character.flowVoice)) {
+    const customOpt = document.createElement('option');
+    customOpt.value = character.flowVoice;
+    customOpt.textContent = character.flowVoice;
+    voiceSelect.append(customOpt);
+  }
+  voiceSelect.value = character.flowVoice || '';
+
+  const styleInput = document.createElement('input');
+  styleInput.type = 'text';
+  styleInput.className = 'asset-voice-style-input';
+  styleInput.maxLength = 240;
+  styleInput.placeholder = 'Flow 演出提示词（如 feisty energetic anime teen girl）';
+  styleInput.setAttribute('aria-label', 'Flow 演出提示词');
+  styleInput.value = character.flowVoiceStyle || '';
+
+  let saving = false;
+  const commitVoice = async () => {
+    if (saving) return;
+    const nextVoice = voiceSelect.value;
+    const nextStyle = styleInput.value.trim();
+    if (nextVoice === (character.flowVoice || '') && nextStyle === (character.flowVoiceStyle || '')) return;
+    saving = true;
+    voiceSelect.disabled = true;
+    styleInput.disabled = true;
+    try {
+      const updated = await saveCharacterVoice(character.id, nextVoice, nextStyle);
+      if (updated) {
+        character.flowVoice = updated.flowVoice || '';
+        character.flowVoiceStyle = updated.flowVoiceStyle || '';
+      }
+    } catch (error) {
+      voiceSelect.value = character.flowVoice || '';
+      styleInput.value = character.flowVoiceStyle || '';
+      showAssetToast(`音色保存失败：${error.message || error}`, 5000);
+    } finally {
+      saving = false;
+      voiceSelect.disabled = false;
+      styleInput.disabled = false;
+    }
+  };
+
+  voiceSelect.addEventListener('change', () => { void commitVoice(); });
+  styleInput.addEventListener('change', () => { void commitVoice(); });
+  styleInput.addEventListener('keydown', event => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      styleInput.blur();
+      void commitVoice();
+    }
+  });
+
+  voiceControls.append(voiceSelect, styleInput);
+  voiceCard.append(voiceHeading, voiceControls);
+  assetSettings.append(voiceCard);
+
   const settings = [
     { id: 'props', title: '道具', items: Array.isArray(character.props) ? character.props : [], empty: '暂无绑定道具' },
     { id: 'personality', title: '性格', items: Array.isArray(character.personality) ? character.personality : [], empty: '尚未设置性格' },
   ];
-  const section = assetSettings.closest('.asset-settings-section');
-  section.hidden = false;
 
   for (const setting of settings) {
     const card = document.createElement('article');

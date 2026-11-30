@@ -20,6 +20,7 @@
   <script type="module" src="./js/hgame-music.js"></script>
   <script type="module" src="./js/hgame-tests.js"></script>
   <script type="module" src="./js/hgame-studio.js"></script>
+  <script type="module" src="./js/hgame-drama.js"></script>
 </head>
 <body>
   <header class="site-header">
@@ -39,6 +40,7 @@
       <button type="button" class="nav-tab" id="nav-music" data-workspace="music" role="tab" aria-controls="music-view" aria-selected="false" tabindex="-1">音乐</button>
       <button type="button" class="nav-tab" id="nav-tests" data-workspace="tests" role="tab" aria-controls="tests-view" aria-selected="false" tabindex="-1">测试</button>
       <button type="button" class="nav-tab" id="nav-studio" data-workspace="studio" role="tab" aria-controls="studio-view" aria-selected="false" tabindex="-1">生成</button>
+      <button type="button" class="nav-tab" id="nav-drama" data-workspace="drama" role="tab" aria-controls="drama-view" aria-selected="false" tabindex="-1">漫剧</button>
     </nav>
   </header>
 
@@ -61,6 +63,7 @@
         <div class="hgame-stage-title-group">
           <h2 id="asset-character-title">角色</h2>
           <button id="character-rename-button" class="character-rename-button" type="button" aria-label="改名" title="改名" hidden>✎</button>
+          <button id="asset-character-voice-badge" class="asset-voice-badge" type="button" title="Google Flow 音色（点击配置）" hidden></button>
           <form id="character-rename-form" class="character-rename-form" hidden>
             <input id="character-rename-input" name="name" type="text" maxlength="64" required autocomplete="off" aria-label="角色名称">
             <button type="submit" class="character-rename-save" aria-label="保存名称" title="保存">✓</button>
@@ -743,9 +746,14 @@
         <div class="hgame-stage-actions">
           <div class="character-mode-tabs" role="tablist" aria-label="生成模式">
             <button type="button" class="character-mode-tab studio-mode-tab" role="tab" data-studio-mode="image" aria-selected="true" tabindex="0">生图</button>
-            <button type="button" class="character-mode-tab studio-mode-tab" role="tab" data-studio-mode="video" aria-selected="false" tabindex="-1">MiniMax H3</button>
+            <button type="button" class="character-mode-tab studio-mode-tab" role="tab" data-studio-mode="video" aria-selected="false" tabindex="-1">生视频</button>
+            <button type="button" class="character-mode-tab studio-mode-tab" role="tab" data-studio-mode="whitemodel" aria-selected="false" tabindex="-1">白模</button>
+            <button type="button" class="character-mode-tab studio-mode-tab" role="tab" data-studio-mode="text" aria-selected="false" tabindex="-1">文本</button>
           </div>
+          <button id="studio-as-ref" type="button" class="asset-model-action" hidden>做参考</button>
           <button id="studio-to-video" type="button" class="asset-model-action" hidden>转视频</button>
+          <button id="studio-as-ref-video" type="button" class="asset-model-action" hidden>做参考视频</button>
+          <button id="studio-chat-clear" type="button" class="asset-model-action" hidden>新对话</button>
         </div>
       </div>
       <div class="hgame-viewport studio-viewport">
@@ -754,18 +762,19 @@
           <div id="studio-empty" class="hgame-empty">输入提示词生成</div>
           <img id="studio-preview-img" class="studio-preview-media" alt="生成图片" hidden>
           <video id="studio-preview-video" class="studio-preview-media" controls loop playsinline hidden></video>
+          <div id="studio-chat-log" class="studio-chat-log" hidden></div>
         </div>
       </div>
       <div class="hgame-controls studio-controls">
         <textarea id="studio-prompt" class="studio-prompt" rows="2" placeholder="提示词" aria-label="提示词"></textarea>
+        <div id="studio-ref-img-group" class="hgame-control-group">
+          <label class="asset-model-action studio-ref-pick">参考图<input id="studio-video-image" type="file" accept="image/*" hidden></label>
+          <span id="studio-ref-preview-wrap" class="studio-ref-preview-wrap" hidden>
+            <img id="studio-ref-preview" class="studio-ref-thumb" alt="参考图">
+            <button id="studio-ref-clear" type="button" class="studio-ref-clear" aria-label="清除参考图">✕</button>
+          </span>
+        </div>
         <div id="studio-img-controls" class="hgame-control-group">
-          <label class="hgame-field"><span>模型</span>
-            <select id="studio-img-model">
-              <option value="sdxl" selected>RealVisXL</option>
-              <option value="zimage">Z-Image</option>
-              <option value="qwen">Qwen2.1</option>
-            </select>
-          </label>
           <label class="hgame-field"><span>规格</span>
             <select id="studio-img-size">
               <option value="720p" selected>720p</option>
@@ -783,17 +792,12 @@
           </label>
         </div>
         <div id="studio-vid-controls" class="hgame-control-group" hidden>
-          <label class="asset-model-action studio-ref-pick">参考图<input id="studio-video-image" type="file" accept="image/*" hidden></label>
-          <span id="studio-ref-preview-wrap" class="studio-ref-preview-wrap" hidden>
-            <img id="studio-ref-preview" class="studio-ref-thumb" alt="参考图">
-            <button id="studio-ref-clear" type="button" class="studio-ref-clear" aria-label="清除参考图">✕</button>
-          </span>
           <label class="hgame-field"><span>时长</span>
             <select id="studio-vid-duration">
               <option value="3" selected>3s</option>
               <option value="5">5s</option>
-              <option value="8">8s</option>
               <option value="10">10s</option>
+              <option value="15">15s</option>
             </select>
           </label>
           <label class="hgame-field"><span>规格</span>
@@ -812,13 +816,67 @@
               <option value="9:16">9:16</option>
             </select>
           </label>
+          <label class="asset-model-action studio-ref-pick">参考视频<input id="studio-ref-video-input" type="file" accept="video/*" hidden></label>
+          <span id="studio-ref-video-wrap" class="studio-ref-preview-wrap" hidden>
+            <span id="studio-ref-video-name" class="studio-ref-video-name"></span>
+            <button id="studio-ref-video-clear" type="button" class="studio-ref-clear" aria-label="清除参考视频">✕</button>
+          </span>
         </div>
         <div class="hgame-control-group studio-submit-group">
           <span id="studio-status" class="hgame-status-text" role="status" aria-live="polite"></span>
-          <button id="studio-submit" type="button" class="asset-ai-generate-button">生成</button>
+          <button id="studio-submit" type="button" class="asset-ai-generate-button" data-studio-mode="image">生成图片</button>
         </div>
       </div>
     </section>
   </main>
+
+  <main id="drama-view" class="workspace-layout drama-layout" aria-label="漫剧项目" hidden>
+    <div class="hgame-stage-header drama-stage-header">
+      <div class="drama-header-left">
+        <select id="drama-project-select" class="drama-header-select" aria-label="选择项目"></select>
+        <button id="drama-ch-prev" type="button" class="drama-btn-mini" title="上一章" aria-label="上一章">‹</button>
+        <div class="drama-chapter-picker">
+          <input id="drama-chapter-search" class="drama-input drama-chapter-search" type="search" placeholder="搜索/切换章节…" autocomplete="off" aria-label="搜索章节">
+          <div id="drama-chapter-dropdown" class="drama-chapter-dropdown" hidden></div>
+        </div>
+        <button id="drama-ch-next" type="button" class="drama-btn-mini" title="下一章" aria-label="下一章">›</button>
+      </div>
+      <div class="drama-header-center">
+        <div class="character-mode-tabs" role="tablist" aria-label="漫剧子视图">
+          <button type="button" class="character-mode-tab drama-subtab" role="tab" data-drama-tab="source" aria-selected="false" tabindex="-1">正文</button>
+          <button type="button" class="character-mode-tab drama-subtab" role="tab" data-drama-tab="storyboard" aria-selected="true" tabindex="0">分镜</button>
+          <button type="button" class="character-mode-tab drama-subtab" role="tab" data-drama-tab="characters" aria-selected="false" tabindex="-1">角色</button>
+          <button type="button" class="character-mode-tab drama-subtab" role="tab" data-drama-tab="scenes" aria-selected="false" tabindex="-1">场景</button>
+          <button type="button" class="character-mode-tab drama-subtab" role="tab" data-drama-tab="props" aria-selected="false" tabindex="-1">道具</button>
+        </div>
+        <button id="drama-chapter-preview" type="button" class="drama-preview-launch" disabled>章节预览</button>
+      </div>
+      <div class="drama-header-right">
+        <span id="drama-status" class="hgame-status-text" role="status" aria-live="polite"></span>
+      </div>
+    </div>
+    <div id="drama-body-grid" class="drama-body-grid">
+      <aside class="workspace-sidebar hgame-sidebar drama-sidebar" aria-label="漫剧列表">
+        <div id="drama-sidebar-content" class="drama-sidebar-content"></div>
+      </aside>
+      <section class="drama-stage-panel" aria-label="漫剧工作台">
+        <div id="drama-stage-body" class="drama-stage-body"></div>
+      </section>
+    </div>
+  </main>
+
+  <!-- 章节预览的更新确认。必须放在所有视图容器之外：切走后容器是 hidden，放在里面的弹窗即使进了顶层也不显示。 -->
+  <dialog id="drama-chapter-preview-dialog" class="character-create-dialog" aria-labelledby="drama-chapter-preview-title">
+    <div class="character-create-form">
+      <div class="character-create-heading">
+        <h2 id="drama-chapter-preview-title">章节预览</h2>
+        <p id="drama-chapter-preview-text"></p>
+      </div>
+      <div class="character-create-actions">
+        <button type="button" data-close-chapter-preview>取消</button>
+        <button id="drama-chapter-preview-confirm" class="character-create-submit" type="button">更新</button>
+      </div>
+    </div>
+  </dialog>
 </body>
 </html>

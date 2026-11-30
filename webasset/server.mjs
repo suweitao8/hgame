@@ -8,6 +8,8 @@ import { fileURLToPath } from 'node:url';
 import { createAssetBackup, listBackups, resolveBackupDir } from './lib/asset-backup.mjs';
 import { openAssetDb, resolveDefaultDbPath } from './lib/asset-db.mjs';
 import { createAssetHandler } from './lib/asset-server.mjs';
+import { createComfyStudioHandler } from './lib/comfy-studio-server.mjs';
+import { createDramaHandler } from './lib/drama-server.mjs';
 import { createGameApiHandler } from './lib/game-server.mjs';
 import { createHGameAssetHandler } from './lib/hgame-asset-server.mjs';
 import { createLocalHtmlGameLibrary } from './lib/local-html-games.mjs';
@@ -82,10 +84,14 @@ export function createWebAssetServer({
   unrealExportRoot = null,
   anim23Root = null,
   htmlGamesRoot = DEFAULT_HTML_GAMES_ROOT,
+  dramaRoot = null,
+  comfyStudioCacheDir = null,
+  comfyFetch = fetch,
   ...assetOptions
 } = {}) {
   const resolvedSiteRoot = path.resolve(siteRoot);
   const resolvedImageRoot = path.resolve(imageRoot);
+  const resolvedDramaRoot = dramaRoot ? path.resolve(dramaRoot) : path.join(resolvedSiteRoot, 'data', 'drama');
   const defaultImageRoot = path.join(resolvedSiteRoot, 'assets');
   const resolvedDbPath = dbPath
     || (resolvedImageRoot === defaultImageRoot
@@ -111,6 +117,15 @@ export function createWebAssetServer({
   mkdirSync(path.join(gamesRoot, 'files'), { recursive: true });
   const localGames = createLocalHtmlGameLibrary(htmlGamesRoot);
   const handleGames = createGameApiHandler(gamesRoot, { listLocalGames: localGames.list });
+  const handleComfyStudio = createComfyStudioHandler({
+    siteRoot: resolvedSiteRoot,
+    ...(comfyStudioCacheDir ? { cacheDir: comfyStudioCacheDir } : {}),
+    fetchImpl: comfyFetch,
+  });
+  const handleDrama = createDramaHandler({
+    siteRoot: resolvedSiteRoot,
+    dramaRoot: resolvedDramaRoot,
+  });
   const handlePublic = createStaticHandler(path.join(resolvedSiteRoot, 'public'));
   const handleRuntime = createStaticHandler(resolveHGameRuntimeRoot(resolvedSiteRoot), { basePath: '/runtime/hgame' });
   const cnBuiltRoot = path.join(resolvedSiteRoot, 'hgame-assets-cn', 'built');
@@ -193,6 +208,10 @@ export function createWebAssetServer({
 
     if (pathname === '/api/games' || pathname.startsWith('/api/games/')) {
       await handleGames(request, response);
+    } else if (pathname.startsWith('/api/comfy/') || pathname.startsWith('/files/comfy-studio/')) {
+      await handleComfyStudio(request, response);
+    } else if (pathname.startsWith('/api/drama/') || pathname.startsWith('/files/drama/')) {
+      await handleDrama(request, response);
     } else if (pathname.startsWith('/runtime/hgame/')) {
       await handleRuntime(request, response, () => {
         response.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });

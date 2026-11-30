@@ -13,6 +13,8 @@ const WORKSPACE_VIEWS = {
   audio: document.querySelector('#audio-view'),
   music: document.querySelector('#music-view'),
   tests: document.querySelector('#tests-view'),
+  studio: document.querySelector('#studio-view'),
+  drama: document.querySelector('#drama-view'),
 };
 const navButtons = [...document.querySelectorAll('[data-workspace]')];
 const gamesView = WORKSPACE_VIEWS.games;
