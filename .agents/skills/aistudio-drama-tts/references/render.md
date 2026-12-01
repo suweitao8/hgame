@@ -21,6 +21,8 @@ $tts = (Get-Content -Raw -LiteralPath '.hgame.local.json' | ConvertFrom-Json).tt
 
 `--plan` 可省略 `--segments` 以列出全新任务。提供已有语音清单时，每镜返回 `ready` 和待处理原因。`requiresSpeech: false` 表示镜头使用分镜时长和静音音轨，无需配音。单场可使用整章清单，只核对所选镜头，输出保留原场次编号的 MP4 和验收记录。
 
+固定机位保持原图。缓推、缓拉和横移使用按帧缓动与亚像素取样，首尾平缓起停。字幕保持固定位置。
+
 确认整章导出后，用现成的文件发布到本地 WebAsset 分镜页。发布前会比对分镜顺序、台词、音色和首帧版本。发布后重新打开分镜页，点击「配音速览」播放，输入改动后会标记「速览待更新」。
 
 ```powershell

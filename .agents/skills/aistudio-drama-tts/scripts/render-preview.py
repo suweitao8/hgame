@@ -115,8 +115,9 @@ def rebuild_shot(shot, frames, ass_header, image, work):
     ass = work / f"{shot_id}.ass"
     ass.write_text(ass_header + f"Dialogue: 0,0:00:00.10,{timestamp(frames/FPS)},Default,,0,0,0,,{subtitle}\n",
                    encoding="utf-8")
-    progress = f"on/{frames-1}"
-    camera = shot["camera"]
+    step = f"(on/{max(frames - 1, 1)})"
+    progress = f"({step}*{step}*(3-2*{step}))"
+    camera = shot.get("camera")
     zoom, horizontal = "1", "0.5"
     if camera == "缓推":
         zoom = f"1+0.055*{progress}"
@@ -124,12 +125,23 @@ def rebuild_shot(shot, frames, ass_header, image, work):
         zoom = f"1.055-0.055*{progress}"
     elif camera in ("横移","跟拍","环绕"):
         zoom, horizontal = "1.045", f"0.28+0.44*{progress}"
-    zoompan = (f"zoompan=z='{zoom}':x='(iw-iw/zoom)*({horizontal})':y='(ih-ih/zoom)*0.52'"
-               f":d={frames}:s=1280x720:fps={FPS}")
-    base = "scale=3072:1728:force_original_aspect_ratio=increase,crop=3072:1728,setsar=1"
+    base = (
+        "scale=1280:720:force_original_aspect_ratio=increase:flags=lanczos,crop=1280:720,setsar=1,"
+        f"loop=loop=-1:size=1:start=0,setpts=N/({FPS}*TB)"
+    )
+    motion = ""
+    if zoom != "1":
+        # Sample fractional crop coordinates instead of jumping between integer zoompan windows.
+        width, height = f"(W/({zoom}))", f"(H/({zoom}))"
+        left, top = f"((W-{width})*({horizontal}))", f"((H-{height})*0.52)"
+        right, bottom = f"({left}+{width})", f"({top}+{height})"
+        motion = (
+            ",format=yuv444p,perspective=sense=source:eval=frame:interpolation=cubic"
+            f":x0={left}:y0={top}:x1={right}:y1={top}:x2={left}:y2={bottom}:x3={right}:y3={bottom}"
+        )
     video = work / f"{shot_id}.mp4"
-    ffmpeg("-v","error","-y","-filter_threads",1,"-i",image,
-           "-vf",f"{base},{zoompan},ass={ass.name},format=yuv420p,setsar=1",
+    ffmpeg("-v","error","-y","-filter_threads",1,"-framerate",FPS,"-i",image,
+           "-vf",f"{base}{motion},ass={ass.name},format=yuv420p,setsar=1",
            "-frames:v",frames,"-an","-c:v","libx264","-preset","veryfast","-crf",19,
            "-g",48,"-bf",0,"-threads",2,"-video_track_timescale",24000,video,cwd=work)
     return video
