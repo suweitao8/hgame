@@ -969,31 +969,36 @@ async function cmdBindProp(args) {
   console.log(JSON.stringify({ ok: true, chapterId: Number(args.chapter), propId: prop.id, bound, reprompted, shots: targets.map((s) => s.id) }, null, 2));
 }
 
-// 全章首帧对照：每条已入库成片的第 0 帧与本章全部首帧排序，本镜首帧必须排第一。任一不符退出码 1。
+// 全章首帧对照：允许用通过首帧检查的原件核实成片头部裁剪。
 async function cmdCheckFrames(args) {
   if (!args.chapter) fail('Usage: check-frames --slug <slug> --chapter <n>');
   const dir = getDramaDir(args.slug);
   const sbPath = path.join(dir, 'storyboards', `${padChapter(args.chapter)}.json`);
   if (!fs.existsSync(sbPath)) fail(`Storyboard not found: ${sbPath}`);
-  const rows = checkChapterStartFrames({ projectDir: dir, storyboard: readJson(sbPath) });
+  const rows = checkChapterStartFrames({ projectDir: dir, storyboard: readJson(sbPath), chapterId: Number(args.chapter) });
   const wrong = rows.filter((r) => !r.matched);
   const stale = rows.filter((r) => r.stale);
   for (const r of rows) {
-    const label = !r.matched ? 'WRONG' : r.stale ? 'STALE' : 'ok   ';
-    console.log(`${label} ${r.shotId.padEnd(10)} own=${r.own.toFixed(3)} best=${r.best.id}:${r.best.score.toFixed(3)}${r.matched ? '' : `  <- ${r.rank === 0 ? 'no keyframe' : `rank ${r.rank}`}`}`);
+    const label = !r.matched ? 'WRONG  ' : r.stale ? 'STALE  ' : r.verifiedTrimStart ? 'TRIMMED' : 'ok     ';
+    const rank = r.matched ? '' : `  <- ${r.rank === 0 ? 'no keyframe' : `rank ${r.rank}`}`;
+    const source = r.matchingDownload ? '  (download matches, review before registering)' : '';
+    const trim = r.verifiedTrimStart ? `  (download verified at +${r.verifiedTrimStart}s)` : '';
+    console.log(`${label} ${r.shotId.padEnd(10)} own=${r.own.toFixed(3)} best=${r.best.id}:${r.best.score.toFixed(3)}${rank}${source}${trim}`);
   }
   // 观感告警（LOOK）：相邻同场景状态镜头的中心区域曝光/色温跳变，只是提示人工看一眼，不影响退出码。
   const look = checkChapterLook({ projectDir: dir, storyboard: readJson(sbPath) }).filter((r) => r.flagged);
   for (const r of look) {
     console.log(`LOOK ${r.from} -> ${r.to}  centre x${r.centreRatio.toFixed(2)}  warm ${r.warmShift >= 0 ? '+' : ''}${r.warmShift.toFixed(2)}  (lighting/look jump, review)`);
   }
-  // WRONG：成片是从别的首帧生成的；STALE：排第一但相似度 < 0.75，多半是首帧重出后成片没跟着重做。两者都算未通过。
+  // WRONG 和 STALE 是图像对照告警，旧版首帧和真正挂错图都需要回看素材。
   console.log(JSON.stringify({
     ok: wrong.length === 0 && stale.length === 0,
     chapterId: Number(args.chapter),
     checked: rows.length,
     wrong: wrong.map((r) => ({ shotId: r.shotId, best: r.best.id, own: Number(r.own.toFixed(3)) })),
     stale: stale.map((r) => ({ shotId: r.shotId, own: Number(r.own.toFixed(3)) })),
+    verifiedTrims: rows.filter((r) => r.verifiedTrimStart).map((r) => ({ shotId: r.shotId, start: r.verifiedTrimStart })),
+    matchingDownloads: rows.filter((r) => r.matchingDownload).map((r) => r.shotId),
     lookJumps: look.map((r) => ({ from: r.from, to: r.to, centreRatio: Number(r.centreRatio.toFixed(2)), warmShift: Number(r.warmShift.toFixed(2)) })),
   }, null, 2));
   if (wrong.length || stale.length) process.exit(1);

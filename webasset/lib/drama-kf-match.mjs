@@ -7,6 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { planSpeechTrim } from './drama-speech-trim.mjs';
 
 export const MATCH_WIDTH = 128;
 export const MATCH_HEIGHT = 72;
@@ -14,12 +15,15 @@ export const MATCH_HEIGHT = 72;
 export const STALE_MATCH = 0.75;
 // 最像的「别的首帧」只比本镜首帧高出不到这个值时视为并列（两张首帧几乎相同的镜头），不算张冠李戴。
 export const TIE_MARGIN = 0.03;
+const TRIM_FRAME_MATCH = 0.97;
+const TRIM_DURATION_TOLERANCE_SEC = 0.08;
 
-// 取成片第 0 帧，缩成 width×height 灰度图。
-export function extractGray(file, { width = MATCH_WIDTH, height = MATCH_HEIGHT } = {}) {
+// 取指定时间的成片画面，默认第 0 帧，缩成 width×height 灰度图。
+export function extractGray(file, { width = MATCH_WIDTH, height = MATCH_HEIGHT, at = 0 } = {}) {
   let out;
   try {
-    out = execFileSync('ffmpeg', ['-v', 'error', '-i', file, '-frames:v', '1', '-vf', `scale=${width}:${height},format=gray`, '-f', 'rawvideo', '-'], { maxBuffer: 1 << 24 });
+    const seek = at > 0 ? ['-ss', String(at)] : [];
+    out = execFileSync('ffmpeg', ['-v', 'error', ...seek, '-i', file, '-frames:v', '1', '-vf', `scale=${width}:${height},format=gray`, '-f', 'rawvideo', '-'], { maxBuffer: 1 << 24 });
   } catch (error) {
     throw new Error(`无法从 ${file} 提取首帧灰度图，请确认 ffmpeg 可用且文件可读取。`, { cause: error });
   }
@@ -98,14 +102,51 @@ export function checkShotStartFrame({ projectDir, storyboard, shotId, videoPath,
   return matchStartFrame(extractGray(videoPath), keyframeVectors(projectDir, storyboard, cache), shotId);
 }
 
-export function checkChapterStartFrames({ projectDir, storyboard }) {
+function verifiedTrimStart({ check, videoPath, masterPath, opening }) {
+  if (!check?.trimmed) return null;
+  const trim = planSpeechTrim({ duration: check.duration, speechStart: check.start, speechEnd: check.end });
+  if (!trim.trim || trim.start <= 0) return null;
+  const length = trim.end - trim.start;
+  const duration = Number(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration',
+    '-of', 'csv=p=0', videoPath], { encoding: 'utf8', timeout: 10000 }).trim());
+  if (!Number.isFinite(duration) || Math.abs(duration - length) > TRIM_DURATION_TOLERANCE_SEC) return null;
+  if (pearson(opening, extractGray(masterPath, { at: trim.start })) < TRIM_FRAME_MATCH) return null;
+  const midpoint = length / 2;
+  const middle = extractGray(videoPath, { at: midpoint });
+  return pearson(middle, extractGray(masterPath, { at: trim.start + midpoint })) >= TRIM_FRAME_MATCH ? trim.start : null;
+}
+
+function checkRegisteredFrame({ projectDir, chapterId, shot, videoPath, vectors }) {
+  const opening = extractGray(videoPath);
+  const current = matchStartFrame(opening, vectors, shot.id);
+  if (current.ok || !Number.isInteger(chapterId) || chapterId < 1 || !/^[a-z0-9_-]+$/i.test(shot.id)) return current;
+  const chapter = String(chapterId).padStart(3, '0');
+  const masterPath = path.join(projectDir, 'media', 'flow-downloads', `shot-${chapter}-${shot.id}.mp4`);
+  if (!fs.existsSync(masterPath) || masterPath === videoPath) return current;
+  let master;
+  try {
+    master = matchStartFrame(extractGray(masterPath), vectors, shot.id);
+  } catch {
+    return current;
+  }
+  if (!master.ok) return current;
+  try {
+    const start = verifiedTrimStart({ check: shot.speechCheck, videoPath, masterPath, opening });
+    if (start !== null) return { ...master, verifiedTrimStart: start };
+  } catch {
+    // 下载原件或裁剪文件无法比较时保留原告警。
+  }
+  return { ...current, matchingDownload: true };
+}
+
+export function checkChapterStartFrames({ projectDir, storyboard, chapterId }) {
   const cache = new Map();
   const vectors = keyframeVectors(projectDir, storyboard, cache);
   const rows = [];
   for (const shot of storyboard.shots || []) {
     const videoPath = localMediaPath(projectDir, shot.videoUrl);
     if (!videoPath || !fs.existsSync(videoPath)) continue;
-    rows.push({ shotId: shot.id, ...matchStartFrame(extractGray(videoPath), vectors, shot.id) });
+    rows.push({ shotId: shot.id, ...checkRegisteredFrame({ projectDir, chapterId, shot, videoPath, vectors }) });
   }
   return rows;
 }

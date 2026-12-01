@@ -180,7 +180,7 @@ test('speech split preserves sentence boundaries, wording, and pauses', () => {
   assert.match(buildFlowMotionPrompt(directed), /Camera: [^\n]*\nDirecting: 机位固定在车尾正后方偏左[^\n]*\nStarting state/s);
   assert.ok(composeShotPrompt({ shot: directed, chapterId: 1 }).includes(directed.directing));
   assert.ok(!composeShotPrompt({ shot, chapterId: 1 }).includes('Directing'));
-  assert.match(prompt, /exactly once, with no repetition, stutter or added words/);
+  assert.match(prompt, /exactly once, including every written repetition and hesitation, with no added words/);
   assert.match(prompt, /Nobody on screen speaks/i);
   assert.match(buildFlowMotionPrompt({ ...shot, audioType: 'telepathy' }), /telepath.*voice/s);
 });
@@ -193,7 +193,7 @@ test('Flow motion prompt lays motionAction beats end-to-end with a settle tail, 
   };
   const prompt = buildFlowMotionPrompt(shot, { project: { defaultNarratorVoice: 'Charon' } });
   assert.match(prompt, /^Single continuous unbroken shot, no cuts, no camera angle changes\.\nDuration: 8s\. Continue seamlessly from the provided first frame and preserve its framing, identities, wardrobe, lighting, color grade and positions\. Camera: slow dolly push-in\.\nStarting state \(as in the first frame\): 女孩站在门口\n/);
-  assert.match(prompt, /0–3s: 女孩推门而入，带进一阵冷风。\n3–6s: 她走到床边，把箱子放下。\n6–8s: The camera eases to a stop and the action comes to rest; no new action begins\. Hold a stable final image\.\nAudio: An off-screen Mandarin narrator \(informative and calm male voice, Chinese movie-recap style\)\. Nobody on screen speaks; their mouths stay closed\. The narrator says only the following line, verbatim and exactly once, with no repetition, stutter or added words, at a clear natural pace, starting within the first 0\.5 seconds: "她推门进来。" After the line there is no more speech until the shot ends\./);
+  assert.match(prompt, /0–3s: 女孩推门而入，带进一阵冷风。\n3–6s: 她走到床边，把箱子放下。\n6–8s: The camera eases to a stop and the action comes to rest; no new action begins\. Hold a stable final image\.\nAudio: An off-screen Mandarin narrator \(informative and calm male voice, Chinese movie-recap style\)\. Nobody on screen speaks; their mouths stay closed\. The narrator says only the following line, verbatim and exactly once, including every written repetition and hesitation, with no added words, at a clear natural pace, starting within the first 0\.5 seconds: "她推门进来。" After the line there is no more speech until the shot ends\./);
   assert.match(prompt, /Ambience: 木门吱呀\/风雪\. Keep sound effects subordinate to speech\. No background music, subtitles or on-screen text\.$/);
   // A single-sentence action starts on the first frame instead of a generic opening beat.
   assert.match(
@@ -218,6 +218,8 @@ test('the spoken line handed to Flow is tidied without changing a word', () => {
   assert.equal(spokenLineForFlow('这五十年他不是没拼过——硬着头皮学语言、盖茅屋，'), '这五十年他不是没拼过，硬着头皮学语言、盖茅屋。');
   assert.equal(spokenLineForFlow('上班族徐恩贤穿进修仙界，苦熬了五十年。'), '上班族徐恩贤穿进修仙界，苦熬了五十年。');
   assert.equal(spokenLineForFlow('…'), '…');
+  const repeated = buildFlowMotionPrompt({ id: 'S04-03', durationSec: 4, audioType: 'dialogue', speaker: '徐恩贤', dialogue: '我是，地球，地球……。' });
+  assert.match(repeated, /exactly once, including every written repetition and hesitation, with no added words[^:]*: "我是，地球，地球……。"/u);
   const fragment = '这五十年他不是没拼过——硬着头皮学语言、盖茅屋，';
   assert.equal(spokenText(spokenLineForFlow(fragment)), spokenText(fragment));
   // A comma-ended fragment is quoted as a finished sentence, so Veo does not repeat the last clause to finish it.
@@ -863,6 +865,39 @@ test('start-frame check ranks a clip frame 0 against every chapter keyframe and 
   const missing = { shots: [{ id: 'S02-01', keyframeUrl: '/files/drama/proj/media/nope.png', videoUrl: '/files/drama/proj/media/gone.mp4' }] };
   assert.deepEqual(checkChapterStartFrames({ projectDir: tmpDir, storyboard: missing }), []);
   assert.equal(pearson(new Uint8Array(16), new Uint8Array(16).fill(9)), 0);
+});
+
+test('chapter frame audit verifies a trimmed opening against the download and rejects a different registered clip', async (t) => {
+  if (spawnSync('ffmpeg', ['-version']).status !== 0 || spawnSync('ffprobe', ['-version']).status !== 0) return t.skip('FFmpeg tools not installed');
+  const projectDir = await mkdtemp(path.join(os.tmpdir(), 'drama-kf-trim-'));
+  t.after(() => rm(projectDir, { recursive: true, force: true }));
+  const media = path.join(projectDir, 'media');
+  await mkdir(path.join(media, 'flow-downloads'), { recursive: true });
+  const master = path.join(media, 'flow-downloads', 'shot-001-S01-01.mp4');
+  const view = path.join(media, 'registered.mp4');
+  const run = (args) => {
+    const result = spawnSync('ffmpeg', ['-v', 'error', '-y', ...args], { encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+  };
+  const encode = ['-c:v', 'libx264', '-pix_fmt', 'yuv420p'];
+  run(['-f', 'lavfi', '-i', 'testsrc2=size=128x72:rate=24:duration=0.5',
+    '-f', 'lavfi', '-i', 'rgbtestsrc=size=128x72:rate=24:duration=1.5',
+    '-filter_complex', '[0:v][1:v]concat=n=2:v=1:a=0', ...encode, master]);
+  run(['-i', master, '-frames:v', '1', path.join(media, 'keyframe.png')]);
+  run(['-ss', '0.5', '-i', master, ...encode, view]);
+  const storyboard = { shots: [{
+    id: 'S01-01',
+    keyframeUrl: '/files/drama/proj/media/keyframe.png',
+    videoUrl: '/files/drama/proj/media/registered.mp4',
+    speechCheck: { trimmed: true, start: 0.62, end: 1.9, duration: 2 },
+  }] };
+  const audit = () => checkChapterStartFrames({ projectDir, storyboard, chapterId: 1 })[0];
+  assert.equal(audit().ok, true);
+  assert.equal(audit().verifiedTrimStart, 0.5);
+
+  run(['-f', 'lavfi', '-i', 'testsrc=size=128x72:rate=24:duration=1.5', ...encode, view]);
+  assert.equal(audit().ok, false);
+  assert.equal(audit().matchingDownload, true);
 });
 
 test('shot prompts carry the scene state lighting lock right after the environment', () => {

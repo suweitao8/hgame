@@ -397,7 +397,7 @@ export function buildFlowMotionPrompt(shot = {}, { project = {}, characters = []
       const tidied = spokenLineForFlow(line);
       // A line that already ends in terminal punctuation closes the sentence by itself.
       const close = /[。！？!?…]$/u.test(tidied) ? '' : '.';
-      return `${spoken.voice}. ${spoken.subject} ${spoken.subject === 'They' ? 'say' : 'says'} only the following line, verbatim and exactly once, with no repetition, stutter or added words, at a clear natural pace, starting within the first 0.5 seconds: ${JSON.stringify(tidied)}${close} After the line there is no more speech until the shot ends.`;
+      return `${spoken.voice}. ${spoken.subject} ${spoken.subject === 'They' ? 'say' : 'says'} only the following line, verbatim and exactly once, including every written repetition and hesitation, with no added words, at a clear natural pace, starting within the first 0.5 seconds: ${JSON.stringify(tidied)}${close} After the line there is no more speech until the shot ends.`;
     })();
 
   // Beats run end-to-end from the first frame; the tail is reserved for settling so the final image stays stable.
