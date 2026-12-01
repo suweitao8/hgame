@@ -1,0 +1,60 @@
+import { readFile, stat } from 'node:fs/promises';
+import path from 'node:path';
+
+async function optionalFile(file, read) {
+  try {
+    return await read(file);
+  } catch (error) {
+    if (['ENOENT', 'ENOTDIR', 'EACCES', 'EPERM'].includes(error.code) || error instanceof SyntaxError) return null;
+    throw error;
+  }
+}
+
+export async function voicePreviewSource({ projectDir, slug, project, characters, storyboard }) {
+  const cast = new Map(characters.map(character => [character.id, character]));
+  const prefix = '/files/drama/' + slug + '/';
+  const shots = await Promise.all(storyboard.shots.map(async (shot) => {
+    const url = String(shot.keyframeUrl ?? '');
+    let file = null;
+    if (url.startsWith(prefix)) {
+      try {
+        file = path.resolve(projectDir, decodeURIComponent(url.slice(prefix.length).split(/[?#]/, 1)[0]));
+      } catch (error) {
+        if (!(error instanceof URIError)) throw error;
+      }
+    }
+    const relative = file && path.relative(projectDir, file);
+    const safePath = relative && relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative);
+    const image = safePath ? await optionalFile(file, item => stat(item, { bigint: true })) : null;
+    const silent = shot.audioType === 'silent';
+    const speaker = String(shot.speaker ?? '').trim();
+    const first = shot.characterIds?.[0];
+    const character = (speaker && characters.find(item => item.name === speaker || item.aliases?.includes(speaker)))
+      || cast.get(typeof first === 'string' ? first : first?.characterId);
+    const voice = shot.audioType === 'narration' ? project.defaultNarratorVoice : character?.voiceId;
+    const entry = [shot.id, shot.sceneId, shot.camera ?? null, shot.audioType, shot.speaker ?? null,
+      shot.dialogue, silent ? null : String(voice ?? '').trim() || null, url,
+      image?.isFile() ? [Number(image.size), Number(image.mtimeNs / 1000000n)] : null];
+    if (silent) entry.push(shot.durationSec);
+    return entry;
+  }));
+  return { scenes: (storyboard.scenes ?? []).map(scene => scene.id), shots };
+}
+
+export async function getVoicePreview(options) {
+  const { projectDir, slug, chapterId, storyboard } = options;
+  const chapter = String(chapterId).padStart(3, '0');
+  const directory = path.join(projectDir, 'media', 'voice-preview', chapter);
+  const manifest = await optionalFile(path.join(directory, 'current.json'), async file => JSON.parse(await readFile(file, 'utf8')));
+  if (!manifest || !/^[a-f0-9]{8,32}$/.test(manifest.revision) || !Number.isFinite(manifest.durationSec)
+      || manifest.durationSec <= 0 || !Array.isArray(storyboard.shots)) return null;
+  const name = 'chapter-' + chapter + '-full.mp4';
+  const video = await optionalFile(path.join(directory, manifest.revision, name), stat);
+  if (!video?.isFile() || !video.size) return null;
+  const source = await voicePreviewSource(options);
+  return {
+    videoUrl: '/files/drama/' + slug + '/media/voice-preview/' + chapter + '/' + manifest.revision + '/' + name,
+    upToDate: JSON.stringify(source) === JSON.stringify(manifest.source),
+    durationSec: manifest.durationSec,
+  };
+}

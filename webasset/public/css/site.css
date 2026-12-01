@@ -2778,8 +2778,10 @@ button { color: inherit; }
   grid-column: 2;
   justify-self: center;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+  max-width: 100%;
 }
 .drama-header-center > .drama-preview-launch {
   flex-shrink: 0;

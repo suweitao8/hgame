@@ -68,10 +68,10 @@ def level_clip(pcm):
     return levelled
 
 
-def retain_performance(pcm, rate):
-    if pcm.ndim != 1 or not np.isfinite(pcm).all():
-        raise ValueError("Expected valid mono PCM")
-    block = rate // 100
+def speech_span(pcm, rate):
+    if pcm.ndim != 1 or not pcm.size or not np.isfinite(pcm).all():
+        raise ValueError("Expected nonempty, valid mono PCM")
+    block = max(1, rate // 100)
     matrix = np.pad(pcm, (0, -len(pcm) % block)).reshape(-1, block)
     envelope = np.sqrt(np.mean(matrix ** 2, axis=1))
     active = np.flatnonzero(envelope >= max(0.0012, 0.015 * float(envelope.max())))
@@ -79,7 +79,11 @@ def retain_performance(pcm, rate):
         raise ValueError("No voiced samples")
     start = max(0, (int(active[0]) - 9) * block)
     end = min(len(pcm), (int(active[-1]) + 12) * block)
-    pcm = transcode_pcm(pcm[start:end], rate)
+    return pcm[start:end]
+
+
+def retain_performance(pcm, rate):
+    pcm = transcode_pcm(pcm, rate)
     fade = min(RATE // 140, len(pcm) // 2)
     ramp = np.linspace(0, 1, fade, dtype=np.float32)
     pcm[:fade] *= ramp
@@ -93,20 +97,24 @@ def timestamp(seconds):
     return f"0:{minutes:02}:{second:02}.{subsecond:02}"
 
 
-def rebuild_shot(shot, frames, ass_header, project, work):
+def keyframe_path(project, shot):
+    url = urlsplit(shot["keyframeUrl"])
+    prefix = f"/files/drama/{project.name}/"
+    if url.scheme or url.netloc or not url.path.startswith(prefix):
+        raise ValueError(f"Invalid local storyboard image for {shot['id']}")
+    image = (project / unquote(url.path.removeprefix(prefix))).resolve()
+    if not image.is_relative_to(project) or not image.is_file():
+        raise ValueError(f"Missing local storyboard image for {shot['id']}")
+    return image
+
+
+def rebuild_shot(shot, frames, ass_header, image, work):
     shot_id = shot["id"]
     subtitle = re.sub(r"\s+", " ", shot["dialogue"]).strip()
     subtitle = subtitle.replace("\\", "＼").replace("{", "｛").replace("}", "｝")
     ass = work / f"{shot_id}.ass"
     ass.write_text(ass_header + f"Dialogue: 0,0:00:00.10,{timestamp(frames/FPS)},Default,,0,0,0,,{subtitle}\n",
                    encoding="utf-8")
-    url = urlsplit(shot["keyframeUrl"])
-    prefix = f"/files/drama/{project.name}/"
-    if url.scheme or url.netloc or not url.path.startswith(prefix):
-        raise ValueError(f"Invalid local storyboard image for {shot_id}")
-    image = (project / unquote(url.path.removeprefix(prefix))).resolve()
-    if not image.is_relative_to(project) or not image.is_file():
-        raise ValueError(f"Missing local storyboard image for {shot_id}")
     progress = f"on/{frames-1}"
     camera = shot["camera"]
     zoom, horizontal = "1", "0.5"
@@ -160,130 +168,220 @@ def combine(work, name, items):
     decoded = np.frombuffer(result.stdout,dtype="<f4")
     if not len(audio) <= len(decoded) < len(audio) + 1024:
         raise ValueError(f"{name}: decoded sample count disagrees with the storyboard")
-    _, peak = levels(decoded)
-    if not math.isfinite(peak) or peak > -1.0:
+    _, peak = levels(decoded) if any(r["voice"] for r in items) else (None, None)
+    if peak is not None and (not math.isfinite(peak) or peak > -1.0):
         raise ValueError(f"{name}: invalid audio peak {peak} dBTP")
     partial.replace(target)
     return {"file":target.name,"frames":expected_frames,"seconds":expected_frames/FPS,"truePeak":peak,"shots":[r["id"] for r in items]}
 
 
-def decode_loudness(work, chapter, tracks):
-    video = work / f"chapter-{chapter}-full.mp4"
+def decode_loudness(video, tracks):
     data = ffmpeg("-v", "error", "-xerror", "-i", video, "-vn", "-f", "f32le", "pipe:1", stdout=subprocess.PIPE)
     pcm = np.frombuffer(data.stdout, dtype="<f4")
     cursor = 0
     pieces = []
     for track in tracks:
         end = cursor + track["frames"] * FRAME_SAMPLES
-        pieces.append(pcm[cursor:end])
+        samples = pcm[cursor:end]
+        if track["voice"]:
+            pieces.append((track, samples))
+        elif float(np.max(np.abs(samples))) > 0.015:
+            raise ValueError(f"{track['id']}: expected a silent audio track")
+        else:
+            track.update(encodedLUFS=None, encodedTruePeak=None)
         cursor = end
     if not cursor <= len(pcm) < cursor + 1024:
         raise ValueError("Encoded audio does not match the storyboard timeline")
     with ThreadPoolExecutor(max_workers=4) as pool:
-        for track, (loudness, peak) in zip(tracks, pool.map(levels, pieces)):
+        for (track, _), (loudness, peak) in zip(pieces, pool.map(levels, (samples for _, samples in pieces))):
             if not -20 <= loudness <= -18 or peak > -1:
                 raise ValueError(f"{track['id']}: decoded audio was {loudness} LUFS, {peak} dBTP")
             track.update(encodedLUFS=loudness, encodedTruePeak=peak)
 
 
-def render(project, chapter, segments, export, work):
-    edits = json.loads(segments.read_text(encoding="utf-8-sig"))
-    replacements = {entry["id"]: entry for entry in edits}
+def load_scope(project, chapter, scene_id):
     story = json.loads((project / "storyboards" / f"{chapter}.json").read_text(encoding="utf-8-sig"))
     shots = story["shots"]
-    shot_ids = {shot["id"] for shot in shots}
-    if not shots or len(shot_ids) != len(shots) or len(replacements) != len(edits) or set(replacements) != shot_ids:
-        raise ValueError("Expected exactly one audio segment per storyboard shot")
-    narrator = json.loads((project/"project.json").read_text(encoding="utf-8-sig"))["defaultNarratorVoice"]
-    characters = json.loads((project/"characters.json").read_text(encoding="utf-8-sig"))
-    cast = {character["name"]: character.get("voiceId") for character in characters}
+    if not shots or len({shot["id"] for shot in shots}) != len(shots):
+        raise ValueError("Storyboard has no shots or duplicate shot IDs")
     groups = {}
-    for scene in story["scenes"]:
-        scene_id = scene["id"]
-        if scene_id in groups or not re.fullmatch(r"[A-Za-z0-9_-]+", scene_id):
-            raise ValueError(f"Duplicate or invalid scene ID: {scene_id}")
-        groups[scene_id] = [shot["id"] for shot in shots if shot["sceneId"] == scene_id]
-    if sum(map(len, groups.values())) != len(shots) or any(not group for group in groups.values()):
-        raise ValueError("Each storyboard shot must belong to one nonempty scene")
-    scene_ends = {group[-1] for group in groups.values()}
-    shot_dir = work / "shots"
-    shot_dir.mkdir()
+    for index, scene in enumerate(story["scenes"], 1):
+        identifier = scene["id"]
+        if identifier in groups or not re.fullmatch(r"[A-Za-z0-9_-]+", identifier):
+            raise ValueError(f"Duplicate or invalid scene ID: {identifier}")
+        groups[identifier] = (index, [shot["id"] for shot in shots if shot["sceneId"] == identifier])
+    if scene_id:
+        if scene_id not in groups:
+            raise ValueError(f"Scene not found in chapter {chapter}: {scene_id}")
+        shots = [shot for shot in shots if shot["sceneId"] == scene_id]
+        groups = {scene_id: groups[scene_id]}
+    if sum(len(group) for _, group in groups.values()) != len(shots) or any(not group for _, group in groups.values()):
+        raise ValueError("Each selected shot must belong to one nonempty scene")
+    return shots, groups
+
+
+def prepare_audio(project, shots, segments, *, strict=False):
+    edits = json.loads(segments.read_text(encoding="utf-8-sig")) if segments else []
+    replacements = {entry["id"]: entry for entry in edits}
+    if len(replacements) != len(edits):
+        raise ValueError("Duplicate audio segment ID")
+    meta = json.loads((project / "project.json").read_text(encoding="utf-8-sig"))
+    characters = json.loads((project / "characters.json").read_text(encoding="utf-8-sig"))
+    by_id = {character["id"]: character for character in characters}
     media_sources = {}
+    spans = {}
+    jobs = []
     for shot in shots:
         shot_id = shot["id"]
-        entry = replacements[shot_id]
-        expected_voice = narrator if shot["audioType"] == "narration" else cast.get(shot["speaker"])
-        if (not re.fullmatch(r"[A-Za-z0-9_-]+", shot_id) or not expected_voice
-                or entry["voice"] != expected_voice or entry["expected"] != shot["dialogue"]):
-            raise ValueError(f"{shot_id}: voice or script differs from the storyboard")
-        name = entry["file"]
-        file = (segments.parent / name).resolve()
-        if Path(name).is_absolute() or not file.is_relative_to(segments.parent) or file.suffix.lower() != ".wav":
-            raise ValueError(f"{shot_id}: WAV must be relative to the segment manifest")
-        if name not in media_sources:
-            media_sources[name] = sf.read(file, dtype="float32")
-        pcm, rate = media_sources[name]
-        if not 0 <= entry["start"] < entry["end"] <= len(pcm) / rate + 0.001:
-            raise ValueError(f"{shot_id}: segment outside the audio file")
+        entry = replacements.get(shot_id)
+        speaker = (shot.get("speaker") or "").strip()
+        character = next((character for character in characters
+                          if speaker and (character["name"] == speaker or speaker in (character.get("aliases") or []))), {})
+        if not character and shot.get("characterIds"):
+            first = shot["characterIds"][0]
+            character = by_id.get(first if isinstance(first, str) else first.get("characterId"), {})
+        silent = shot["audioType"] == "silent"
+        profile = {"voiceId": meta.get("defaultNarratorVoice"), "voiceStyle": meta.get("narratorVoiceStyle")}
+        if shot["audioType"] != "narration":
+            profile = character
+        expected_voice = (profile.get("voiceId") or "").strip() or None
+        if silent:
+            expected_voice = None
+        job = {"id": shot_id, "scene": shot["sceneId"], "speaker": shot.get("speaker"),
+               "text": shot["dialogue"], "voice": expected_voice, "style": profile.get("voiceStyle") if not silent else None,
+               "requiresSpeech": not silent}
+        if not re.fullmatch(r"[A-Za-z0-9_-]+", shot_id):
+            raise ValueError(f"Invalid storyboard shot ID: {shot_id}")
+        try:
+            if silent:
+                if entry is not None:
+                    raise ValueError("Silent shot must not have a speech segment")
+                job["ready"] = True
+                jobs.append(job)
+                continue
+            if not expected_voice:
+                raise ValueError("No voice assigned")
+            if entry is None:
+                raise ValueError("No audio segment")
+            if entry["voice"] != expected_voice or entry["expected"] != shot["dialogue"]:
+                raise ValueError("Voice or script differs from the storyboard")
+            name = entry["file"]
+            file = (segments.parent / name).resolve()
+            if Path(name).is_absolute() or not file.is_relative_to(segments.parent) or file.suffix.lower() != ".wav":
+                raise ValueError("WAV must be relative to the segment manifest")
+            if name not in media_sources:
+                media_sources[name] = sf.read(file, dtype="float32")
+            pcm, rate = media_sources[name]
+            if not 0 <= entry["start"] < entry["end"] <= len(pcm) / rate + 0.001:
+                raise ValueError("Segment outside the audio file")
+            start = round(entry["start"] * rate)
+            end = round(entry["end"] * rate)
+            spans[shot_id] = (speech_span(pcm[start:end], rate), rate)
+            job["ready"] = True
+        except (OSError, RuntimeError, ValueError, KeyError, TypeError) as error:
+            if strict:
+                raise ValueError(f"{shot_id}: {error}") from error
+            job.update(ready=False, reason=str(error))
+        jobs.append(job)
+    return jobs, replacements, spans
+
+
+def render(project, chapter, scene_id, segments, export, work):
+    shots, groups = load_scope(project, chapter, scene_id)
+    jobs, replacements, spans = prepare_audio(project, shots, segments, strict=True)
+    if not scene_id and set(replacements) != {job["id"] for job in jobs if job["requiresSpeech"]}:
+        raise ValueError("Expected exactly one audio segment per storyboard shot")
+    images = {shot["id"]: keyframe_path(project, shot) for shot in shots}
+    def source_image(shot_id):
+        image = images[shot_id].stat()
+        return [image.st_size, image.st_mtime_ns // 1_000_000]
+
+    source = {"scenes": list(groups), "shots": [
+        [shot["id"], shot["sceneId"], shot.get("camera"), shot["audioType"], shot.get("speaker"),
+         shot["dialogue"], job["voice"], shot["keyframeUrl"], source_image(shot["id"])]
+        + ([shot["durationSec"]] if not job["requiresSpeech"] else [])
+        for shot, job in zip(shots, jobs)
+    ]}
+    scene_ends = {group[-1] for _, group in groups.values()}
+    shot_dir = work / "shots"
+    shot_dir.mkdir()
 
     def compose(shot):
         shot_id = shot["id"]
-        entry = replacements[shot_id]
-        full, rate = media_sources[entry["file"]]
-        start = round(entry["start"] * rate)
-        end = round(entry["end"] * rate)
-        performance = retain_performance(full[start:end], rate)
-        lead = round(0.16 * RATE)
-        tail = 0.50 if shot_id in scene_ends else 0.36
-        minimum = lead + len(performance) + round(tail * RATE)
-        frames = math.ceil(max(minimum, 1.65 * RATE) / FRAME_SAMPLES)
-        pcm = np.pad(performance, (lead, frames * FRAME_SAMPLES - lead - len(performance)))
-        pcm = level_clip(pcm)
-        video = rebuild_shot(shot, frames, ASS_HEADER, project, shot_dir)
+        entry = replacements.get(shot_id)
+        if entry:
+            performance = retain_performance(*spans[shot_id])
+            lead = round(0.16 * RATE)
+            tail = 0.50 if shot_id in scene_ends else 0.36
+            minimum = lead + len(performance) + round(tail * RATE)
+            frames = math.ceil(max(minimum, 1.65 * RATE) / FRAME_SAMPLES)
+            pcm = np.pad(performance, (lead, frames * FRAME_SAMPLES - lead - len(performance)))
+            pcm = level_clip(pcm)
+        else:
+            frames = math.ceil(max(1.0, float(shot["durationSec"])) * FPS)
+            pcm = np.zeros(frames * FRAME_SAMPLES, dtype=np.float32)
+        video = rebuild_shot(shot, frames, ASS_HEADER, images[shot_id], shot_dir)
         return {"id": shot_id, "frames": frames, "video": video, "pcm": pcm,
-                "voice": entry["voice"], "audioSource": entry["file"]}
+                "voice": entry["voice"] if entry else None, "audioSource": entry["file"] if entry else None}
 
     with ThreadPoolExecutor(max_workers=4) as pool:
         tracks = list(pool.map(compose, shots))
     track_map = {track["id"]: track for track in tracks}
     scene_outputs = {
         scene_id: combine(work, f"scene-{index:02d}", [track_map[shot_id] for shot_id in group])
-        for index, (scene_id, group) in enumerate(groups.items(), 1)
+        for scene_id, (index, group) in groups.items()
     }
-    chapter_output = combine(work, f"chapter-{chapter}-full", tracks)
-    decode_loudness(work, chapter, tracks)
+    chapter_output = None if scene_id else combine(work, f"chapter-{chapter}-full", tracks)
+    main_output = chapter_output or scene_outputs[scene_id]
+    decode_loudness(work / main_output["file"], tracks)
 
-    evidence = {"scenes": scene_outputs, "chapter": chapter_output, "tracks": [
+    if any(row[8] != source_image(row[0]) for row in source["shots"]):
+        raise ValueError("Storyboard image changed while rendering")
+    evidence = {"source": source, "scenes": scene_outputs, "chapter": chapter_output, "tracks": [
         {key: value for key, value in track.items() if key not in ("pcm", "video")} for track in tracks
     ]}
     (export / "mix-evidence.json").write_text(json.dumps(evidence, ensure_ascii=False, indent=2), encoding="utf-8")
-    for entry in [*scene_outputs.values(), chapter_output]:
+    files = [*scene_outputs.values(), chapter_output] if chapter_output else scene_outputs.values()
+    for entry in files:
         (work / entry["file"]).rename(export / entry["file"])
-    return {"shots": len(tracks), "scenes": len(groups), "chapterSeconds": chapter_output["seconds"],
-            "encodedLUFS": [min(track["encodedLUFS"] for track in tracks), max(track["encodedLUFS"] for track in tracks)]}
+    duration_field = "sceneSeconds" if scene_id else "chapterSeconds"
+    measured = [track["encodedLUFS"] for track in tracks if track["voice"]]
+    return {"shots": len(tracks), "scenes": len(groups), duration_field: main_output["seconds"],
+            "encodedLUFS": [min(measured), max(measured)] if measured else None}
 
 
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--project", type=Path, required=True)
     cli.add_argument("--chapter", type=int, required=True)
-    cli.add_argument("--segments", type=Path, required=True)
-    cli.add_argument("--out", type=Path, required=True)
+    cli.add_argument("--scene", help="Render one storyboard scene ID")
+    cli.add_argument("--segments", type=Path, help="Verified speech segments, optional when planning")
+    cli.add_argument("--plan", action="store_true", help="List voice jobs and reusable segments without rendering")
+    cli.add_argument("--out", type=Path)
     args = cli.parse_args()
     project = args.project.resolve()
-    out = args.out.resolve()
-    if args.chapter < 1 or out.is_relative_to(project):
-        cli.error("Choose a positive chapter and an output directory outside the drama project")
-    if out.exists() or args.out.is_symlink():
-        cli.error("Choose a new output directory path")
+    if args.chapter < 1:
+        cli.error("Choose a positive chapter number")
+    chapter = f"{args.chapter:03d}"
     try:
+        segments = args.segments.resolve() if args.segments else None
+        if args.plan:
+            shots, _ = load_scope(project, chapter, args.scene)
+            jobs, _, _ = prepare_audio(project, shots, segments)
+            print(json.dumps({"jobs": jobs}, ensure_ascii=False))
+            return
+        if not (args.out and segments):
+            cli.error("Rendering requires --segments and --out")
+        out = args.out.resolve()
+        if out.is_relative_to(project) or out.exists() or args.out.is_symlink():
+            cli.error("Choose a new output directory outside the drama project")
         out.parent.mkdir(parents=True, exist_ok=True)
         with TemporaryDirectory(prefix=".render-", dir=out.parent) as temporary:
             work = Path(temporary) / "work"
             export = Path(temporary) / "export"
             work.mkdir()
             export.mkdir()
-            result = render(project, f"{args.chapter:03d}", args.segments.resolve(), export, work)
+            result = render(project, chapter, args.scene, segments, export, work)
             if out.exists():
                 raise ValueError("Output already exists")
             export.rename(out)
