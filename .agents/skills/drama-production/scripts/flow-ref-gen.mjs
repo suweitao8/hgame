@@ -1,13 +1,15 @@
 // 参考图模式出片：第 1 张素材是本镜首帧，后面依次挂角色定妆图（--props 再挂道具图），提示词写清每张图的用途，再接本镜 motionPrompt。
-// 用法：node flow-ref-gen.mjs --slug <slug> --chapter <n> --shots S01-01,S01-01B [--out-dir <dir>] [--props] [--no-char-refs S02-01,S02-01B] [--only-chars S03-01B=CHAR_04;S03-01B-C2=CHAR_28,CHAR_29] [--gap <sec>] [--skip-blocked] [--project-url <url>] [--dry-run]
+// 用法：node flow-ref-gen.mjs --slug <slug> --chapter <n> --shots S01-01,S01-01B [--out-dir <dir>] [--props] [--no-char-refs S02-01,S02-01B] [--only-chars S03-01B=CHAR_04;S03-01B-C2=CHAR_28,CHAR_29] [--gap <sec>] [--skip-blocked] [--restore-only] [--project-url <url>] [--dry-run]
 //   --no-char-refs 列出的镜头不挂角色定妆图（画面里看不见人的车外镜 / 空镜），只挂首帧。
 //   --gap 两次提交的最小间隔（默认 60 秒）。被 Flow 以「异常活动」拦下会等 90 秒重做一次；--skip-blocked 时再拦就记为失败、继续出后面的镜头。
 //   串行：一次只提交一镜，认领「提交后新出现的第一条成片」；每张素材上传后都与本地文件做像素比对，挂错就撤掉重试。
 //   --dry-run 只走到「设好素材模式、挂好素材、填好提示词」为止，不点生成。出完把页面恢复成「帧 · Omni 1.2 Flash · 360p」。
-//   素材只用普通图片：不要用 Flow「角色」库里的角色当素材。Flow 的「异常活动」拦截是按内容来的（同一镜连拦、别的镜照常过），拦了就改首帧 / 提示词，别硬闯。
+//   素材只用普通图片：不要用 Flow「角色」库里的角色当素材。Flow 的「异常活动」拦截原因不明（有过整段连拦），连着几镜都拦就停手、把标签页还给用户，别硬闯。
+//   --restore-only 中途停掉后只恢复页面、清空提示栏，不出片。认领成片前核对时长和第 0 帧，画廊里懒加载出来的旧片不算。
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { planFlowShot } from '../../../../webasset/lib/drama-shot-timing.mjs';
@@ -354,6 +356,12 @@ const restore = async () => {
     log('RESTORE FAILED', String(error?.message || error).slice(0, 200));
   }
 };
+// --restore-only：中途停掉后把页面恢复成「帧」模式并清空提示栏，不出片
+if (process.argv.includes('--restore-only')) {
+  await restore();
+  await browser.close();
+  process.exit(0);
+}
 
 const results = [];
 let blocked = '';
@@ -363,6 +371,7 @@ try {
     if (!shot) throw new Error(`shot ${shotId} not found`);
     const kfPath = localFile(shot.keyframeUrl);
     if (!fs.existsSync(kfPath)) throw new Error(`keyframe missing for ${shotId}: ${kfPath}`);
+    const kfGray = extractGray(kfPath); // 认领成片时比对第 0 帧
     const only = onlyChars.get(shotId);
     const bindings = only ? (shot.characterIds || []).filter((binding) => only.has(binding.characterId)) : (shot.characterIds || []);
     const sheetBindings = noCharRefs.has(shotId) ? [] : bindings.filter((binding) => sheetOf(binding));
@@ -426,8 +435,17 @@ try {
           if (!res.ok()) { log('download failed', res.status()); continue; }
           const buf = await res.body();
           if (buf.length < 10000 || !buf.subarray(0, 64).toString('latin1').includes('ftyp')) { log('invalid mp4', buf.length); continue; }
-          fs.writeFileSync(outPath, buf);
-          log(shotId, 'DOWNLOADED', path.basename(outPath), buf.length, 'bytes');
+          // 画廊懒加载：提交后才渲染出来的旧片也会被当成「新出现的成片」，所以先核对时长和第 0 帧，不是本镜的就放过
+          const candidate = `${outPath}.candidate.mp4`;
+          fs.writeFileSync(candidate, buf);
+          const seconds = Number(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', candidate]).toString().trim());
+          const frame0 = pearson(extractGray(candidate), kfGray);
+          if (Math.abs(seconds - settings.duration) > 0.75 || frame0 < 0.6) {
+            log(shotId, 'IGNORED unrelated gallery video | duration', seconds.toFixed(1), '| frame0 match', frame0.toFixed(2));
+            continue;
+          }
+          fs.renameSync(candidate, outPath);
+          log(shotId, 'DOWNLOADED', path.basename(outPath), buf.length, 'bytes | frame0 match', frame0.toFixed(2));
           done = true;
           break;
         }
