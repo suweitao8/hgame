@@ -1,5 +1,5 @@
 import { apiRequestJson } from './hgame-shared.js';
-import { groupDramaShotsByScene } from './hgame-drama-scene-state.mjs';
+import { groupDramaShotsByScene, sceneVoiceRange } from './hgame-drama-scene-state.mjs';
 import { readDramaSelection, restoreDramaChapter, writeDramaSelection } from './hgame-drama-selection.mjs';
 import { characterCategory, characterCategoryLabel, compareChapterCharacters, compareCharactersByCategory } from './hgame-drama-character-class.mjs';
 
@@ -983,40 +983,46 @@ chapterPreviewDialog?.addEventListener('click', (event) => {
 });
 
 chapterPreviewBtn?.addEventListener('click', previewChapter);
-voicePreviewBtn?.addEventListener('click', async () => {
+voicePreviewBtn?.addEventListener('click', () => openVoicePreview(voicePreviewBtn));
+
+async function openVoicePreview(button, group = null) {
   const board = state.storyboard;
-  if (!board?.voicePreview?.upToDate) return;
-  voicePreviewBtn.disabled = true;
+  if (button.disabled || !board?.voicePreview?.upToDate) return;
+  button.disabled = true;
   try {
     const project = '/api/drama/projects/' + encodeURIComponent(state.activeSlug);
     const current = await apiRequestJson(project + '/storyboards/' + state.sbChapterId);
     if (state.storyboard !== board) return;
     board.voicePreview = current.voicePreview;
-    if (current.voicePreview?.upToDate) {
-      openMediaLightbox({ src: current.voicePreview.videoUrl, video: true });
-    } else {
+    const range = group && sceneVoiceRange(current.voicePreview, group);
+    const sameShots = !group || group.shots.every((shot, index) => current.shots?.[group.startIndex + index]?.id === shot.id);
+    if (!current.voicePreview?.upToDate || (group && (!range || !sameShots))) {
       setStatus('配音速览待更新');
+      return;
     }
+    openMediaLightbox({ src: current.voicePreview.videoUrl, video: true, range });
   } catch (error) {
     if (state.storyboard === board) setStatus(error.message, true);
   } finally {
+    if (group) button.disabled = !sceneVoiceRange(board.voicePreview, group);
     syncChapterPreview();
   }
-});
+}
 
 // 分镜媒体放大预览：画面 = 纯图；视频 = 视频 + 播放/暂停 + 进度条 + 时间。点四周黑色区域关闭。
 // cues（数组或返回数组的函数）：单镜成片的字幕，叠在视频画面上按播放进度显示；合并片的字幕烧在画面里，不传。
-function openMediaLightbox({ src, poster = '', video = false, cues = null }) {
+function openMediaLightbox({ src, poster = '', video = false, cues = null, range = null }) {
   if (!src) return;
   if (activeLightboxCleanup) activeLightboxCleanup();
 
+  const mediaUrl = range ? `${src}#t=${range.start.toFixed(6)},${range.end.toFixed(6)}` : src;
   const backdrop = document.createElement('div');
   backdrop.className = 'drama-preview-backdrop';
   backdrop.setAttribute('role', 'dialog');
   backdrop.setAttribute('aria-modal', 'true');
   backdrop.setAttribute('aria-label', video ? '视频预览' : '画面预览');
   backdrop.innerHTML = video
-    ? `<video src="${esc(src)}" playsinline autoplay${poster ? ` poster="${esc(poster)}"` : ''}></video>
+    ? `<video src="${esc(mediaUrl)}" playsinline autoplay${poster ? ` poster="${esc(poster)}"` : ''}></video>
       <div class="drama-lightbox-controls">
         <button type="button" class="drama-lightbox-toggle" aria-label="暂停"></button>
         <input type="range" class="drama-lightbox-bar" min="0" max="1000" step="1" value="0" aria-label="视频进度条">
@@ -1064,6 +1070,7 @@ function openMediaLightbox({ src, poster = '', video = false, cues = null }) {
   let cueFrame = 0;
   const cueTick = () => {
     syncCues();
+    if (range && !el.paused && atRangeEnd()) syncProgress();
     cueFrame = requestAnimationFrame(cueTick);
   };
 
@@ -1083,9 +1090,17 @@ function openMediaLightbox({ src, poster = '', video = false, cues = null }) {
     controls.style.width = el.style.width;
     if (cueLayer) placeCueLayer();
   };
+  const start = range?.start ?? 0;
+  const playbackDuration = () => range ? range.end - start : Number.isFinite(el.duration) ? el.duration : 0;
+  // 提前一个屏幕刷新间隔停下，避免原生媒体片段跳出时闪过下一组的画面。
+  const atRangeEnd = () => range && el.currentTime >= range.end - 0.025;
   const syncProgress = () => {
-    if (bar) bar.value = String(el.duration > 0 ? Math.round((el.currentTime / el.duration) * 1000) : 0);
-    if (time) time.textContent = `${formatClock(el.currentTime)} / ${formatClock(Number.isFinite(el.duration) ? el.duration : 0)}`;
+    const finished = atRangeEnd();
+    if (finished && !el.paused) el.pause();
+    const duration = playbackDuration();
+    const elapsed = finished ? duration : Math.max(0, Math.min(duration, el.currentTime - start));
+    if (bar) bar.value = String(duration > 0 ? Math.round((elapsed / duration) * 1000) : 0);
+    if (time) time.textContent = `${formatClock(elapsed)} / ${formatClock(duration)}`;
   };
   const syncToggle = () => {
     toggle.textContent = el.paused ? '▶' : '❚❚';
@@ -1115,6 +1130,7 @@ function openMediaLightbox({ src, poster = '', video = false, cues = null }) {
 
   if (!video) return;
   el.addEventListener('loadedmetadata', () => {
+    if (range && el.currentTime < start) el.currentTime = start;
     fit();
     syncProgress();
   });
@@ -1124,15 +1140,19 @@ function openMediaLightbox({ src, poster = '', video = false, cues = null }) {
   el.addEventListener('play', syncToggle);
   el.addEventListener('pause', syncToggle);
   bar.addEventListener('input', () => {
-    if (el.duration > 0) el.currentTime = (Number(bar.value) / 1000) * el.duration;
+    if (el.readyState > 0) el.currentTime = start + (Number(bar.value) / 1000) * playbackDuration();
   });
   toggle.addEventListener('click', () => {
-    if (el.paused) void el.play().catch(() => {});
-    else el.pause();
+    if (!el.paused) {
+      el.pause();
+      return;
+    }
+    if (atRangeEnd()) el.currentTime = start;
+    void el.play().catch(() => {});
   });
   syncToggle();
   void el.play().catch(() => {});
-  if (cueLayer) cueFrame = requestAnimationFrame(cueTick);
+  if (cueLayer || range) cueFrame = requestAnimationFrame(cueTick);
 }
 
 // 按连续的 sceneId 分组，保留每组在整章中的起始镜号。
@@ -1143,6 +1163,7 @@ function sceneRowHtml(group, collapsed) {
   const totalSec = group.shots.reduce((sum, s) => sum + (Number(s.durationSec) || 0), 0);
   const missing = group.shots.filter((s) => !s.videoUrl).map((s) => s.id);
   const passed = group.shots.filter(s => s.videoStatus === 'pass').length;
+  const canPlayVoice = sceneVoiceRange(state.storyboard?.voicePreview, group);
   return `
             <tr class="drama-scene-row" data-scene-row="${group.startIndex}">
               <td colspan="7">
@@ -1155,7 +1176,10 @@ function sceneRowHtml(group, collapsed) {
                     <span class="drama-sb-summary num">${group.shots.length}镜 · ${formatClock(totalSec)} · 视频 ${group.videoCount}/${group.shots.length} · 通过 ${passed}/${group.shots.length}</span>
                     ${missing.length ? `<span class="drama-scene-row-missing">缺 ${esc(missing.join(' / '))}</span>` : ''}
                   </div>
-                  ${group.canPreview ? '<button type="button" class="drama-preview-launch drama-scene-merge-btn" title="合并本组已有成片并连播预览">▶ 场景预览</button>' : ''}
+                  ${canPlayVoice || group.canPreview ? `<div class="drama-scene-row-actions">
+                    ${canPlayVoice ? '<button type="button" class="drama-preview-launch drama-scene-voice-btn">语音预览</button>' : ''}
+                    ${group.canPreview ? '<button type="button" class="drama-preview-launch drama-scene-merge-btn" title="合并本组已有成片并连播预览">▶ 场景预览</button>' : ''}
+                  </div>` : ''}
                 </div>
               </td>
             </tr>`;
@@ -1300,6 +1324,8 @@ function renderStoryboardStage() {
       if (details.hidden) collapsedSceneGroups.add(key);
       else collapsedSceneGroups.delete(key);
     });
+    const voiceButton = row.querySelector('.drama-scene-voice-btn');
+    voiceButton?.addEventListener('click', () => openVoicePreview(voiceButton, group));
     const btn = row.querySelector('.drama-scene-merge-btn');
     btn?.addEventListener('click', async () => {
       if (btn.disabled || !state.activeSlug) return;

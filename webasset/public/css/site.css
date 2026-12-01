@@ -3745,6 +3745,11 @@ button { color: inherit; }
   gap: 10px;
   min-width: 0;
 }
+.drama-scene-row-actions {
+  display: flex;
+  flex: none;
+  gap: 8px;
+}
 .drama-scene-toggle {
   display: inline-flex;
   align-items: center;

@@ -31,6 +31,16 @@ async function publish({ project, chapter, input }) {
       || evidence.chapter.shots?.join() !== source.shots.map(shot => shot[0]).join()) {
     throw new Error('A verified full chapter render is required.');
   }
+  const tracks = evidence.tracks;
+  if (!Array.isArray(tracks) || tracks.length !== source.shots.length
+      || !tracks.every((track, index) => track.id === source.shots[index][0]
+        && Number.isSafeInteger(track.frames) && track.frames > 0)
+      || tracks.reduce((total, track) => total + track.frames, 0) !== evidence.chapter.frames) {
+    throw new Error('The chapter render is missing verified shot durations.');
+  }
+  const secondsPerFrame = evidence.chapter.seconds / evidence.chapter.frames;
+  let endFrame = 0;
+  const shotEnds = tracks.map(track => (endFrame += track.frames) * secondsPerFrame);
   const sceneFiles = source.scenes.map((id, index) => {
     const file = 'scene-' + String(index + 1).padStart(2, '0') + '.mp4';
     if (evidence.scenes?.[id]?.file !== file) throw new Error('Missing verified preview for ' + id);
@@ -49,7 +59,7 @@ async function publish({ project, chapter, input }) {
     characters: await read(projectDir, 'characters.json'), storyboard: await read(projectDir, 'storyboards/' + padded + '.json') });
   if (JSON.stringify(source) !== JSON.stringify(currentSource)) throw new Error('Storyboard changed during publication');
   const temp = path.join(directory, 'current.json');
-  await writeFile(temp, JSON.stringify({ revision, source, durationSec: evidence.chapter.seconds }), { flag: 'wx' });
+  await writeFile(temp, JSON.stringify({ revision, source, durationSec: evidence.chapter.seconds, shotEnds }), { flag: 'wx' });
   await rename(temp, path.join(directory, '..', 'current.json'));
   return { revision, shots: source.shots.length, scenes: sceneFiles.length,
     videoUrl: '/files/drama/' + slug + '/media/' + VOICE_PREVIEW_DIRECTORY + '/' + padded + '/' + revision + '/' + name };

@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { createDramaHandler } from '../lib/drama-server.mjs';
+import * as sceneState from '../public/js/hgame-drama-scene-state.mjs';
 
 test('storyboard exposes the current published TTS preview while legacy speech files stay unavailable', async (t) => {
   const dramaRoot = await mkdtemp(path.join(os.tmpdir(), 'hgame-retired-voice-'));
@@ -53,7 +54,22 @@ test('storyboard exposes the current published TTS preview while legacy speech f
   const current = (await board()).voicePreview;
   assert.equal(current?.upToDate, true);
   assert.equal(await (await fetch(origin + current.videoUrl)).text(), 'published TTS render');
+  const published = (shotEnds) => writeFile(path.join(tts, 'current.json'),
+    JSON.stringify({ revision: 'aabbccdd', source: matchingSource, durationSec: 2, shotEnds }));
+  await published([1]);
+  assert.equal((await board()).voicePreview.shotEnds, undefined);
+  await published([2]);
+  assert.deepEqual((await board()).voicePreview.shotEnds, [2]);
   shot.dialogue = '改过的台词。';
   await saveStoryboard();
   assert.equal((await board()).voicePreview?.upToDate, false);
+});
+
+test('scene row voice preview uses the exact contiguous group, including groups inside a narrative scene', () => {
+  const preview = { upToDate: true, videoUrl: '/preview.mp4', shotEnds: [2, 5, 7, 9] };
+  const middle = { startIndex: 1, shots: [{ id: 'B' }, { id: 'C' }] };
+  assert.deepEqual(sceneState.sceneVoiceRange(preview, middle), { start: 2, end: 7 });
+  assert.deepEqual(sceneState.sceneVoiceRange(preview, { startIndex: 0, shots: [{ id: 'A' }] }), { start: 0, end: 2 });
+  assert.equal(sceneState.sceneVoiceRange({ ...preview, upToDate: false }, middle), null);
+  assert.equal(sceneState.sceneVoiceRange({ ...preview, shotEnds: [2] }, middle), null);
 });

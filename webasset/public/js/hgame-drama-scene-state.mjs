@@ -47,3 +47,10 @@ export function groupDramaShotsByScene(storyboard, scenes) {
   }
   return groups;
 }
+
+export function sceneVoiceRange(preview, group) {
+  if (!preview?.upToDate || !preview.videoUrl || !Array.isArray(preview.shotEnds) || !group.shots.length) return null;
+  const start = group.startIndex === 0 ? 0 : preview.shotEnds[group.startIndex - 1];
+  const end = preview.shotEnds[group.startIndex + group.shots.length - 1];
+  return Number.isFinite(start) && Number.isFinite(end) && end > start ? { start, end } : null;
+}

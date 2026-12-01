@@ -54,9 +54,15 @@ export async function getVoicePreview(options) {
   const video = await optionalFile(path.join(directory, manifest.revision, name), stat);
   if (!video?.isFile() || !video.size) return null;
   const source = await voicePreviewSource(options);
+  const upToDate = JSON.stringify(source) === JSON.stringify(manifest.source);
+  const { shotEnds, durationSec } = manifest;
+  const hasShotEnds = upToDate && Array.isArray(shotEnds) && shotEnds.length === source.shots.length
+    && shotEnds.every((end, index) => Number.isFinite(end) && end > (shotEnds[index - 1] ?? 0))
+    && Math.abs(shotEnds.at(-1) - durationSec) < 0.002;
   return {
     videoUrl: '/files/drama/' + slug + '/media/' + VOICE_PREVIEW_DIRECTORY + '/' + chapter + '/' + manifest.revision + '/' + name,
-    upToDate: JSON.stringify(source) === JSON.stringify(manifest.source),
-    durationSec: manifest.durationSec,
+    upToDate,
+    durationSec,
+    ...(hasShotEnds && { shotEnds }),
   };
 }
