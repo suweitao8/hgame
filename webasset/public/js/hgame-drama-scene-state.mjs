@@ -54,3 +54,27 @@ export function sceneVoiceRange(preview, group) {
   const end = preview.shotEnds[group.startIndex + group.shots.length - 1];
   return Number.isFinite(start) && Number.isFinite(end) && end > start ? { start, end } : null;
 }
+
+export function voiceRunFilename(startIndex, shotCount) {
+  return 'voice-run-' + String(startIndex + 1).padStart(3, '0') + '-' + shotCount + '.mp4';
+}
+
+export async function sceneVoicePlayback(preview, group, request = fetch) {
+  const range = sceneVoiceRange(preview, group);
+  if (!range) return null;
+  const directory = preview.videoUrl.slice(0, preview.videoUrl.lastIndexOf('/') + 1);
+  const src = directory + voiceRunFilename(group.startIndex, group.shots.length);
+  try {
+    const response = await request(src, { method: 'HEAD' });
+    if (response.ok && response.headers.get('content-type') === 'video/mp4') return { src };
+  } catch {
+    // A legacy preview may only have its chapter file.
+  }
+  return { src: preview.videoUrl, range };
+}
+
+export function voiceRangeSeekTime({ start, end }, progress) {
+  // Legacy chapter previews are 24 fps. Seek just inside the final frame.
+  const duration = end - start;
+  return Math.min(start + progress * duration, end - Math.min(0.04, duration / 2));
+}

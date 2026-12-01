@@ -1,8 +1,28 @@
+import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { copyFile, mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { parseArgs } from 'node:util';
+import { parseArgs, promisify } from 'node:util';
 import { VOICE_PREVIEW_DIRECTORY, voicePreviewSource } from '../../../../webasset/lib/drama-voice-preview.mjs';
+
+import { groupDramaShotsByScene, voiceRunFilename } from '../../../../webasset/public/js/hgame-drama-scene-state.mjs';
+
+const run = promisify(execFile);
+const ffmpeg = process.env.HGAME_FFMPEG || 'ffmpeg';
+const ffprobe = process.env.HGAME_FFPROBE || 'ffprobe';
+
+async function cutVoiceRun(input, output, start, duration, frames) {
+  // Accurate input seeking decodes from the preceding keyframe. The output has its own timeline.
+  await run(ffmpeg, ['-nostdin', '-v', 'error', '-ss', start.toFixed(6), '-i', input, '-t', duration.toFixed(6),
+    '-map', '0:v:0', '-map', '0:a:0', '-frames:v', String(frames), '-c:v', 'libx264', '-preset', 'veryfast',
+    '-crf', '19', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', output], { windowsHide: true });
+  const { stdout } = await run(ffprobe, ['-v', 'error', '-select_streams', 'v:0',
+    '-show_entries', 'stream=nb_frames,duration', '-of', 'json', output], { windowsHide: true });
+  const [stream] = JSON.parse(stdout).streams;
+  if (Number(stream?.nb_frames) !== frames || Math.abs(Number(stream?.duration) - duration) > 0.002) {
+    throw new Error('Scene voice preview does not match its shot range: ' + path.basename(output));
+  }
+}
 
 const { values } = parseArgs({ options: {
   project: { type: 'string' }, chapter: { type: 'string' }, input: { type: 'string' },
@@ -17,9 +37,10 @@ async function publish({ project, chapter, input }) {
   const padded = chapter.padStart(3, '0');
   if (!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(slug)) throw new Error('Invalid local project slug');
   const read = async (directory, name) => JSON.parse(await readFile(path.join(directory, name), 'utf8'));
-  const [meta, characters, storyboard, evidence] = await Promise.all([
+  const [meta, characters, storyboard, evidence, scenes] = await Promise.all([
     read(projectDir, 'project.json'), read(projectDir, 'characters.json'),
     read(projectDir, 'storyboards/' + padded + '.json'), read(input, 'mix-evidence.json'),
+    read(projectDir, 'scenes.json').catch(error => { if (error.code === 'ENOENT') return []; throw error; }),
   ]);
   const source = await voicePreviewSource({ projectDir, slug, project: meta, characters, storyboard });
   if (!source.shots.length || source.shots.some(row => !row[8])
@@ -55,6 +76,13 @@ async function publish({ project, chapter, input }) {
   const directory = path.join(projectDir, 'media', VOICE_PREVIEW_DIRECTORY, padded, revision);
   await mkdir(directory, { recursive: true });
   await Promise.all(names.map(file => copyFile(path.join(input, file), path.join(directory, file))));
+  const groups = groupDramaShotsByScene(storyboard, scenes);
+  for (const { startIndex, shots } of groups) {
+    const start = shotEnds[startIndex - 1] ?? 0;
+    const duration = shotEnds[startIndex + shots.length - 1] - start;
+    const frames = tracks.slice(startIndex, startIndex + shots.length).reduce((total, track) => total + track.frames, 0);
+    await cutVoiceRun(path.join(input, name), path.join(directory, voiceRunFilename(startIndex, shots.length)), start, duration, frames);
+  }
   const currentSource = await voicePreviewSource({ projectDir, slug, project: await read(projectDir, 'project.json'),
     characters: await read(projectDir, 'characters.json'), storyboard: await read(projectDir, 'storyboards/' + padded + '.json') });
   if (JSON.stringify(source) !== JSON.stringify(currentSource)) throw new Error('Storyboard changed during publication');

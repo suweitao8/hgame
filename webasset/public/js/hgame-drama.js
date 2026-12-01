@@ -1,5 +1,5 @@
 import { apiRequestJson } from './hgame-shared.js';
-import { groupDramaShotsByScene, sceneVoiceRange } from './hgame-drama-scene-state.mjs';
+import { groupDramaShotsByScene, sceneVoicePlayback, sceneVoiceRange, voiceRangeSeekTime } from './hgame-drama-scene-state.mjs';
 import { readDramaSelection, restoreDramaChapter, writeDramaSelection } from './hgame-drama-selection.mjs';
 import { characterCategory, characterCategoryLabel, compareChapterCharacters, compareCharactersByCategory } from './hgame-drama-character-class.mjs';
 
@@ -997,13 +997,14 @@ async function openVoicePreview(button, group = null) {
     const current = await apiRequestJson(project + '/storyboards/' + state.sbChapterId);
     if (state.storyboard !== board) return;
     board.voicePreview = current.voicePreview;
-    const range = group && sceneVoiceRange(current.voicePreview, group);
     const sameShots = !group || group.shots.every((shot, index) => current.shots?.[group.startIndex + index]?.id === shot.id);
-    if (!current.voicePreview?.upToDate || (group && (!range || !sameShots))) {
+    if (!current.voicePreview?.upToDate || !sameShots) {
       setStatus('配音速览待更新');
       return;
     }
-    openMediaLightbox({ src: current.voicePreview.videoUrl, video: true, range });
+    const playback = group ? await sceneVoicePlayback(current.voicePreview, group) : { src: current.voicePreview.videoUrl };
+    if (state.storyboard !== board) return;
+    if (playback) openMediaLightbox({ ...playback, video: true });
   } catch (error) {
     if (state.storyboard === board) setStatus(error.message, true);
   } finally {
@@ -1095,11 +1096,15 @@ function openMediaLightbox({ src, poster = '', video = false, cues = null, range
   };
   const start = range?.start ?? 0;
   const playbackDuration = () => range ? range.end - start : Number.isFinite(el.duration) ? el.duration : 0;
-  // 提前一个屏幕刷新间隔停下，避免原生媒体片段跳出时闪过下一组的画面。
-  const atRangeEnd = () => range && el.currentTime >= range.end - 0.025;
+  // 兼容仍使用整章文件的旧预览。
+  const rangeLastFrame = range ? voiceRangeSeekTime(range, 1) : null;
+  const atRangeEnd = () => range && el.currentTime >= rangeLastFrame - 0.001;
   const syncProgress = () => {
     const finished = atRangeEnd();
-    if (finished && !el.paused) el.pause();
+    if (finished) {
+      if (!el.paused) el.pause();
+      if (el.currentTime >= range.end) el.currentTime = rangeLastFrame;
+    }
     const duration = playbackDuration();
     const elapsed = finished ? duration : Math.max(0, Math.min(duration, el.currentTime - start));
     if (bar) bar.value = String(duration > 0 ? Math.round((elapsed / duration) * 1000) : 0);
@@ -1143,14 +1148,16 @@ function openMediaLightbox({ src, poster = '', video = false, cues = null, range
   el.addEventListener('play', syncToggle);
   el.addEventListener('pause', syncToggle);
   bar.addEventListener('input', () => {
-    if (el.readyState > 0) el.currentTime = start + (Number(bar.value) / 1000) * playbackDuration();
+    if (el.readyState === 0) return;
+    const progress = Number(bar.value) / 1000;
+    el.currentTime = range ? voiceRangeSeekTime(range, progress) : progress * playbackDuration();
   });
   toggle.addEventListener('click', () => {
     if (!el.paused) {
       el.pause();
       return;
     }
-    if (atRangeEnd()) el.currentTime = start;
+    if (el.ended || atRangeEnd()) el.currentTime = start;
     void el.play().catch(() => {});
   });
   syncToggle();

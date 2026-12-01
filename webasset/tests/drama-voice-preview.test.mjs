@@ -60,6 +60,15 @@ test('storyboard exposes the current published TTS preview while legacy speech f
   assert.equal((await board()).voicePreview.shotEnds, undefined);
   await published([2]);
   assert.deepEqual((await board()).voicePreview.shotEnds, [2]);
+  const group = { startIndex: 0, shots: [shot] };
+  const currentWithRange = (await board()).voicePreview;
+  const probe = (url, options) => fetch(origin + url, options);
+  assert.deepEqual(await sceneState.sceneVoicePlayback(currentWithRange, group, probe),
+    { src: currentWithRange.videoUrl, range: { start: 0, end: 2 } });
+  await writeFile(path.join(tts, 'aabbccdd', 'voice-run-001-1.mp4'), 'published scene clip');
+  const clip = await sceneState.sceneVoicePlayback(currentWithRange, group, probe);
+  assert.deepEqual(clip, { src: '/files/drama/sample/media/tts-preview/001/aabbccdd/voice-run-001-1.mp4' });
+  assert.equal(await (await fetch(origin + clip.src)).text(), 'published scene clip');
   shot.dialogue = '改过的台词。';
   await saveStoryboard();
   assert.equal((await board()).voicePreview?.upToDate, false);
@@ -72,4 +81,24 @@ test('scene row voice preview uses the exact contiguous group, including groups 
   assert.deepEqual(sceneState.sceneVoiceRange(preview, { startIndex: 0, shots: [{ id: 'A' }] }), { start: 0, end: 2 });
   assert.equal(sceneState.sceneVoiceRange({ ...preview, upToDate: false }, middle), null);
   assert.equal(sceneState.sceneVoiceRange({ ...preview, shotEnds: [2] }, middle), null);
+});
+
+test('scene row selects the clip for its exact shot range and falls back on a missing or regrouped clip', async () => {
+  const preview = { upToDate: true, videoUrl: '/preview/chapter.mp4', shotEnds: [2, 5, 7, 9] };
+  const middle = { startIndex: 1, shots: [{ id: 'B' }, { id: 'C' }] };
+  const probe = (src, { method }) => {
+    assert.equal(method, 'HEAD');
+    return new Response(null, { status: src === '/preview/voice-run-002-2.mp4' ? 200 : 404,
+      headers: { 'content-type': 'video/mp4' } });
+  };
+  assert.deepEqual(await sceneState.sceneVoicePlayback(preview, middle, probe), { src: '/preview/voice-run-002-2.mp4' });
+  assert.deepEqual(await sceneState.sceneVoicePlayback(preview, { ...middle, shots: middle.shots.slice(0, 1) }, probe),
+    { src: '/preview/chapter.mp4', range: { start: 2, end: 5 } });
+  assert.equal(await sceneState.sceneVoicePlayback({ ...preview, upToDate: false }, middle, probe), null);
+});
+
+test('legacy scene range seeks into its final frame and preserves short ranges', () => {
+  assert.equal(sceneState.voiceRangeSeekTime({ start: 0, end: 38 }, 1), 38 - 0.04);
+  assert.equal(sceneState.voiceRangeSeekTime({ start: 4, end: 8 }, 0.5), 6);
+  assert.equal(sceneState.voiceRangeSeekTime({ start: 0, end: 0.02 }, 1), 0.01);
 });
