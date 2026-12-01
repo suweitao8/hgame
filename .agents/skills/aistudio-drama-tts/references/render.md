@@ -1,0 +1,30 @@
+# 本地合成
+
+输入使用已存在的分镜首帧、与剧本核对过的语音 WAV 和分镜音轨清单。FFmpeg、FFprobe 需在 PATH，FFmpeg 需有 libass。Python 需安装 NumPy 和 SoundFile，HGame 配置的便携 Python 可用。
+
+为所选场次或章节的镜头填写 JSON 数组，每条的 `file` 相对清单目录。在单镜 WAV 中使用 `start: 0` 至实际时长。多镜共用 WAV 时，分别登记对应时间范围，转写、语气词或非语言音效的试听记录可放在同一清单里。
+
+```json
+[
+  {"id":"S01-01","file":"voices/S01-01.wav","start":0,"end":4.83,"voice":"Charon","expected":"这一行填写分镜原文。"}
+]
+```
+
+```powershell
+$tts = (Get-Content -Raw -LiteralPath '.hgame.local.json' | ConvertFrom-Json).tts
+& $tts.pythonExe .agents/skills/aistudio-drama-tts/scripts/render-preview.py --project "$project" --chapter 1 --scene SC01 --segments "$segments" --plan
+& $tts.pythonExe .agents/skills/aistudio-drama-tts/scripts/render-preview.py --project "$project" --chapter 1 --scene SC01 --segments "$segments" --out "$sceneOutput"
+& $tts.pythonExe .agents/skills/aistudio-drama-tts/scripts/render-preview.py --project "$project" --chapter 1 --segments "$segments" --out "$output"
+```
+
+项目目录包含 `project.json`、`characters.json`、`storyboards/` 和首帧文件。输出用漫剧项目数据目录之外、尚未创建的路径。脚本核对单镜覆盖、原文和绑定音色，校验通过后一起发布各场 MP4、整章 MP4 和 `mix-evidence.json`。视频按原分镜顺序，镜长随念白，字幕使用原文。响度校准按镜执行，整章 AAC 解码后重新切镜测量并记录。
+
+`--plan` 可省略 `--segments` 以列出全新任务。提供已有语音清单时，每镜返回 `ready` 和待处理原因。`requiresSpeech: false` 表示镜头使用分镜时长和静音音轨，无需配音。单场可使用整章清单，只核对所选镜头，输出保留原场次编号的 MP4 和验收记录。
+
+确认整章导出后，用现成的文件发布到本地 WebAsset 分镜页。发布前会比对分镜顺序、台词、音色和首帧版本。发布后重新打开分镜页，点击「配音速览」播放，输入改动后会标记「速览待更新」。
+
+```powershell
+node .agents/skills/aistudio-drama-tts/scripts/publish-preview.mjs --project "$project" --chapter 1 --input "$output"
+```
+
+交付前抽查字幕画面，确认长句可读，分场首尾衔接正常。用语音核对记录区分逐字通过、近音转写和待试听的表演。

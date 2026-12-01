@@ -10,6 +10,7 @@ import { GOOGLE_FLOW_VOICE_MAP } from './google-flow-voices.mjs';
 import { DEFAULT_CHARACTER_VIEW_ID, listCharacterViews, resolveCharacterView } from './drama-character-views.mjs';
 import { chapterPreviewStatus, chapterShotSubtitles, mergeChapterShots, mergeSceneShots, SceneMergeError } from './drama-scene-merge.mjs';
 import { getShotVideoStatus } from './drama-production-media.mjs';
+import { getVoicePreview } from './drama-voice-preview.mjs';
 
 export { splitSpeechToMaxDuration, spokenLineForFlow } from './drama-shot-timing.mjs';
 
@@ -1468,7 +1469,8 @@ export function createDramaHandler({
             ...shot,
             videoStatus: getShotVideoStatus(shot),
           }));
-          sendJson(response, 200, { exists: true, ...sb, shots });
+          const voicePreview = await getVoicePreview({ ...bundle, slug: rawSlug, chapterId, storyboard: sb });
+          sendJson(response, 200, { exists: true, ...sb, shots, ...(voicePreview && { voicePreview }) });
           return;
         }
 
