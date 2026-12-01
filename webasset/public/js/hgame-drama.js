@@ -22,6 +22,8 @@ const selection = readDramaSelection();
 let projectRequestId = 0;
 let chapterRequestId = 0;
 let previewingStoryboard = null;
+// 单镜视频的字幕：打开分镜表时整章取一次 { shots: { <镜号>: { cues } }, pending }，放大层按播放进度叠上去
+let shotSubtitles = { shots: {}, pending: [] };
 
 const CHAPTER_STATUS_LABELS = {
   unstarted: '未开始',
@@ -268,6 +270,7 @@ async function loadStoryboard(chapterId) {
   const requestId = ++chapterRequestId;
   state.sbChapterId = id;
   state.storyboard = null;
+  shotSubtitles = { shots: {}, pending: [] };
   state.sbSourceText = '';
   state.sbCurrentLine = null;
   state.chapterLoading = true;
@@ -290,11 +293,30 @@ async function loadStoryboard(chapterId) {
     state.chapterLoaded = true;
     setStatus('');
     render();
+    void loadShotSubtitles(slug, id, requestId);
   } catch (err) {
     if (requestId !== chapterRequestId) return;
     state.chapterLoading = false;
     setStatus(err.message, true);
     render();
+  }
+}
+
+// 单镜视频的字幕：整章取一次。还没识别过的成片服务端在后台补（要加载模型），看到 pending 就隔几秒再取，换章或关页就停
+async function loadShotSubtitles(slug, chapterId, requestId) {
+  const url = `/api/drama/projects/${encodeURIComponent(slug)}/storyboards/${chapterId}/subtitles`;
+  for (let attempt = 0; attempt < 30; attempt += 1) {
+    let result;
+    try {
+      result = await apiRequestJson(url);
+    } catch {
+      return;
+    }
+    if (requestId !== chapterRequestId) return;
+    shotSubtitles = result;
+    if (!result.pending?.length) return;
+    await new Promise((resolve) => setTimeout(resolve, 4000));
+    if (requestId !== chapterRequestId) return;
   }
 }
 
@@ -956,7 +978,8 @@ chapterPreviewDialog?.addEventListener('click', (event) => {
 chapterPreviewBtn?.addEventListener('click', previewChapter);
 
 // 分镜媒体放大预览：画面 = 纯图；视频 = 视频 + 播放/暂停 + 进度条 + 时间。点四周黑色区域关闭。
-function openMediaLightbox({ src, poster = '', video = false }) {
+// cues（数组或返回数组的函数）：单镜成片的字幕，叠在视频画面上按播放进度显示；合并片的字幕烧在画面里，不传。
+function openMediaLightbox({ src, poster = '', video = false, cues = null }) {
   if (!src) return;
   if (activeLightboxCleanup) activeLightboxCleanup();
 
@@ -981,6 +1004,42 @@ function openMediaLightbox({ src, poster = '', video = false }) {
   const time = backdrop.querySelector('.drama-lightbox-time');
   const controls = backdrop.querySelector('.drama-lightbox-controls');
 
+  // 字幕层：盖在视频画面上，位置与字号跟着视频的显示尺寸走，不接鼠标事件
+  const cueLayer = video && cues ? document.createElement('div') : null;
+  if (cueLayer) {
+    cueLayer.className = 'drama-lightbox-cue';
+    cueLayer.setAttribute('aria-hidden', 'true');
+    backdrop.appendChild(cueLayer);
+  }
+  const placeCueLayer = () => {
+    const box = el.getBoundingClientRect();
+    const frame = backdrop.getBoundingClientRect();
+    const ratio = shotSubtitles.style || {};
+    cueLayer.style.left = `${box.left - frame.left}px`;
+    cueLayer.style.top = `${box.top - frame.top}px`;
+    cueLayer.style.width = `${box.width}px`;
+    cueLayer.style.height = `${box.height}px`;
+    // 与烧进合并片的字幕同一套比例（服务端给）：字号、底边距按画面高度
+    cueLayer.style.fontSize = `${Math.max(12, Math.round(box.height * (ratio.fontSizeRatio || 0.062)))}px`;
+    cueLayer.style.paddingBottom = `${Math.round(box.height * (ratio.marginVRatio || 0.06))}px`;
+  };
+  const cueList = typeof cues === 'function' ? cues : () => cues || [];
+  const syncCues = () => {
+    if (!cueLayer || el.readyState < 1) return;
+    const t = el.currentTime;
+    const active = cueList().find((cue) => t >= cue.start && t < cue.end);
+    const text = active ? active.text : '';
+    if (text === cueLayer.textContent) return;
+    cueLayer.textContent = text;
+    cueLayer.classList.toggle('is-on', Boolean(active));
+  };
+  // 字幕逐帧比对（timeupdate 一秒只来几次，会慢半拍）；关放大层时停
+  let cueFrame = 0;
+  const cueTick = () => {
+    syncCues();
+    cueFrame = requestAnimationFrame(cueTick);
+  };
+
   // 视频元素按自身比例贴满可用区域：黑边只留在外面，外面的黑色区域就是关闭区
   const fit = () => {
     if (!el || !el.videoWidth || !el.videoHeight) return;
@@ -995,6 +1054,7 @@ function openMediaLightbox({ src, poster = '', video = false }) {
     el.style.width = `${Math.round(width)}px`;
     el.style.height = `${Math.round(height)}px`;
     controls.style.width = el.style.width;
+    if (cueLayer) placeCueLayer();
   };
   const syncProgress = () => {
     if (bar) bar.value = String(el.duration > 0 ? Math.round((el.currentTime / el.duration) * 1000) : 0);
@@ -1008,6 +1068,7 @@ function openMediaLightbox({ src, poster = '', video = false }) {
   const cleanup = () => {
     document.removeEventListener('keydown', onKeyDown);
     window.removeEventListener('resize', fit);
+    cancelAnimationFrame(cueFrame);
     if (el) {
       el.pause();
       el.removeEventListener('timeupdate', syncProgress);
@@ -1044,6 +1105,7 @@ function openMediaLightbox({ src, poster = '', video = false }) {
   });
   syncToggle();
   void el.play().catch(() => {});
+  if (cueLayer) cueFrame = requestAnimationFrame(cueTick);
 }
 
 // 按连续的 sceneId 分组，保留每组在整章中的起始镜号。
@@ -1184,7 +1246,7 @@ function renderStoryboardStage() {
   `;
 
 
-  // 画面列：点击放大看图；视频列：点击放大看视频（带进度条）
+  // 画面列：点击放大看图；视频列：点击放大看视频（带进度条 + 这条成片的字幕）
   stageBody.querySelectorAll('[data-preview-shot]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const sh = shots[Number(btn.dataset.previewShot)];
@@ -1194,7 +1256,7 @@ function renderStoryboardStage() {
   stageBody.querySelectorAll('[data-video-shot]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const sh = shots[Number(btn.dataset.videoShot)];
-      openMediaLightbox({ video: true, src: sh?.videoUrl, poster: sh?.keyframeUrl || '' });
+      openMediaLightbox({ video: true, src: sh?.videoUrl, poster: sh?.keyframeUrl || '', cues: () => shotSubtitles.shots[sh?.id]?.cues || [] });
     });
   });
 

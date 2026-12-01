@@ -3,13 +3,14 @@
 // 剧情段落合并沿用 media/scene-<章三位>-<场景ID>.mp4。两者都保留输入清单（分镜、文件、mtime、大小）与各段起点（segments）。
 // 清单与当前输入完全一致时直接复用已有产物，不重复编码。
 // 合并时把剧本台词按成片里的人声定时间，烧成字幕（webasset/lib/drama-subtitles.mjs）；
-// chapterPreviewStatus 在点「章节预览」时先判断章节视频是否需要更新。
+// chapterPreviewStatus 在点「章节预览」时先判断章节视频是否需要更新；
+// chapterShotSubtitles 给单镜视频预览出同一套字幕（前端叠在播放器上，成片本身不动）。
 import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { groupDramaShotsByScene } from '../public/js/hgame-drama-scene-state.mjs';
-import { buildAss, buildSrt, collectShotCues, offsetCues, resolveSubtitleStyle, subtitleDigest } from './drama-subtitles.mjs';
+import { SUBTITLE_STYLE, buildAss, buildSrt, collectShotCues, offsetCues, resolveSubtitleStyle, subtitleDigest, warmShotSegments } from './drama-subtitles.mjs';
 
 const execFileP = promisify(execFile);
 
@@ -328,6 +329,34 @@ export async function chapterPreviewStatus({ projectDir, slug, storyboard, chapt
       subtitles: exists && !(prev?.subtitles === true && prev.subtitleDigest === digest),
     },
   };
+}
+
+/**
+ * 单镜视频预览的字幕：本章每条已有成片各在自己时间轴上的字幕，与合并片用同一套分句和时间，由前端叠在播放器上。
+ * 只读识别缓存：还没识别过的成片列在 pending 里；warm 为 true 时在后台补识别（不 await，不占调用方的写队列），前端隔几秒再来取。
+ * @returns {Promise<{ shots: Record<string, { cues: Array<{ start: number, end: number, text: string }>, source: string }>, pending: string[], style: object }>}
+ */
+export async function chapterShotSubtitles({ projectDir, slug, storyboard, warm = false }) {
+  const { fontName, fontSizeRatio, outlineRatio, shadowRatio, marginVRatio } = SUBTITLE_STYLE;
+  const result = { shots: {}, pending: [], style: { fontName, fontSizeRatio, outlineRatio, shadowRatio, marginVRatio } };
+  const withVideo = (Array.isArray(storyboard?.shots) ? storyboard.shots : []).flatMap((shot) => {
+    const file = shot?.id && shot.videoUrl ? resolveDramaMediaPath(projectDir, slug, shot.videoUrl) : null;
+    return file && existsSync(file) ? [{ shot, file }] : [];
+  });
+  if (!withVideo.length) return result;
+  const items = withVideo.map(({ shot, file }) => ({ shot, file }));
+  const collected = await collectShotCues({ projectDir, items, recognize: false });
+  for (const { shot } of withVideo) {
+    const cues = collected.cuesByShot.get(shot.id) || [];
+    if (cues.length) result.shots[shot.id] = { cues, source: collected.sources[shot.id] };
+  }
+  result.pending = collected.pending;
+  if (result.pending.length && warm) {
+    const waiting = new Set(result.pending);
+    warmShotSegments({ projectDir, items: items.filter(({ shot }) => waiting.has(shot.id)) })
+      .catch((error) => console.error(`[drama] 单镜字幕识别失败 ${slug}: ${error?.message || error}`));
+  }
+  return result;
 }
 
 function gainsByShotId(loudness) {

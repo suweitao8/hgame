@@ -196,8 +196,11 @@ node .agents/skills/drama-production/scripts/drama-ops.mjs check-events --slug h
 #     场景预览（scene-runs/<组首镜ID>/merge）与章节预览都烧字幕：文字取 dialogue 原文，时间取成片人声分段
 #     （webasset/scripts/drama-speech-segments.py，缓存 media/.subtitles/<成片名>.json，首次约 20 秒），同时落 .srt。
 #     每条成片在合并片里定长到整帧、清单 segments 记各段起点——字幕偏移只能按它累加，按探测时长累加会逐镜漂移
+# 单镜视频预览的字幕不烧进成片：GET …/storyboards/<章>/subtitles 整章取（同一套分句和时间），前端叠在放大层的视频上；
+#     没识别过的成片先列在 pending、服务端在写队列外补识别（约 30 秒），前端每 4 秒再取
 curl -s http://127.0.0.1:4174/api/drama/projects/huigui-xiuxian/storyboards/1/preview/status
 curl -s -X POST http://127.0.0.1:4174/api/drama/projects/huigui-xiuxian/storyboards/1/preview
+curl -s http://127.0.0.1:4174/api/drama/projects/huigui-xiuxian/storyboards/1/subtitles
 
 # 10. 手改某镜 motionPrompt 的起幅描述 / 环境音并标记为手写版（Flow 策略误判时改中性措辞）
 node .agents/skills/drama-production/scripts/patch-motion.mjs --slug huigui-xiuxian --chapter 1 --shot S04-04 \

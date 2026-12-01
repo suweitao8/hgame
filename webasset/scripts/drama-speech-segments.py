@@ -6,7 +6,7 @@
 用法：python drama-speech-segments.py <job.json>
 job.json：{"files": [{"id", "path"}]}
 stdout 最后一行以 __RESULT__ 开头，后接 JSON：
-  {"ok": true, "device", "results": [{id, duration, speechStart, speechEnd,
+  {"ok": true, "device", "results": [{id, duration, width, height, speechStart, speechEnd,
    segments: [{start, end, text, chars}]}]}
 时间单位为秒，相对传入的音频文件本身。
 """
@@ -31,6 +31,15 @@ def load_wav_16k(path):
     return np.frombuffer(raw, dtype=np.float32).copy()
 
 
+def probe_size(path):
+    # 画面尺寸：字幕每行能放几个字、字号多大都按它算
+    out = subprocess.run(
+        ['ffprobe', '-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', path],
+        check=True, capture_output=True, text=True,
+    ).stdout.strip().split(',')
+    return int(out[0]), int(out[1])
+
+
 def normalize(text):
     # 去掉识别器输出的 <|zh|><|NEUTRAL|> 这类标签，再只留汉字/字母/数字
     text = re.sub(r'<\|[^|]*\|>', '', text or '')
@@ -51,7 +60,9 @@ def main():
         print(f'[{index}/{len(job["files"])}] {item["id"]}', file=sys.stderr, flush=True)
         wav = load_wav_16k(item['path'])
         duration = len(wav) / 16000
-        entry = {'id': item['id'], 'duration': round(duration, 3), 'speechStart': None, 'speechEnd': None, 'segments': []}
+        width, height = probe_size(item['path'])
+        entry = {'id': item['id'], 'duration': round(duration, 3), 'width': width, 'height': height,
+                 'speechStart': None, 'speechEnd': None, 'segments': []}
         speech = vad.generate(input=wav, max_end_silence_time=VAD_MAX_END_SILENCE_MS, batch_size_s=300)[0]['value'] or []
         for start_ms, end_ms in speech:
             start, end = start_ms / 1000, end_ms / 1000

@@ -17,8 +17,8 @@ const SEGMENTS_PY = path.join(WEBASSET_ROOT, 'scripts', 'drama-speech-segments.p
 // 成片人声分段的缓存目录（每条成片一个 json，按文件 mtime + 大小失效）
 const SEGMENTS_CACHE_DIR = '.subtitles';
 
-// 字幕算法版本：切句 / 排布 / 样式规则变了就 +1，已合并的视频会自动重做
-export const SUBTITLE_VERSION = 1;
+// 字幕算法版本：切句 / 排布 / 样式规则变了就 +1，已合并的视频会自动重做；缓存里记的内容变了也 +1，旧的成片识别缓存作废
+export const SUBTITLE_VERSION = 2;
 // 默认样式：字号、描边、边距按视频高度等比缩放（360p 时字号 22）
 export const SUBTITLE_STYLE = Object.freeze({
   fontName: 'Microsoft YaHei',
@@ -261,31 +261,42 @@ export function resolveSpeechPython() {
   return 'python';
 }
 
-/**
- * 成片的人声分段（相对成片自身时间轴，秒）。按文件缓存，只有没缓存过的才交给识别脚本。
- * @returns {Promise<Map<string, Array<{ start: number, end: number, chars: number }>>>}
- */
-export async function loadShotSegments({ cacheDir, files }) {
-  const result = new Map();
+// 有台词、要出字幕的成片
+const speakingItems = (items) => items.filter(({ shot }) => shot?.audioType !== 'silent' && subtitleText(shot?.dialogue));
+
+// 读识别缓存：每条成片一个 json，按文件 mtime + 大小失效。返回已缓存的与还没缓存的
+function readSegmentCache(cacheDir, files) {
+  const cached = new Map();
   const pending = [];
   for (const { id, file } of files) {
     const stat = statSync(file);
     const key = `${Math.round(stat.mtimeMs)}|${stat.size}`;
     const cacheFile = path.join(cacheDir, `${path.basename(file)}.json`);
+    let entry = null;
     if (existsSync(cacheFile)) {
       try {
-        const cached = JSON.parse(readFileSync(cacheFile, 'utf8'));
-        if (cached?.version === SUBTITLE_VERSION && cached?.key === key && Array.isArray(cached.segments)) {
-          result.set(id, cached.segments);
-          continue;
+        const raw = JSON.parse(readFileSync(cacheFile, 'utf8'));
+        if (raw?.version === SUBTITLE_VERSION && raw?.key === key && Array.isArray(raw.segments)) {
+          entry = { segments: raw.segments, duration: Number.isFinite(raw.duration) ? raw.duration : undefined, width: Number(raw.width) || 0, height: Number(raw.height) || 0 };
         }
       } catch {
         // 缓存损坏就重新识别
       }
     }
-    pending.push({ id, file, key, cacheFile });
+    if (entry) cached.set(id, entry);
+    else pending.push({ id, file, key, cacheFile });
   }
-  if (!pending.length) return result;
+  return { cached, pending };
+}
+
+/**
+ * 成片的人声分段（相对成片自身时间轴，秒）及其时长、画面尺寸。按文件缓存，只有没缓存过的才交给识别脚本；
+ * recognize 为 false 时只读缓存，没缓存的条目不出现在结果里。
+ * @returns {Promise<Map<string, { segments: Array<{ start: number, end: number, chars: number }>, duration?: number, width: number, height: number }>>}
+ */
+export async function loadShotSegments({ cacheDir, files, recognize = true }) {
+  const { cached, pending } = readSegmentCache(cacheDir, files);
+  if (!pending.length || !recognize) return cached;
   mkdirSync(cacheDir, { recursive: true });
   const tmpDir = mkdtempSync(path.join(os.tmpdir(), 'hgame-drama-subs-'));
   const jobPath = path.join(tmpDir, 'job.json').split(path.sep).join('/');
@@ -299,39 +310,65 @@ export async function loadShotSegments({ cacheDir, files }) {
     for (const entry of JSON.parse(line.slice('__RESULT__'.length)).results || []) {
       const item = pending.find((candidate) => candidate.id === entry.id);
       if (!item) continue;
-      const segments = (entry.segments || []).map((seg) => ({ start: seg.start, end: seg.end, chars: seg.chars }));
-      writeFileSync(item.cacheFile, JSON.stringify({ version: SUBTITLE_VERSION, key: item.key, segments }) + '\n', 'utf8');
-      result.set(entry.id, segments);
+      const record = {
+        version: SUBTITLE_VERSION, key: item.key, duration: entry.duration, width: entry.width, height: entry.height,
+        segments: (entry.segments || []).map((seg) => ({ start: seg.start, end: seg.end, chars: seg.chars })),
+      };
+      writeFileSync(item.cacheFile, JSON.stringify(record) + '\n', 'utf8');
+      cached.set(entry.id, { segments: record.segments, duration: entry.duration, width: entry.width, height: entry.height });
     }
   } finally {
     rmSync(tmpDir, { recursive: true, force: true });
   }
-  return result;
+  return cached;
+}
+
+// 后台补识别的队列：同一项目一次只跑一个，后到的等前一个跑完再看看还缺什么
+const warming = new Map();
+
+/**
+ * 给还没缓存的成片补识别并写缓存，不返回字幕，失败不抛。单镜字幕这种只读缓存的入口用它，别让加载模型的二三十秒占着请求。
+ * @returns {Promise<number>} 这次新识别的成片数
+ */
+export function warmShotSegments({ projectDir, items }) {
+  const cacheDir = path.join(projectDir, 'media', SEGMENTS_CACHE_DIR);
+  const files = speakingItems(items).map(({ shot, file }) => ({ id: shot.id, file }));
+  const task = (warming.get(projectDir) || Promise.resolve())
+    .then(() => loadShotSegments({ cacheDir, files: readSegmentCache(cacheDir, files).pending }))
+    .then((fresh) => fresh.size)
+    .finally(() => { if (warming.get(projectDir) === task) warming.delete(projectDir); });
+  warming.set(projectDir, task);
+  return task.catch(() => 0);
 }
 
 /**
- * 一批成片各自的字幕。items: [{ shot, file, duration? }]（duration 用来夹住该成片最后一条字幕）。
- * 识别失败时退回 speechCheck 的整段人声区间，并在 warnings 里说明。
+ * 一批成片各自的字幕。items: [{ shot, file, duration? }]（duration 用来夹住该成片最后一条字幕，没给就用识别缓存里记的）。
+ * 没给 style 时按缓存里记的成片尺寸各自算。识别失败时退回 speechCheck 的整段人声区间，并在 warnings 里说明；
+ * recognize 为 false 时只读缓存，还没识别过的成片列在 pending 里（同样先退回 speechCheck）。
  */
-export async function collectShotCues({ projectDir, items, style = {} }) {
+export async function collectShotCues({ projectDir, items, style = null, recognize = true }) {
   const cacheDir = path.join(projectDir, 'media', SEGMENTS_CACHE_DIR);
-  const speaking = items.filter(({ shot }) => shot?.audioType !== 'silent' && subtitleText(shot?.dialogue));
+  const speaking = speakingItems(items);
   const cuesByShot = new Map(items.map(({ shot }) => [shot.id, []]));
   const sources = {};
   const warnings = [];
+  const pending = [];
   let segmentsById = new Map();
   if (speaking.length) {
     try {
-      segmentsById = await loadShotSegments({ cacheDir, files: speaking.map(({ shot, file }) => ({ id: shot.id, file })) });
+      segmentsById = await loadShotSegments({ cacheDir, files: speaking.map(({ shot, file }) => ({ id: shot.id, file })), recognize });
     } catch (error) {
       warnings.push(`人声分段识别失败，字幕按整段人声时间均分：${String(error?.message || error).split('\n').pop()}`);
     }
   }
   for (const { shot, duration } of speaking) {
-    let segments = segmentsById.get(shot.id);
+    const entry = segmentsById.get(shot.id);
+    const clipDuration = Number.isFinite(duration) ? duration : entry?.duration;
+    let segments = entry?.segments;
     let source = 'vad';
     if (!segments?.length) {
-      segments = speechSpanSegments(shot.speechCheck, duration);
+      if (!recognize && !entry) pending.push(shot.id);
+      segments = speechSpanSegments(shot.speechCheck, clipDuration);
       source = 'speechCheck';
       if (!segments) {
         sources[shot.id] = 'none';
@@ -340,9 +377,12 @@ export async function collectShotCues({ projectDir, items, style = {} }) {
       }
     }
     sources[shot.id] = source;
-    cuesByShot.set(shot.id, buildShotCues({ dialogue: shot.dialogue, segments, duration, style }));
+    cuesByShot.set(shot.id, buildShotCues({
+      dialogue: shot.dialogue, segments, duration: clipDuration,
+      style: style ?? resolveSubtitleStyle(entry?.width || 640, entry?.height || 360),
+    }));
   }
-  return { cuesByShot, sources, warnings };
+  return { cuesByShot, sources, warnings, pending };
 }
 
 // 字幕输入摘要：台词、语音核对的人声起止、样式任一变化都会让已合并的视频重做。不含识别结果（同一成片文件的识别结果是确定的）

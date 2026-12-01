@@ -9,9 +9,9 @@ import { fileURLToPath } from 'node:url';
 import { createWebAssetServer } from '../server.mjs';
 import {
   SUBTITLE_VERSION, buildAss, buildShotCues, buildSrt, collectShotCues, formatAssTime, formatSrtTime, resolveSubtitleStyle,
-  speechSpanSegments, splitClauses, subtitleText,
+  speechSpanSegments, splitClauses, subtitleText, warmShotSegments,
 } from '../lib/drama-subtitles.mjs';
-import { chapterPreviewStatus, mergeChapterShots, mergeSceneShots } from '../lib/drama-scene-merge.mjs';
+import { chapterPreviewStatus, chapterShotSubtitles, mergeChapterShots, mergeSceneShots } from '../lib/drama-scene-merge.mjs';
 
 // 漫剧字幕：剧本原文按成片里的人声定时间；场景 / 章节合并片烧字幕；章节预览先判断是否需要更新。
 // 测试不跑识别模型：人声分段直接写进缓存；缓存没有的交给一个不存在的 Python，走兜底路径。
@@ -106,10 +106,10 @@ test('ASS and SRT files carry the cues with the video-relative style', () => {
 });
 
 // 模拟一次识别结果：缓存按成片文件的 mtime|size 认人，文件变了旧缓存就作废
-async function seedSegments(cache, file, segments) {
+async function seedSegments(cache, file, segments, extra = {}) {
   const info = await stat(file);
   await writeFile(path.join(cache, `${path.basename(file)}.json`),
-    JSON.stringify({ version: SUBTITLE_VERSION, key: `${Math.round(info.mtimeMs)}|${info.size}`, segments }) + '\n', 'utf8');
+    JSON.stringify({ version: SUBTITLE_VERSION, key: `${Math.round(info.mtimeMs)}|${info.size}`, duration: 2, width: 320, height: 180, ...extra, segments }) + '\n', 'utf8');
 }
 
 const parseSrt = (text) => [...text.matchAll(/\d+\n(\d\d):(\d\d):(\d\d),(\d{3}) --> (\d\d):(\d\d):(\d\d),(\d{3})\n([^\n]+)\n/gu)]
@@ -293,6 +293,39 @@ test('the chapter preview dialog sits outside every view container so it can ope
   assert.equal((before.match(/<main\b/gu) || []).length, (before.match(/<\/main>/gu) || []).length);
 });
 
+test('single-shot subtitles come from the recognition cache only; shots never recognised are pending and warmed apart from the request', { skip: ffmpegSkip }, async (t) => {
+  const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'hgame-drama-subs-'));
+  t.after(() => rm(tmpDir, { recursive: true, force: true }));
+  const slug = 't-subs-shots';
+  const { dir, media, cache, storyboard } = await createProjectWithVideos(tmpDir, slug);
+
+  let result = await chapterShotSubtitles({ projectDir: dir, slug, storyboard });
+  assert.deepEqual(Object.keys(result.shots), ['S01-01', 'S01-02']);
+  assert.deepEqual(result.shots['S01-01'].cues.map((c) => c.text), ['上班族徐恩贤穿进修仙界', '苦熬了五十年']);
+  assert.equal(result.shots['S01-01'].source, 'vad');
+  assert.deepEqual(result.pending, []);
+  assert.equal(result.style.fontSizeRatio, 0.062);
+
+  // S01-02 的识别缓存没了：只读缓存不跑识别，先列进 pending（测试里识别不可用，后台补也补不上）
+  await rm(path.join(cache, 'shot-001-S01-02-video.mp4.json'));
+  result = await chapterShotSubtitles({ projectDir: dir, slug, storyboard, warm: true });
+  assert.deepEqual([Object.keys(result.shots), result.pending], [['S01-01'], ['S01-02']]);
+  const warmed = await warmShotSegments({ projectDir: dir, items: [{ shot: storyboard.shots[1], file: path.join(media, 'shot-001-S01-02-video.mp4') }] });
+  assert.equal(warmed, 0);
+  // 成片文件不在的镜头直接跳过
+  storyboard.shots[2].videoUrl = `/files/drama/${slug}/media/shot-001-gone-video.mp4`;
+  storyboard.shots[2].dialogue = '文件不在了。';
+  result = await chapterShotSubtitles({ projectDir: dir, slug, storyboard });
+  assert.deepEqual([Object.keys(result.shots), result.pending], [['S01-01'], ['S01-02']]);
+
+  // 有 speechCheck 的镜头在识别补上之前先按整段人声区间出字幕
+  storyboard.shots[1].speechCheck = { start: 0.2, end: 1.6, trimmed: false };
+  result = await chapterShotSubtitles({ projectDir: dir, slug, storyboard });
+  assert.equal(result.shots['S01-02'].source, 'speechCheck');
+  assert.deepEqual(result.shots['S01-02'].cues.map((c) => c.text), ['如今他孤零零躺在病床上']);
+  assert.deepEqual(result.pending, ['S01-02']);
+});
+
 test('the server answers whether the chapter video is current and merges with subtitles on preview', { skip: ffmpegSkip }, async (t) => {
   const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'hgame-drama-subs-api-'));
   t.after(() => rm(tmpDir, { recursive: true, force: true }));
@@ -328,6 +361,19 @@ test('the server answers whether the chapter video is current and merges with su
     res = await fetch(statusUrl);
     body = await res.json();
     assert.deepEqual([body.exists, body.upToDate], [true, true]);
+
+    // 单镜字幕：只读缓存；缺的列进 pending 并在后台补（测试里识别不可用，接口照常返回）
+    const subtitlesUrl = `${base}/api/drama/projects/t-subs-api/storyboards/1/subtitles`;
+    res = await fetch(subtitlesUrl);
+    assert.equal(res.status, 200, await res.clone().text());
+    body = await res.json();
+    assert.deepEqual([Object.keys(body.shots), body.pending], [['S01-01', 'S01-02'], []]);
+    assert.deepEqual(body.shots['S01-02'].cues.map((c) => c.text), ['如今他孤零零躺在病床上']);
+    assert.equal(body.style.marginVRatio, 0.06);
+    await rm(path.join(dramaRoot, 't-subs-api', 'media', '.subtitles', 'shot-001-S01-02-video.mp4.json'));
+    res = await fetch(subtitlesUrl);
+    body = await res.json();
+    assert.deepEqual([Object.keys(body.shots), body.pending], [['S01-01'], ['S01-02']]);
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }

@@ -8,7 +8,7 @@ import { MAX_SHOT_SECONDS, minimumShotSeconds, spokenLineForFlow, splitSpeechToM
 import { normalizeSpeechCheck } from './drama-speech-trim.mjs';
 import { GOOGLE_FLOW_VOICE_MAP } from './google-flow-voices.mjs';
 import { DEFAULT_CHARACTER_VIEW_ID, listCharacterViews, resolveCharacterView } from './drama-character-views.mjs';
-import { chapterPreviewStatus, mergeChapterShots, mergeSceneShots, SceneMergeError } from './drama-scene-merge.mjs';
+import { chapterPreviewStatus, chapterShotSubtitles, mergeChapterShots, mergeSceneShots, SceneMergeError } from './drama-scene-merge.mjs';
 import { getShotVideoStatus } from './drama-production-media.mjs';
 
 export { splitSpeechToMaxDuration, spokenLineForFlow } from './drama-shot-timing.mjs';
@@ -1345,6 +1345,21 @@ export function createDramaHandler({
           raw,
           text: body.trim(),
         });
+        return;
+      }
+
+      // 单镜视频预览的字幕：本章每条已有成片各自时间轴上的字幕（剧本原文 + 识别到的人声时间），前端叠在播放器上。
+      // 只读识别缓存，没识别过的成片列在 pending 里并在写队列之外补识别；前端看到 pending 会隔几秒再来取。
+      const shotSubtitlesMatch = /^\/storyboards\/([^/]+)\/subtitles$/.exec(rest);
+      if (shotSubtitlesMatch && request.method === 'GET') {
+        const chapterId = parseChapterId(shotSubtitlesMatch[1]);
+        const result = await enqueue(rawSlug, async () => {
+          const bundle = await loadProjectBundle(rawSlug);
+          const storyboard = await readJsonSafe(path.join(bundle.projectDir, 'storyboards', `${padChapterId(chapterId)}.json`), null);
+          if (!storyboard) throw new HttpError(404, '分镜不存在', 'STORYBOARD_NOT_FOUND');
+          return chapterShotSubtitles({ projectDir: bundle.projectDir, slug: rawSlug, storyboard, warm: true });
+        });
+        sendJson(response, 200, result);
         return;
       }
 

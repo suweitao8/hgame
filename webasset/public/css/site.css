@@ -3945,4 +3945,24 @@ button { color: inherit; }
   font-variant-numeric: tabular-nums;
   pointer-events: auto;
 }
+/* 单镜视频的字幕层：盖在视频画面上，位置与字号由 JS 按视频显示尺寸设置；比例与烧进合并片的字幕一致 */
+.drama-lightbox-cue {
+  position: absolute;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0 3%;
+  pointer-events: none;
+  opacity: 0;
+  color: #fff;
+  font-family: 'Microsoft YaHei', 'PingFang SC', 'Noto Sans SC', sans-serif;
+  line-height: 1.25;
+  white-space: nowrap;
+  paint-order: stroke fill;
+  -webkit-text-stroke: 0.15em rgba(0, 0, 0, .9);
+  text-shadow: 0 0.03em 0.08em rgba(0, 0, 0, .6);
+}
+.drama-lightbox-cue.is-on {
+  opacity: 1;
+}
 .drama-term-pill b { color: var(--accent); font-weight: 600; }
