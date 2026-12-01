@@ -68,7 +68,34 @@ test('a start state written as an in-progress event is listed for info only', ()
   assert.equal(rows.needsReview, 0);
 });
 
+test('a character shot whose visual skips pose, hands, gaze or face detail is listed for info only', () => {
+  const cast = [{ characterId: 'CHAR_01' }];
+  const rows = auditEventPlan({ shots: [
+    // 只有体态和喘息：没写手在哪、眼睛是睁是闭。
+    shot('S01-01', { characterIds: cast, visual: '寒夜，旧木格窗合严。年迈枯瘦的徐知远蜷卧在简陋木床上剧烈喘息。' }),
+    // 「低着头」算头部与视线，不算身体体态。
+    shot('S03-01B', { characterIds: cast, visual: '吴正衡低着头，胸口衣襟处刚泛起一点温润玉色圣体清辉。' }),
+    // 妖兽镜同样查：盘绕、信子有了，缺两个头各自朝哪。
+    shot('S02-03', { characterIds: cast, visual: '赤红鳞片、生有双头的参天巨蟒盘绕悬崖吐信嘶鸣。' }),
+    // 「看见」只是在交代画面里有什么，不算视线。
+    shot('S02-01', { characterIds: cast, visual: '窗边能看见远处的山。' }),
+    shot('S03-01', { characterIds: cast, visual: '女孩站在门槛内侧，身体侧对镜头，双手把竹篮捧在腰前；眉头微蹙、嘴抿成一条线，目光落在老人脸上。' }),
+    // 空镜不查；特写镜的体态在画外，只报缺手。
+    shot('S04-01', { visual: '阴雨的盘山公路上，一辆银色 SUV 驶向远处弯道。' }),
+    shot('S05-01', { shotType: '特写', characterIds: cast, visual: '老人沟壑纵横的脸占满画面，双眼半睁，眉头紧锁，嘴角向下撇。' }),
+  ] });
+  assert.deepEqual(rows.thinVisuals, [
+    { shotId: 'S01-01', missing: ['hands', 'gaze'], chars: 31 },
+    { shotId: 'S03-01B', missing: ['pose', 'hands', 'face'], chars: 26 },
+    { shotId: 'S02-03', missing: ['gaze'], chars: 23 },
+    { shotId: 'S02-01', missing: ['pose', 'hands', 'gaze', 'face'], chars: 10 },
+    { shotId: 'S05-01', missing: ['hands'], chars: 29 },
+  ]);
+  assert.equal(rows.needsReview, 0);
+});
+
 test('missing shots or fields never throw', () => {
   assert.deepEqual(auditEventPlan({}).repeats, []);
+  assert.deepEqual(auditEventPlan({}).thinVisuals, []);
   assert.deepEqual(auditEventPlan({ shots: [shot('A'), null, shot('B')] }).eventSfx, []);
 });

@@ -24,6 +24,18 @@ export const EVENT_SFX = /急刹|刹车|崩塌|砸|碎裂|爆炸|爆鸣|闪爆|�
 // 起始状态里出现这些「过程/时序」词，说明 visual 写成了正在发生的事件而不是首帧状态。
 const PROCESS_MARKER = /正在|已开始|骤然|瞬间|猛然|猛地|突然|随后|最后|渐渐|缓缓|逐渐|已完全|已然/u;
 
+// 画面描述粒度：有人物的镜头，visual 里体态、肢体、头部与视线、表情四类缺一不可。composeShotPrompt 把 visual 原样拼进首帧提示词，
+// 写笼统了出图就只能靠模型自己脑补姿势和神态（用户 2026-12-02 指出）。只查「整段里一类词都没有」，不评判写得好不好。
+// 四类对妖兽同样适用（盘绕 / 爪翅信子 / 双头朝向 / 竖瞳獠牙）。
+export const VISUAL_DETAIL_TERMS = Object.freeze([
+  // 「强撑神智」是精神状态不是体态；「推向」是运镜不是手。
+  ['pose', /站|坐|卧|躺|蹲|跪|趴|伏|倚|蜷|缩|肩|盘|匍匐|翱翔|飞掠|俯冲|悬|游动|爬|奔|俯身|仰面|弯腰|伫立|直立|(?<![强硬])撑|探身|转身|背对|侧身|弓身|起身|单膝|抱膝|偎|拱|鞠躬|作揖|叉腰|抱胸|抱臂|垂手|拱手/u],
+  ['hands', /手|臂|掌|拳|指|腕|肘|爪|翅|翼|尾巴|尾羽|尾鳍|长尾|蛇尾|尾尖|犄角|尖角|兽角|信子|吐信|抱|捧|握|扶|攥|托|递|按|搭|捏|拧|拽|举|挥|摩挲|搓|揉/u],
+  // 「看见/看到」多半是在交代画面里有什么，不算角色的视线。
+  ['gaze', /眼|目|视|望|看(?!见|到)|盯|瞥|眸|张望|环顾|俯瞰|端详|打量|对视|相视|扫视|低(?:着)?头|抬(?:着)?头|侧(?:着)?头|仰(?:着)?头|垂(?:着)?头|转(?:着|过)?头|回(?:着|过)?头|偏(?:着)?头|歪(?:着)?头|点头|摇头|俯首|昂首|面向|朝向|面朝|背对/u],
+  ['face', /眉|皱|嘴|唇|下巴|下颌|脸颊|面颊|眯|瞪|睁|闭眼|闭着眼|合眼|合着眼|眨|泪|眼眶|眼角|瞳|张口|张嘴|闭嘴|噙|呜咽|抽泣|哽咽|啜泣|咬|舔|嘟|瘪|撇|努|抿|表情|神情|神色|神态|面色|脸色|面容|笑|愣|惊|慌|怒|颤|抖|汗|苍白|紧绷|松弛|喘|哭|泣|愁|忧|惧|怕|安详|慈|凶|狠|严峻|严肃|疲惫|倦|释然|涨红|铁青|煞白|冷淡|冷漠|冷冷|冷峻|出神|发怔|怔|呆|木然|漠然|茫然|狰狞|狞|凌厉|阴沉|嘶鸣|低吼|咆哮|怒吼|吼叫|长啸|嘶吼|獠牙|背对|背影|侧脸|剪影/u],
+]);
+
 const fieldText = (shot, field) => String(shot?.[field] ?? '');
 
 function eventKeys(text) {
@@ -79,16 +91,34 @@ function findStartEvents(shots) {
   return rows;
 }
 
+// 人物镜的画面描述缺了哪几类细节。特写镜的体态多半在画外，不查 pose；空镜不查。
+function findThinVisuals(shots) {
+  const rows = [];
+  for (const shot of shots) {
+    if (!shot || !Array.isArray(shot.characterIds) || !shot.characterIds.length) continue;
+    const visual = fieldText(shot, 'visual');
+    const closeUp = /特写/u.test(String(shot.shotType || ''));
+    const missing = VISUAL_DETAIL_TERMS
+      .filter(([key]) => !(closeUp && key === 'pose'))
+      .filter(([, re]) => !re.test(visual))
+      .map(([key]) => key);
+    if (missing.length) rows.push({ shotId: shot.id, missing, chars: visual.replace(/\s+/gu, '').length });
+  }
+  return rows;
+}
+
 export function auditEventPlan(storyboard) {
   const shots = Array.isArray(storyboard?.shots) ? storyboard.shots : [];
   const repeats = findRepeats(shots);
   const eventSfx = findEventSfx(shots);
   const startEvents = findStartEvents(shots);
+  const thinVisuals = findThinVisuals(shots);
   return {
     repeats,
     eventSfx,
     startEvents,
-    // 复核项：重演与事件声复制需要人看；起始状态写法只是提示。
+    thinVisuals,
+    // 复核项：重演与事件声复制需要人看；起始状态写法与画面描述粒度只是提示。
     needsReview: repeats.length + eventSfx.length,
   };
 }

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Ask drama storyboards for concrete shot descriptions. `composeShotPrompt` copies `visual` verbatim into the keyframe prompt, and 48 of chapter 1's 50 character shots were written so briefly (about 50 characters on average, e.g. 「小女孩站在门槛边捧着竹篮」) that posture, facing, hands, gaze and expression were all left to the image model. The `drama-production` skill now asks, for every character in frame, for posture and facing, where each hand is, head and gaze, brow / eyelids / mouth, and the spacing between characters, and moves camera instructions out of `visual`. `check-events` lists character shots in which one of those four kinds of detail is missing altogether as `THIN`, a review hint that like `START` does not change the exit code.
+
+
 - Let `codex-imagegen.mjs` take the Codex model from `HGAME_CODEX_MODEL`: the Codex desktop app rewrites the default model in the global `config.toml` when the user switches models there, and a ChatGPT-signed-in `codex exec` then fails every image with `model_not_found` (`The '<model>' model is not supported when using Codex with a ChatGPT account`). The `drama-production` troubleshooting table names the override; the user's global config is left alone.
 
 - State in the `drama-production` skill that a static voice-draft keyframe must show the event its own line narrates: the Flow-only rule of writing the pre-event state left 「一道白光闪过」 over a car still parked in the rain, and the content of adjacent lines had been painted into the wrong shot. Event shots now describe the event in progress or just finished, the next shot its aftermath, and props or characters that no longer appear are unbound.

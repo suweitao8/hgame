@@ -1025,8 +1025,8 @@ async function cmdCheckFrames(args) {
   if (wrong.length || stale.length) process.exit(1);
 }
 
-// 事件规划审计：一次性事件被相邻镜头重演（REPEAT）、事件声跟着整场音效复制（SFX）、起始状态写成了正在发生的事件（START）。
-// 只是词表候选，给人复核用，不影响退出码。
+// 事件规划审计：一次性事件被相邻镜头重演（REPEAT）、事件声跟着整场音效复制（SFX）、起始状态写成了正在发生的事件（START）、
+// 人物镜的画面描述缺体态 / 手 / 视线 / 表情（THIN）。只是词表候选，给人复核用，不影响退出码。
 function cmdCheckEvents(args) {
   if (!args.chapter) fail('Usage: check-events --slug <slug> --chapter <n>');
   const dir = getDramaDir(args.slug);
@@ -1038,7 +1038,8 @@ function cmdCheckEvents(args) {
   }
   for (const r of eventSfx) console.log(`SFX    ${r.from} -> ${r.to}  "${r.sfx}"  (event sound copied to consecutive shot)`);
   for (const r of startEvents) console.log(`START  ${r.shotId.padEnd(10)} ${r.keys.join(',')}  (visual describes an in-progress event, review)`);
-  console.log(JSON.stringify({ ok: true, chapterId: Number(args.chapter), repeats, eventSfx, startEvents, needsReview }, null, 2));
+  for (const r of thinVisuals) console.log(`THIN   ${r.shotId.padEnd(10)} ${r.missing.join(',')}  (visual missing pose/hands/gaze/face detail, ${r.chars} chars)`);
+  console.log(JSON.stringify({ ok: true, chapterId: Number(args.chapter), repeats, eventSfx, startEvents, thinVisuals, needsReview }, null, 2));
 }
 
 function cmdContinuity(args, review) {
