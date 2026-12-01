@@ -905,6 +905,7 @@ function resolveShotVoiceInfo(shot) {
 }
 
 let activeLightboxCleanup = null;
+let lightboxPlaybackRate = 1;
 
 function syncChapterPreview() {
   if (voicePreviewBtn) {
@@ -944,7 +945,7 @@ async function previewChapter() {
     const url = `${result.videoUrl}?v=${encodeURIComponent(result.mergedAt)}`;
     const cues = result.subtitles?.cues ? ` · 字幕 ${result.subtitles.cues} 条` : '';
     setStatus(`${result.shotCount} / ${board.shots.length} 镜 · ${formatClock(result.durationSec)}${cues}`);
-    openMediaLightbox({ src: url, video: true });
+    openMediaLightbox({ src: url, video: true, opener: chapterPreviewBtn });
   } catch (error) {
     if (state.storyboard === board) setStatus(error.message, true);
   } finally {
@@ -1004,7 +1005,7 @@ async function openVoicePreview(button, group = null) {
     }
     const playback = group ? await sceneVoicePlayback(current.voicePreview, group) : { src: current.voicePreview.videoUrl };
     if (state.storyboard !== board) return;
-    if (playback) openMediaLightbox({ ...playback, video: true });
+    if (playback) openMediaLightbox({ ...playback, video: true, opener: button });
   } catch (error) {
     if (state.storyboard === board) setStatus(error.message, true);
   } finally {
@@ -1013,9 +1014,9 @@ async function openVoicePreview(button, group = null) {
   }
 }
 
-// 分镜媒体放大预览：画面 = 纯图；视频 = 视频 + 播放/暂停 + 进度条 + 时间。点四周黑色区域关闭。
+// 分镜媒体放大预览：点四周黑色区域关闭。
 // cues（数组或返回数组的函数）：单镜成片的字幕，叠在视频画面上按播放进度显示；合并片的字幕烧在画面里，不传。
-function openMediaLightbox({ src, poster = '', video = false, cues = null, range = null }) {
+function openMediaLightbox({ src, poster = '', video = false, cues = null, range = null, opener = document.activeElement }) {
   if (!src) return;
   if (activeLightboxCleanup) activeLightboxCleanup();
 
@@ -1031,6 +1032,13 @@ function openMediaLightbox({ src, poster = '', video = false, cues = null, range
         <button type="button" class="drama-lightbox-toggle" aria-label="暂停"></button>
         <input type="range" class="drama-lightbox-bar" min="0" max="1000" step="1" value="0" aria-label="视频进度条">
         <span class="drama-lightbox-time num">00:00 / 00:00</span>
+        <select class="drama-lightbox-speed" aria-label="播放速度" title="播放速度">
+          <option value="1">1×</option>
+          <option value="1.25">1.25×</option>
+          <option value="1.5">1.5×</option>
+          <option value="1.75">1.75×</option>
+          <option value="2">2×</option>
+        </select>
       </div>`
     : `<img src="${esc(src)}" alt="">`;
   document.body.appendChild(backdrop);
@@ -1123,7 +1131,9 @@ function openMediaLightbox({ src, poster = '', video = false, cues = null, range
       el.pause();
       el.removeEventListener('timeupdate', syncProgress);
     }
+    const restoreFocus = backdrop.contains(document.activeElement);
     backdrop.remove();
+    if (restoreFocus) opener?.focus({ preventScroll: true });
     if (activeLightboxCleanup === cleanup) activeLightboxCleanup = null;
   };
   const onKeyDown = (e) => {
@@ -1137,6 +1147,15 @@ function openMediaLightbox({ src, poster = '', video = false, cues = null, range
   });
 
   if (!video) return;
+  const speed = backdrop.querySelector('.drama-lightbox-speed');
+  speed.value = String(lightboxPlaybackRate);
+  el.defaultPlaybackRate = lightboxPlaybackRate;
+  el.playbackRate = lightboxPlaybackRate;
+  speed.addEventListener('change', () => {
+    lightboxPlaybackRate = Number(speed.value);
+    el.defaultPlaybackRate = lightboxPlaybackRate;
+    el.playbackRate = lightboxPlaybackRate;
+  });
   el.addEventListener('loadedmetadata', () => {
     if (range && el.currentTime < start) el.currentTime = start;
     fit();
@@ -1161,6 +1180,7 @@ function openMediaLightbox({ src, poster = '', video = false, cues = null, range
     void el.play().catch(() => {});
   });
   syncToggle();
+  toggle.focus({ preventScroll: true });
   void el.play().catch(() => {});
   if (cueLayer || range) cueFrame = requestAnimationFrame(cueTick);
 }
@@ -1350,7 +1370,7 @@ function renderStoryboardStage() {
         setStatus(`${sceneGroupLabel(group)} · ${res.shotCount} 镜 · ${formatClock(Number(res.durationSec) || 0)}${missing.length ? `，缺 ${missing.join(' ')}` : ''}`);
         // src 带版本号，避免重合并后读到浏览器旧缓存
         const mergedSrc = res.videoUrl ? `${res.videoUrl}${res.videoUrl.includes('?') ? '&' : '?'}v=${encodeURIComponent(res.mergedAt || '')}` : '';
-        openMediaLightbox({ video: true, src: mergedSrc, poster: group.shots.find((s) => s.keyframeUrl)?.keyframeUrl || '' });
+        openMediaLightbox({ video: true, src: mergedSrc, poster: group.shots.find((s) => s.keyframeUrl)?.keyframeUrl || '', opener: btn });
       } catch (err) {
         if (btn.isConnected) setStatus(err.message, true);
       } finally {

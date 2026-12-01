@@ -3902,7 +3902,7 @@ button { color: inherit; }
   place-items: center;
   padding: 18px;
 }
-/* 分镜媒体放大层：只有图，或视频 + 播放/暂停 + 进度条 */
+/* 分镜媒体放大层 */
 .drama-preview-backdrop img,
 .drama-preview-backdrop video {
   max-width: calc(100vw - 36px);
@@ -3918,6 +3918,7 @@ button { color: inherit; }
   display: flex;
   align-items: center;
   gap: 10px;
+  min-width: min(240px, 100%);
   margin-top: 10px;
   pointer-events: none;
 }
@@ -3951,6 +3952,23 @@ button { color: inherit; }
   color: #cfdbca;
   font-variant-numeric: tabular-nums;
   pointer-events: auto;
+}
+.drama-lightbox-speed {
+  flex: none;
+  min-height: 32px;
+  padding: 0 6px;
+  border: 1px solid rgba(255, 255, 255, .22);
+  border-radius: 6px;
+  background: rgba(20, 24, 20, .85);
+  color: #e8f2e4;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.drama-lightbox-speed:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 /* 单镜视频的字幕层：盖在视频画面上，位置与字号由 JS 按视频显示尺寸设置；比例与烧进合并片的字幕一致 */
 .drama-lightbox-cue {

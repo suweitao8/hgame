@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add 1×–2× playback speed to the shared WebAsset drama video player for voice drafts, finished previews, scene clips, and individual shots. Keep the selected speed when switching videos in the same page.
+
 - Plan drama shots by continuous scene, with a shared spatial and lighting reference, camera sides, screen direction, and a cut match point. The keyframe chain renders the scene reference first. Flow submission and registered scene assembly check the current media against the corresponding scene review. Review sheets show shot openings, three points inside each clip, and its last frame.
 
 - Pin speech synthesis to Google AI Studio `Gemini 3.8 Flash TTS` (`gemini-3.8-flash-tts`) and retire local VoxCPM2 TTS: the audio pipeline guides route character voices and dialogue through the `aistudio-drama-tts` skill, `.hgame.local.example.json` drops `tts.voxcpm2Dir`, and the Python used for local speech recognition and preview rendering moves from `tts.pythonExe` to `speech.pythonExe` (`HGAME_SPEECH_PYTHON` still takes precedence). `compare-vfx-visual-parity.mjs` no longer hardcodes the VoxCPM2 portable Python and uses `HGAME_PYTHON`, then `python` on PATH. The `aistudio-drama-tts` skill keeps one constant Style per voice instead of per-line acting prompts (measured on chapter 1: the narrator's pitch moved between 86 and 151 Hz and raw level between −23.2 and −12.8 LUFS across 46 takes, 29 of them drifting from the voice reference) and gains `voice-consistency.py`, which flags takes whose pitch, brightness or raw level drift from their voice's reference so they are regenerated instead of hidden by loudness normalisation.
