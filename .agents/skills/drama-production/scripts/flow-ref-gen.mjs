@@ -1,7 +1,8 @@
 // 参考图模式出片：第 1 张素材是本镜首帧，后面依次挂角色定妆图（--props 再挂道具图），提示词写清每张图的用途，再接本镜 motionPrompt。
-// 用法：node flow-ref-gen.mjs --slug <slug> --chapter <n> --shots S01-01,S01-01B [--out-dir <dir>] [--props] [--no-char-refs S02-01,S02-01B] [--only-chars S03-01B=CHAR_04;S03-01B-C2=CHAR_28,CHAR_29] [--gap <sec>] [--skip-blocked] [--restore-only] [--project-url <url>] [--dry-run]
+// 用法：node flow-ref-gen.mjs --slug <slug> --chapter <n> --shots S01-01,S01-01B [--out-dir <dir>] [--props] [--no-char-refs S02-01,S02-01B] [--only-chars S03-01B=CHAR_04;S03-01B-C2=CHAR_28,CHAR_29] [--gap <sec>] [--retry-wait <sec>] [--skip-blocked] [--restore-only] [--project-url <url>] [--dry-run]
 //   --no-char-refs 列出的镜头不挂角色定妆图（画面里看不见人的车外镜 / 空镜），只挂首帧。
-//   --gap 两次提交的最小间隔（默认 60 秒）。被 Flow 以「异常活动」拦下会等 90 秒重做一次；--skip-blocked 时再拦就记为失败、继续出后面的镜头。
+//   --gap 两次提交的最小间隔（默认 60 秒；提交太密会被 Flow 整段拦下，用户 2026-12-01 判断是频率太高，宁慢勿密）。
+//   --retry-wait 被拦后隔多久重做一次（默认 90 秒，0 = 不重做）。--skip-blocked：连拦的镜头记为失败、继续后面的镜头；连着两镜都被拦就整批停手。
 //   串行：一次只提交一镜，认领「提交后新出现的第一条成片」；每张素材上传后都与本地文件做像素比对，挂错就撤掉重试。
 //   --dry-run 只走到「设好素材模式、挂好素材、填好提示词」为止，不点生成。出完把页面恢复成「帧 · Omni 1.2 Flash · 360p」。
 //   素材只用普通图片：不要用 Flow「角色」库里的角色当素材。Flow 的「异常活动」拦截原因不明（有过整段连拦），连着几镜都拦就停手、把标签页还给用户，别硬闯。
@@ -32,9 +33,12 @@ const onlyChars = new Map(arg('only-chars').split(';').map((item) => item.trim()
   return [shotId, new Set(String(ids || '').split(',').map((id) => id.trim()).filter(Boolean))];
 }));
 const dryRun = process.argv.includes('--dry-run');
-// 两次提交之间的最小间隔（秒）；素材模式下短时间内连着提交会被 Flow 以「异常活动」拦下（2026-12-01 场景 2 第 3 镜，间隔 43 秒）
+// 两次提交之间的最小间隔（秒，默认 60）。提交太密会被 Flow 以「异常活动」整段拦下（2026-12-01 上午出了 13 条后连拦 10 次），用户判断是频率太高
 const minGapSec = Number(arg('gap')) || 60;
-// 某镜连拦两次后记为失败、继续出后面的镜头（拦截按内容来，不是整页被限流）
+// 被拦后隔多久重做一次（秒，默认 90）；0 = 不重做，直接按失败处理
+const retryWaitArg = arg('retry-wait');
+const retryWaitSec = retryWaitArg === '' ? 90 : Number(retryWaitArg);
+// 某镜连拦两次后记为失败、继续出后面的镜头
 const skipBlocked = process.argv.includes('--skip-blocked');
 let lastSubmitAt = 0;
 const dir = path.join(REPO_ROOT, 'webasset', 'data', 'drama', slug);
@@ -365,6 +369,7 @@ if (process.argv.includes('--restore-only')) {
 
 const results = [];
 let blocked = '';
+let consecutiveBlocked = 0;
 try {
   shots: for (const shotId of shotIds) {
     const shot = sb.shots.find((item) => item.id === shotId);
@@ -452,23 +457,26 @@ try {
       }
       if (!done) throw new Error('timed out waiting for the clip');
     } catch (error) {
-      // 被 Flow 以「异常活动」拦下（已退款）：等一会儿重做一次，再拦就停，不硬闯
-      if (error.blocked && attempt === 1) {
+      // 被 Flow 以「异常活动」拦下（已退款）：隔 retryWaitSec 重做一次；再拦就按失败处理，不硬闯
+      if (error.blocked && attempt === 1 && retryWaitSec > 0) {
         blocked = String(error.message);
-        log(shotId, 'BLOCKED by Flow (异常活动); waiting 90s, then one retry');
-        await page.waitForTimeout(90000);
+        log(shotId, `BLOCKED by Flow (异常活动); waiting ${retryWaitSec}s, then one retry`);
+        await page.waitForTimeout(retryWaitSec * 1000);
         continue;
       }
       if (error.blocked) blocked = String(error.message);
-      // 拦截是按内容来的（同一镜换首帧仍连拦，别的镜照常过）：--skip-blocked 时记为失败、继续出后面的镜头
+      // 连拦的镜头记为失败：--skip-blocked 时继续出后面的镜头；连着两镜都被拦说明整页被限流，整批停手
       if (error.blocked && skipBlocked) {
+        consecutiveBlocked += 1;
         results.push({ shotId, ok: false, blocked: true, error: String(error.message).slice(0, 400) });
-        log(shotId, 'BLOCKED twice; skipping (--skip-blocked)');
+        log(shotId, 'BLOCKED; skipping (--skip-blocked)');
+        if (consecutiveBlocked >= 2) throw new Error(`stopped: ${consecutiveBlocked} shots in a row blocked by Flow (异常活动); rest the account and retry later`);
         continue shots;
       }
       throw error;
     }
     }
+    consecutiveBlocked = 0;
     results.push({ shotId, ok: true, mode: '素材', ...settings, files, out: path.join(outDir, `shot-${chPad}-${shotId}.mp4`), bytes: fs.statSync(path.join(outDir, `shot-${chPad}-${shotId}.mp4`)).size });
   }
 } catch (error) {

@@ -48,7 +48,7 @@ description: WebAsset 漫剧项目管理工作区（#drama）端到端制作管�
 3. **补齐 16:9 角色六视图**：用宿主内置生图（见下方「按宿主生图」）并行生成缺图角色 → 逐张看图质检 → `register-char` 入库。怪物 / 非人形生物改用对应体态视图：`view-prompt --form <quadruped|bipedal|flying> --desc "<体貌>"` 组提示词（`--write` 写回造型），入库时带 `register-char --view <同一体态>`。群像 / 背景板角色（`role=群像·…`）不出六视图，改出群像四列图：`view-prompt --form ensemble --member ×4`（每条一人长相+穿搭），`register-char --view ensemble`。
 4. **补齐场景直线透视空镜**：按 [DRAMA-SCENE-WORKFLOW.md](../../../webasset/docs/DRAMA-SCENE-WORKFLOW.md) 的机位清单并行生成缺图场景（严禁人物/文字） → 逐张看图质检 → `register-scene` 入库。
 5. **拆分审校分镜并出 16:9 首帧**：确认无 `>10s` 镜头与 `9:16/anime` 残留（需要时跑 `refresh-prompts`）→ 并行出首帧（`kf-jobs.mjs` 的参考图 = 前一镜首帧 + 角色定妆图 + 场景空镜 + 道具图；角色参考图必须在这一步给进去；面孔延续参考只取同一造型的镜头，同一角色的年轻 / 暮年造型互不参考，否则发型会串）→ 看图质检（逐张跟定妆图对脸和发型，离模的带定妆图重出；核查人景比例——人物不要过大、房间家具按真实尺度，别让场景像缩小模型；无鱼眼弯曲；镜多时先跑 `contact-sheet` 拼联络表总览）→ `register-shot --keyframe` 入库。**只用首帧生成，不出尾帧**（见下文）。
-6. **生成 Flow 视频并入库（参考图模式）**：`flow-ref-gen.mjs --dry-run` 核对每镜秒数、素材清单与 `motionPrompt`（对照首帧查姿势/口型）→ 把镜数、每镜秒数、设置组合、目标 Flow 项目页报给用户确认，并说明旁白音色不受控 → 去掉 `--dry-run` 真跑：Flow「素材」模式，**第 1 张素材是本镜首帧，后面依次挂角色定妆图**，提示词先逐张写明每张图的用途（首帧 = 起幅，定妆图 = 锁脸 / 发型 / 服装），再接本镜 `motionPrompt`；串行提交，每张素材上传后都与本地文件做像素比对 → 整批 `register-videos` 入库（门禁全过才写；语音识别整批只加载一次模型，逐镜 `register-shot` 每条约多等 16 秒；核对 `fail` 的镜头列入重出清单给用户判断）→ 试听成片 → 在 WebAsset `#drama` 用「视频」列逐镜弹窗审片，整场出完后点场景行的「▶ 场景预览」合并连播检查切换（等价 `merge-scene`）。**素材只用普通图片**：不要用 Flow「角色」库的角色当素材。Flow 的「异常活动」拦截原因不明（2026-12-01 有过整段连拦，连刚出过片的镜头也被拦）：撞上后等 90 秒重做一次，再拦就 `--skip-blocked` 跳过这一镜；连着几镜都拦就停手、`--restore-only` 恢复页面并把标签页还给用户，过一段时间再试，不要硬闯。画面里看不见人的镜头用 `--no-char-refs` 只挂首帧，提交间隔 `--gap`（默认 60 秒）。旧的 `flow-gen.mjs` 是只挂首帧的「帧」模式（挂不了参考图），用户 2026-12-01 起不再用它出片，只留作 `--recover` 找回旧片。**台词定稿后再出视频**：视频出完之后改台词 / 拆镜，成片念的就是旧文本，整镜要重出（`audit` 的 `speechCheck.scriptChangedShots`）。前置条件、事件流与排错见 [references/flow-video.md](references/flow-video.md)。
+6. **生成 Flow 视频并入库（参考图模式）**：`flow-ref-gen.mjs --dry-run` 核对每镜秒数、素材清单与 `motionPrompt`（对照首帧查姿势/口型）→ 把镜数、每镜秒数、设置组合、目标 Flow 项目页报给用户确认，并说明旁白音色不受控 → 去掉 `--dry-run` 真跑：Flow「素材」模式，**第 1 张素材是本镜首帧，后面依次挂角色定妆图**，提示词先逐张写明每张图的用途（首帧 = 起幅，定妆图 = 锁脸 / 发型 / 服装），再接本镜 `motionPrompt`；串行提交，每张素材上传后都与本地文件做像素比对 → 整批 `register-videos` 入库（门禁全过才写；语音识别整批只加载一次模型，逐镜 `register-shot` 每条约多等 16 秒；核对 `fail` 的镜头列入重出清单给用户判断）→ 试听成片 → 在 WebAsset `#drama` 用「视频」列逐镜弹窗审片，整场出完后点场景行的「▶ 场景预览」合并连播检查切换（等价 `merge-scene`）。**素材只用普通图片**：不要用 Flow「角色」库的角色当素材。Flow 的「异常活动」拦截原因不明（2026-12-01 有过整段连拦，连刚出过片的镜头也被拦）：撞上后隔 `--retry-wait`（默认 90 秒）重做一次，再拦就 `--skip-blocked` 跳过这一镜；连着两镜都被拦脚本会整批停手，这时 `--restore-only` 恢复页面、把标签页还给用户，让账号歇十几分钟后先拿 1 镜探路，过了再续。用户 2026-12-01 判断这种整段拦截是提交频率太高：宁可 `--gap 180` 慢慢出，不要密着提交。画面里看不见人的镜头用 `--no-char-refs` 只挂首帧，提交间隔 `--gap`（默认 60 秒）。旧的 `flow-gen.mjs` 是只挂首帧的「帧」模式（挂不了参考图），用户 2026-12-01 起不再用它出片，只留作 `--recover` 找回旧片。**台词定稿后再出视频**：视频出完之后改台词 / 拆镜，成片念的就是旧文本，整镜要重出（`audit` 的 `speechCheck.scriptChangedShots`）。前置条件、事件流与排错见 [references/flow-video.md](references/flow-video.md)。
 
 ### 按宿主生图
 
@@ -184,7 +184,8 @@ node .agents/skills/drama-production/scripts/flow-gen.mjs --slug huigui-xiuxian 
      提示词 = 逐张图的用途说明 + 本镜 motionPrompt；串行提交、认领「提交后新出现的第一条成片」；每张素材上传后与本地文件像素比对，挂错自动撤掉重试；
      --dry-run 只走到挂好素材、填好提示词；出完把页面恢复成「帧 · Omni 1.2 Flash · 360p」。
      素材只用普通图片：不要把 Flow「角色」库的角色当素材。画面里看不见人的镜头加 --no-char-refs 只挂首帧；
-     --gap <秒> 提交间隔（默认 60）；被「异常活动」连拦两次的镜头 --skip-blocked 跳过、继续后面的镜头；
+     --gap <秒> 提交间隔（默认 60；整段被拦过就拉到 180，宁慢勿密）；--retry-wait <秒> 被拦后隔多久重做一次（0 = 不重做）；
+     被「异常活动」连拦的镜头 --skip-blocked 跳过、继续后面的镜头，连着两镜都被拦则整批停手；
      --only-chars S03-01B=CHAR_04;S03-01B-C2=CHAR_28,CHAR_29 镜头绑定很多角色、画面里只看得见几个时只挂看得见的定妆图；
      中途停掉后 --restore-only 只把页面恢复成「帧」模式并清空提示栏（连着几镜都被「异常活动」拦下就停手，过一段时间再试）
 node .agents/skills/drama-production/scripts/flow-ref-gen.mjs --slug huigui-xiuxian --chapter 1 --shots S01-01,S01-01B --dry-run
