@@ -3,7 +3,9 @@
 """漫剧白模工具（Blender 无头运行，Blender 4.2+ / 5.x）。
 
   build  --layout <layout.json> --out <dir>
-         声明式布局 -> 基础白模（空景）：base.blend、objects.json、overview.png、plan.png、view-*.png
+         声明式布局 -> 基础白模（空景）：base.blend、base.glb（WebAsset 场景页 3D 预览）、objects.json、overview.png、plan.png、view-*.png
+  export --blend <base.blend> --out <base.glb>
+         给已建好的白模补导出 GLB
   stage  --base <base.blend> --staging <staging.json> --out <dir>
          在基础白模上摆替身、道具与机位，查轴线，出逐镜透视图 <镜号>.png、camera-check.json、staged.blend
   report --out <json>
@@ -57,7 +59,7 @@ def parse_args():
     argv = sys.argv
     argv = argv[argv.index('--') + 1:] if '--' in argv else []
     if not argv:
-        raise SystemExit('usage: blender --background --factory-startup -P white-model.py -- <build|stage|report> ...')
+        raise SystemExit('usage: blender --background --factory-startup -P white-model.py -- <build|export|stage|report> ...')
     mode, args, i = argv[0], {}, 1
     while i < len(argv):
         token = argv[i]
@@ -819,14 +821,51 @@ def cmd_build(args):
         apply_view('shot', scene)
         render_to(scene, os.path.join(out, f"view-{v['id']}.png"), cam)
     apply_view('shot', scene)
-
+    views = [{'id': v['id'], 'at': list(v['at']), 'look': list(v['look']), 'lens': float(v.get('lens', 35)), **({'ortho': float(v['ortho'])} if v.get('ortho') else {})}
+             for v in layout.get('views', [])]
     dump_json(os.path.join(out, 'objects.json'), {
         'schemaVersion': 1, 'sceneId': layout.get('sceneId'), 'stateId': layout.get('stateId'), 'name': layout.get('name', ''),
         'kind': layout.get('kind', 'interior'), 'layoutHash': hashlib.sha1(raw).hexdigest()[:12], 'bounds': bounds,
         'cameras': {'overview': {'at': [round(v, 3) for v in at], 'look': [round(v, 3) for v in look], 'lens': lens}, 'plan': {'ortho': round(span, 3)}},
+        'views': views,
         'objects': ctx.objects, 'doors': ctx.doors, 'lights': ctx.lights,
     })
+    export_glb(scene, os.path.join(out, 'base.glb'))
     print('WHITE_MODEL_OK ' + json.dumps({'mode': 'build', 'objects': len(ctx.objects), 'doors': len(ctx.doors), 'bounds': bounds}, ensure_ascii=False))
+
+
+def export_glb(scene, out):
+    """导出 WebAsset 场景页 3D 预览用的 GLB：分镜视图状态（梁、吊顶可见，比例网格隐藏），不带相机和灯。
+    Workbench 用的是材质的 diffuse_color，glTF 只认节点，所以给白模材质补一个同色的 Principled 节点（不存回 base.blend）。"""
+    for ob in scene.objects:
+        hide = ob.get('wm_hide')
+        hidden = bool(hide and 'shot' in list(hide))
+        ob.hide_render = hidden
+        ob.hide_viewport = hidden
+    for mat in bpy.data.materials:
+        if not mat.name.startswith('wm_'):
+            continue
+        mat.use_nodes = True
+        bsdf = mat.node_tree.nodes.get('Principled BSDF') if mat.node_tree else None
+        if bsdf:
+            bsdf.inputs['Base Color'].default_value = mat.diffuse_color
+            bsdf.inputs['Roughness'].default_value = mat.roughness
+    bpy.context.view_layer.update()
+    bpy.ops.export_scene.gltf(filepath=out, export_format='GLB', use_visible=True, export_cameras=False, export_lights=False,
+                              export_apply=True, export_extras=True)
+    return os.path.getsize(out)
+
+
+def cmd_export(args):
+    """给已建好的 base.blend 补导出 base.glb（白模工具早于 3D 预览时建的目录用）。"""
+    for key in ('blend', 'out'):
+        if not args.get(key):
+            fail(f'export 缺少 --{key}')
+    if not os.path.exists(args['blend']):
+        fail(f'找不到 {args["blend"]}')
+    bpy.ops.wm.open_mainfile(filepath=args['blend'])
+    size = export_glb(bpy.context.scene, args['out'])
+    print('WHITE_MODEL_OK ' + json.dumps({'mode': 'export', 'bytes': size}))
 
 
 # ---------- 分镜摆位 ----------
@@ -1109,7 +1148,7 @@ def cmd_report(args):
 
 def main():
     mode, args = parse_args()
-    {'build': cmd_build, 'stage': cmd_stage, 'report': cmd_report}.get(mode, lambda a: fail(f'未知模式 {mode!r}'))(args)
+    {'build': cmd_build, 'export': cmd_export, 'stage': cmd_stage, 'report': cmd_report}.get(mode, lambda a: fail(f'未知模式 {mode!r}'))(args)
 
 
 if __name__ == '__main__':

@@ -1,9 +1,12 @@
 #!/usr/bin/env node
 // 漫剧白模工具（Node 端）：调 Blender 无头运行 white-model.py，把产物落到项目媒体目录并登记到场景 / 分镜。
 //   build  --slug <slug> --scene <LOC> [--state <id>] [--states a,b] [--layout <json>] [--no-register]
-//          基础白模（空景）-> media/white-model/<LOC>/<首个状态>/，并写回各状态的 whiteModelUrl / whiteModelFile / whiteModelPrompt
+//          基础白模（空景）-> media/white-model/<LOC>/<首个状态>/（base.blend、base.glb、objects.json、overview / plan / view-*.png），
+//          并写回各状态的 whiteModelUrl / whiteModelFile / whiteModelPrompt
 //   register --slug <slug> --scene <LOC> [--state <id>] [--states a,b]
 //          把已建好的白模目录登记到场景状态（批量建白模时只建不登记，最后统一登记）
+//   export  --slug <slug> [--scene <LOC>] [--states a,b]
+//          给已建好的白模补导出 base.glb（场景页 3D 预览用）；不带 --scene 时补齐全部
 //   stage  --slug <slug> --chapter <n> --staging <json> [--out <dir>] [--register] [--shots a,b]
 //          在基础白模上按分镜摆替身 / 道具 / 机位、查轴线、出逐镜透视图；--register 把每镜 whiteModelUrl 写回分镜（先备份）
 //   status --slug <slug> [--chapter <n>] [--json]
@@ -145,7 +148,7 @@ async function cmdBuild(flags, { quiet = false } = {}) {
     fail(`layout.json 的 sceneId/stateId（${layout.sceneId}/${layout.stateId}）须与 --scene/--states 的首个状态一致（${sceneId}/${states[0]}）`);
   }
   const result = runBlender(resolveBlender(flags), 'build', ['--layout', layoutPath, '--out', target]);
-  for (const name of ['base.blend', 'objects.json', 'overview.png', 'plan.png']) {
+  for (const name of ['base.blend', 'base.glb', 'objects.json', 'overview.png', 'plan.png']) {
     if (!fs.existsSync(path.join(target, name))) fail(`Blender 没有产出 ${name}`);
   }
   const out = { ok: true, sceneId, states, dir: target, ...result };
@@ -163,6 +166,35 @@ async function cmdRegister(flags) {
   const sceneId = String(flags.scene);
   const states = String(flags.states || flags.state || 's_default').split(',').map((s) => s.trim()).filter(Boolean);
   console.log(JSON.stringify({ ok: true, sceneId, states, ...(await registerWhiteModel({ slug: flags.slug, dir: projectDir(flags.slug), sceneId, states })) }, null, 2));
+}
+
+// 给已建好的 base.blend 补导出 base.glb（场景页 3D 预览用）。不带 --scene 时补齐项目里全部白模；
+// 早期目录的 objects.json 没有 views，顺手从 layout.json 补上，预览的验证机位靠它。
+function cmdExport(flags) {
+  const dir = projectDir(flags.slug);
+  const targets = [];
+  if (flags.scene) {
+    const states = String(flags.states || flags.state || 's_default').split(',').map((s) => s.trim()).filter(Boolean);
+    targets.push({ sceneId: String(flags.scene), dir: path.join(dir, 'media', 'white-model', flags.scene, states[0]) });
+  } else {
+    for (const item of builtWhiteModels(flags)) targets.push({ sceneId: item.sceneId, dir: item.dir });
+  }
+  if (!targets.length) fail('没有已建成的白模');
+  const blender = resolveBlender(flags);
+  const exported = [];
+  for (const { sceneId, dir: target } of targets) {
+    const blend = path.join(target, 'base.blend');
+    if (!fs.existsSync(blend)) { fail(`缺少 ${blend}，先用 build 生成`); }
+    const result = runBlender(blender, 'export', ['--blend', blend, '--out', path.join(target, 'base.glb')]);
+    const objectsPath = path.join(target, 'objects.json');
+    const objects = readJson(objectsPath);
+    if (!Array.isArray(objects.views)) {
+      objects.views = (readJson(path.join(target, 'layout.json')).views || []).map((v) => ({ id: v.id, at: v.at, look: v.look, lens: v.lens }));
+      writeJson(objectsPath, objects);
+    }
+    exported.push({ sceneId, dir: target, ...result });
+  }
+  console.log(JSON.stringify({ ok: true, exported: exported.length, items: exported }, null, 2));
 }
 
 function padChapter(n) {
@@ -365,5 +397,6 @@ else if (subcommand === 'register') await cmdRegister(values);
 else if (subcommand === 'stage') await cmdStage(values);
 else if (subcommand === 'status') cmdStatus(values);
 else if (subcommand === 'sheet') cmdSheet(values);
+else if (subcommand === 'export') cmdExport(values);
 else if (subcommand === 'reframe') await cmdReframe(values);
-else fail('Unknown subcommand. Expected: build | register | stage | status | sheet | reframe');
+else fail('Unknown subcommand. Expected: build | register | export | stage | status | sheet | reframe');

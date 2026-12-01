@@ -22,7 +22,7 @@ for (let k = 1; k < args.length; k += 2) opt[args[k].replace(/^--/, '')] = args[
 if (args[0] === 'build') {
   const raw = fs.readFileSync(opt.layout);
   const layout = JSON.parse(raw.toString('utf8'));
-  for (const name of ['base.blend', 'overview.png', 'plan.png']) fs.writeFileSync(path.join(opt.out, name), 'fake');
+  for (const name of ['base.blend', 'base.glb', 'overview.png', 'plan.png']) fs.writeFileSync(path.join(opt.out, name), 'fake');
   fs.writeFileSync(path.join(opt.out, 'objects.json'), JSON.stringify({
     sceneId: layout.sceneId, stateId: layout.stateId,
     layoutHash: crypto.createHash('sha1').update(raw).digest('hex').slice(0, 12),
@@ -42,6 +42,9 @@ if (args[0] === 'build') {
   for (const s of shots) fs.writeFileSync(path.join(opt.out, s.id + '.png'), 'fake');
   fs.writeFileSync(path.join(opt.out, 'camera-check.json'), JSON.stringify({ baseHash: base.layoutHash, shots, warnings: [] }));
   console.log('WHITE_MODEL_OK ' + JSON.stringify({ mode: 'stage', shots: shots.length, warnings: [] }));
+} else if (args[0] === 'export') {
+  fs.writeFileSync(opt.out, 'fake-glb');
+  console.log('WHITE_MODEL_OK ' + JSON.stringify({ mode: 'export', bytes: 8 }));
 } else {
   console.error('WHITE_MODEL_ERROR unknown mode ' + args[0]);
   process.exit(2);
@@ -88,8 +91,17 @@ test('scene white models build, register, feed staging and survive the scenes AP
   const built = run('build', ['--scene', 'LOC_01', '--states', 's_default,s_dusk', '--layout', layout, '--no-register']);
   assert.equal(built.status, 0, built.stderr);
   const target = path.join(project, 'media', 'white-model', 'LOC_01', 's_default');
-  assert.deepEqual(readdirSync(target).sort(), ['base.blend', 'layout.json', 'objects.json', 'overview.png', 'plan.png']);
+  // 场景页 3D 预览用的 GLB 随 build 一起产出
+  assert.deepEqual(readdirSync(target).sort(), ['base.blend', 'base.glb', 'layout.json', 'objects.json', 'overview.png', 'plan.png']);
   assert.equal(readJson(scenesPath)[0].states[0].whiteModelUrl, undefined);
+
+  // 早期目录缺 GLB 时用 export 补导出，并把 layout 的验证机位补进 objects.json（预览的机位预设靠它）
+  rmSync(path.join(target, 'base.glb'));
+  const exported = run('export', ['--scene', 'LOC_01']);
+  assert.equal(exported.status, 0, exported.stderr);
+  assert.equal(exported.json.exported, 1);
+  assert.equal(readFileSync(path.join(target, 'base.glb'), 'utf8'), 'fake-glb');
+  assert.deepEqual(readJson(path.join(target, 'objects.json')).views, []);
 
   const registered = run('register', ['--scene', 'LOC_01', '--states', 's_default,s_dusk']);
   assert.equal(registered.status, 0, registered.stderr);
@@ -223,7 +235,16 @@ test('real Blender builds every roof ridge and frames the overview on the declar
   assert.equal(run.status, 0, run.stderr);
   assert.match(run.stdout + run.stderr, /WHITE_MODEL_OK/);
   for (const name of ['base.blend', 'overview.png', 'plan.png']) assert.ok(statSync(path.join(out, name)).size > 0, name);
-  const { cameras, bounds } = readJson(path.join(out, 'objects.json'));
+  // 场景页 3D 预览用的 GLB：灰阶材质要真的导出成 baseColorFactor（节点材质默认全是 0.8 灰），构件 id 随 extras 带出，比例网格不进文件
+  const glb = readFileSync(path.join(out, 'base.glb'));
+  assert.equal(glb.readUInt32LE(0), 0x46546c67);
+  const doc = JSON.parse(glb.subarray(20, 20 + glb.readUInt32LE(12)).toString('utf8'));
+  const colors = new Set(doc.materials.map((m) => m.pbrMetallicRoughness.baseColorFactor.slice(0, 3).map((v) => v.toFixed(2)).join(',')));
+  assert.ok(colors.size >= 2, `materials ${[...colors].join(' ')}`);
+  assert.ok(doc.nodes.some((n) => n.extras?.wm_id), 'node extras carry wm_id');
+  assert.ok(!doc.nodes.some((n) => String(n.name).startsWith('_grid')), 'guides stay out of the glb');
+  const { cameras, bounds, views } = readJson(path.join(out, 'objects.json'));
+  assert.deepEqual(views, []);
   // 400 m 的地面只按 20×12 的布景取景：机位看向布景盒中心，且离它远小于包住整块地面所需的距离
   assert.ok(Math.abs(bounds.max[0] - bounds.min[0]) > 390);
   assert.ok(Math.abs(cameras.overview.look[2] - 15) < 0.01);

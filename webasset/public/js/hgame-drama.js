@@ -671,6 +671,7 @@ function renderScenesStage() {
   const lighting = String(activeState.lighting || '').trim();
   const imgUrl = String(activeState.refImageUrl || '').trim();
   const whiteModelUrl = String(activeState.whiteModelUrl || '').trim();
+  const whiteModelFile = String(activeState.whiteModelFile || '').trim();
   const whiteModelPrompt = String(activeState.whiteModelPrompt || '').trim();
   const hasMultipleStates = states.length > 1;
   const sceneLabel = `${sc.name}${hasMultipleStates ? ` · ${activeState.name}` : ''}`;
@@ -724,9 +725,16 @@ function renderScenesStage() {
           ` : `<div class="asset-ai-form-empty">${hasMultipleStates ? `暂无「${esc(activeState.name || '当前状态')}」场景图` : '暂无场景图'}</div>`}
           ${whiteModelUrl ? `
             <article class="asset-ai-card">
-              <a class="asset-ai-image-link" href="${esc(whiteModelUrl)}" target="_blank" rel="noopener" title="${esc(`${sceneLabel} 白模`)}">
-                <img src="${esc(whiteModelUrl)}" alt="${esc(`${sceneLabel} 白模`)}" loading="lazy" decoding="async">
-              </a>
+              ${whiteModelFile ? `
+                <button type="button" class="asset-ai-image-link drama-wm-open" title="${esc(`${sceneLabel} 白模 · 3D 预览`)}" aria-label="${esc(`${sceneLabel} 白模 3D 预览`)}" data-wm-glb="${esc(whiteModelFile.replace(/\.blend$/i, '.glb'))}" data-wm-meta="${esc(whiteModelFile.replace(/base\.blend$/i, 'objects.json'))}" data-wm-label="${esc(`${sceneLabel} 白模`)}">
+                  <img src="${esc(whiteModelUrl)}" alt="${esc(`${sceneLabel} 白模`)}" loading="lazy" decoding="async">
+                  <span class="drama-wm-open-badge" aria-hidden="true">3D</span>
+                </button>
+              ` : `
+                <a class="asset-ai-image-link" href="${esc(whiteModelUrl)}" target="_blank" rel="noopener" title="${esc(`${sceneLabel} 白模`)}">
+                  <img src="${esc(whiteModelUrl)}" alt="${esc(`${sceneLabel} 白模`)}" loading="lazy" decoding="async">
+                </a>
+              `}
             </article>
           ` : ''}
         </div>
@@ -738,6 +746,14 @@ function renderScenesStage() {
     btn.addEventListener('click', () => {
       state.selectedSceneStateId = btn.dataset.dsState;
       renderScenesStage();
+    });
+  });
+  // 白模缩略图打开 3D 预览（与「测试」页同一套飞行 / 轨道相机）
+  stageBody.querySelectorAll('[data-wm-glb]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      if (activeLightboxCleanup) activeLightboxCleanup();
+      const { openWhiteModelViewer } = await import('./hgame-drama-white-model.js');
+      activeLightboxCleanup = openWhiteModelViewer({ glbUrl: btn.dataset.wmGlb, metaUrl: btn.dataset.wmMeta, label: btn.dataset.wmLabel, opener: btn });
     });
   });
 }

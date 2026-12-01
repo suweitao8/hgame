@@ -2,7 +2,7 @@
 
 每个场景状态先有**基础白模**（空景：墙体、门窗、固定陈设、地标、光源位，不含角色），分镜阶段再在它上面摆替身、道具、机位出逐镜透视图，作为首帧生成的第一张构图参考（`shot.whiteModelUrl`，`kf-jobs.mjs` 已按它出图）。
 
-- 声明式布局 `layout.json` 是唯一源文件；Blender 无头按它生成 `base.blend`（可编辑）、`objects.json`（构件清单 + 布局哈希）、`overview.png`（剖面总览）、`plan.png`（俯视）、`view-*.png`（验证机位）。
+- 声明式布局 `layout.json` 是唯一源文件；Blender 无头按它生成 `base.blend`（可编辑）、`base.glb`（场景页 3D 预览）、`objects.json`（构件清单 + 布局哈希 + 机位）、`overview.png`（剖面总览）、`plan.png`（俯视）、`view-*.png`（验证机位）。
 - 同一空间的时间 / 天气变体（如 `s_default` + `s_dusk`）共用一份：文件落在首个状态的目录，其余状态指向同一组文件。
 - 单位米，Z 向上。约定**主机位在 -Y 一侧朝 +Y 看，+X 为画面右**；俯视图里 +Y 朝上。白模只做几何与占位，Workbench 棚灯出图、白底、灰阶材质。
 
@@ -18,9 +18,20 @@ node .agents/skills/drama-production/scripts/white-model.mjs status --slug <slug
 # 批量建完看总览联络表：主体布景缩成一角的用 reframe 收紧（按人工布景包围盒取景后重建；远景剪影用 --exclude "前缀" 排除）
 node .agents/skills/drama-production/scripts/white-model.mjs sheet --slug <slug> --out <sheet.png>
 node .agents/skills/drama-production/scripts/white-model.mjs reframe --slug <slug> --scene LOC_37 --exclude "far"
+# 补导出 3D 预览用的 base.glb（早期建的目录；build 现在会一起产出），不带 --scene 补齐全部
+node .agents/skills/drama-production/scripts/white-model.mjs export --slug <slug> --scene LOC_12
 ```
 
 产物目录：`webasset/data/drama/<slug>/media/white-model/<LOC>/<首个状态>/`。登记写入场景状态的 `whiteModelUrl`（总览图）、`whiteModelFile`（`.blend`）、`whiteModelPrompt`（= `note`，场景页「白模说明」）。Blender 路径：`--blender` > 环境变量 `HGAME_BLENDER` > `.hgame.local.json` 的 `model3d.blenderPath` > PATH。
+
+### 3D 预览
+
+场景页点白模缩略图打开 3D 放大层，几何是 `base.glb`（分镜视图状态：梁和吊顶可见、比例网格不导出），画面固定 16:9。相机操作与「测试」页同一套：**飞行**（右键拖动看、WASD 移动、Q/E 升降、Shift 加速、滚轮调速、L 锁定准星）和**轨道**（拖拽环绕、滚轮缩放），速度按场景尺度自动定（小房间 2 m/s，大场地 30 m/s）。控制条：
+
+- 机位下拉 = 总览（Blender 总览相机）、layout `views` 里的验证机位、俯视；数字键 1–9 直接切，R 回到当前机位。
+- 焦距下拉改镜头；「复制机位」把当前机位按 `staging.json` 的 `camera` 格式（Blender 坐标 + 焦距）写进剪贴板，可直接粘进分镜摆位。
+- 「顶梁」开关显示 / 隐藏总览里隐藏的顶梁和吊顶（默认隐藏，室内看剖面）。
+- 悬停 / 点选构件显示名字，F 聚焦到它；点四周黑色区域或 Esc 关闭。
 
 ## layout.json
 

@@ -3970,6 +3970,90 @@ button { color: inherit; }
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
+/* 白模 3D 预览：16:9 视口 + 控制条，四周黑色区域关闭 */
+.drama-wm-viewer {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.drama-wm-stage {
+  position: relative;
+  overflow: hidden;
+  border-radius: 6px;
+  background: #f4f4f2;
+  outline: none;
+}
+.drama-wm-stage:focus-visible {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+.drama-wm-stage canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.drama-wm-canvas {
+  position: absolute;
+  inset: 0;
+}
+.drama-wm-status {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 12px;
+  color: #555;
+  font-size: 13px;
+  text-align: center;
+}
+.drama-wm-status.is-error {
+  color: #b4261e;
+}
+.drama-wm-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.drama-wm-select {
+  flex: none;
+  min-height: 32px;
+  padding: 0 6px;
+  border: 1px solid rgba(255, 255, 255, .22);
+  border-radius: 6px;
+  background: rgba(20, 24, 20, .85);
+  color: #e8f2e4;
+  font-size: 12px;
+  cursor: pointer;
+}
+.drama-wm-copy {
+  margin-left: auto;
+}
+.drama-wm-overhead[aria-pressed="true"] {
+  border-color: rgba(213, 228, 180, .5);
+  background: rgba(213, 228, 180, .14);
+}
+/* 场景页白模卡片：缩略图即 3D 预览入口 */
+button.asset-ai-image-link.drama-wm-open {
+  position: relative;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: zoom-in;
+}
+.drama-wm-open-badge {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(20, 24, 20, .82);
+  color: #e8f2e4;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .04em;
+  pointer-events: none;
+}
 /* 单镜视频的字幕层：盖在视频画面上，位置与字号由 JS 按视频显示尺寸设置；比例与烧进合并片的字幕一致 */
 .drama-lightbox-cue {
   position: absolute;

@@ -235,10 +235,12 @@ node .agents/skills/drama-production/scripts/job-wait.mjs <pid> "$env:TEMP/flow-
 node .agents/skills/drama-production/scripts/drama-ops.mjs check-speech --slug huigui-xiuxian --chapter 1 [--trim] [--shots S02-01B,S04-01]
 
 # 13. 基础白模与摆位出图（详见 webasset/docs/DRAMA-WHITE-MODEL.md）
-#     build：layout.json -> base.blend + objects.json + overview.png / plan.png / view-*.png，并登记到场景状态
+#     build：layout.json -> base.blend + base.glb + objects.json + overview.png / plan.png / view-*.png，并登记到场景状态
 #            （同一空间的时间 / 天气变体 --states a,b 共用一份；批量生产加 --no-register，最后统一 register）
 node .agents/skills/drama-production/scripts/white-model.mjs build --slug huigui-xiuxian --scene LOC_12 --states s_default,s_exterior --layout <layout.json>
 node .agents/skills/drama-production/scripts/white-model.mjs register --slug huigui-xiuxian --scene LOC_12 --states s_default,s_exterior
+#     3D 预览：场景页点白模缩略图打开放大层（飞行 / 轨道相机、机位 / 焦距切换、复制机位直接粘进 staging.json）；缺 base.glb 的旧目录用 export 补
+node .agents/skills/drama-production/scripts/white-model.mjs export --slug huigui-xiuxian --scene LOC_12
 #     stage：在基础白模上按 staging.json 摆替身 / 道具 / 机位，出逐镜透视图 <镜号>.png + camera-check.json（轴线核对）；
 #            不带 --register 只出图；看过后 --register 写回 shot.whiteModelUrl（先备份分镜，列出首帧需重出的镜号，不自动重出）
 node .agents/skills/drama-production/scripts/white-model.mjs stage --slug huigui-xiuxian --chapter 1 --staging <staging.json> [--out <dir>] [--register]
