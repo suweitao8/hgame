@@ -174,6 +174,7 @@ test('chapter preview: status flags a stale chapter video, merging burns subtitl
   let status = await chapterPreviewStatus(opts);
   assert.equal(status.exists, false);
   assert.equal(status.upToDate, false);
+  assert.equal(status.preview, null);
   assert.deepEqual([status.shotIds, status.missingShotIds, status.changes.added], [['S01-01', 'S01-02'], ['S01-03'], ['S01-01', 'S01-02']]);
 
   const merged = await mergeChapterShots(opts);
@@ -197,6 +198,11 @@ test('chapter preview: status flags a stale chapter video, merging burns subtitl
   // 刚合并完：不需要更新
   status = await chapterPreviewStatus(opts);
   assert.equal(status.upToDate, true);
+  assert.deepEqual(status.preview, {
+    videoUrl: merged.videoUrl, mergedAt: merged.mergedAt,
+    durationSec: merged.durationSec, shotCount: merged.shotCount,
+    subtitles: merged.subtitles,
+  });
   assert.deepEqual(status.changes, { added: [], replaced: [], removed: [], subtitles: false });
   const again = await mergeChapterShots(opts);
   assert.equal(again.reused, true);
@@ -209,6 +215,7 @@ test('chapter preview: status flags a stale chapter video, merging burns subtitl
   await seedSegments(cache, secondVideo, [{ start: 0.3, end: 1.6, chars: 11 }]);
   status = await chapterPreviewStatus(opts);
   assert.equal(status.upToDate, false);
+  assert.equal(status.preview, null);
   assert.deepEqual(status.changes.replaced, ['S01-02']);
   assert.equal((await mergeChapterShots(opts)).reused, false);
   cues = parseSrt(await readFile(path.join(media, 'chapter-001.srt'), 'utf8'));

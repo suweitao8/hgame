@@ -932,11 +932,14 @@ async function previewChapter() {
   try {
     const status = await apiRequestJson(`${previewUrl}/status`);
     if (state.storyboard !== board) return;
-    if (!status.upToDate && !(await askChapterPreviewUpdate(status))) return;
-    if (state.storyboard !== board) return;
-    chapterPreviewStage = 'merge';
-    syncChapterPreview();
-    const result = await apiRequestJson(previewUrl, { method: 'POST' });
+    let result = status.preview;
+    if (!result) {
+      if (!status.upToDate && !(await askChapterPreviewUpdate(status))) return;
+      if (state.storyboard !== board) return;
+      chapterPreviewStage = 'merge';
+      syncChapterPreview();
+      result = await apiRequestJson(previewUrl, { method: 'POST' });
+    }
     if (state.storyboard !== board) return;
     const url = `${result.videoUrl}?v=${encodeURIComponent(result.mergedAt)}`;
     const cues = result.subtitles?.cues ? ` · 字幕 ${result.subtitles.cues} 条` : '';

@@ -350,7 +350,19 @@ const renderGalleryVideos = async () => {
   }
   return page.evaluate(() => [...document.querySelectorAll('video')].map((v) => v.currentSrc || v.src || '').filter(Boolean));
 };
-const errorTiles = () => page.evaluate(() => [...document.querySelectorAll('flow-error-tile')].map((el) => String(el.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 200)));
+// 画廊只渲染最前面十几张卡片（虚拟列表），数失败卡的个数会漏掉新失败；所以改看「最前面一张是不是提交后新插进来的」。
+// 卡片标签 = aria-label + 类型（error / image / video）。
+const TOP_TILE_LABEL = "((el) => `${el.getAttribute('aria-label') || ''}|${el.querySelector('flow-error-tile') ? 'error' : el.querySelector('flow-image-tile') ? 'image' : 'video'}`)";
+const topLabels = () => page.evaluate(`[...document.querySelectorAll('flow-grid-tile-container')].slice(0, 5).map(${TOP_TILE_LABEL})`);
+// 提交前的标签序列整体后移一位，说明最前面插进了本次生成的那张卡；它是失败卡就带着文字报错。
+const topTile = (labelsBefore) => page.evaluate(`((before) => {
+  const tiles = [...document.querySelectorAll('flow-grid-tile-container')];
+  const label = ${TOP_TILE_LABEL};
+  const now = tiles.slice(0, 5).map(label);
+  const fresh = now.length > 0 && !(now[0] === before[0] && now[1] === before[1] && now[2] === before[2] && now[3] === before[3]);
+  const err = fresh ? tiles[0]?.querySelector('flow-error-tile') : null;
+  return { fresh, label: now[0] || '', error: err ? String(err.innerText || '').replace(/\\s+/g, ' ').trim().slice(0, 300) : '' };
+})(${JSON.stringify(labelsBefore)})`);
 const restore = async () => {
   try {
     await clearBar();
@@ -379,23 +391,26 @@ try {
     const kfGray = extractGray(kfPath); // 认领成片时比对第 0 帧
     const only = onlyChars.get(shotId);
     const bindings = only ? (shot.characterIds || []).filter((binding) => only.has(binding.characterId)) : (shot.characterIds || []);
-    const sheetBindings = noCharRefs.has(shotId) ? [] : bindings.filter((binding) => sheetOf(binding));
-    const sheets = sheetBindings.map(sheetOf);
-    for (const sheet of sheets) if (!fs.existsSync(sheet.file)) throw new Error(`character sheet missing: ${sheet.file}`);
+    let sheetBindings = noCharRefs.has(shotId) ? [] : bindings.filter((binding) => sheetOf(binding));
+    const sheetsOf = (list) => list.map(sheetOf);
+    for (const sheet of sheetsOf(sheetBindings)) if (!fs.existsSync(sheet.file)) throw new Error(`character sheet missing: ${sheet.file}`);
     const props = withProps ? (shot.propIds || []).map(propOf).filter(Boolean) : [];
-    const files = [kfPath, ...sheets.map((sheet) => sheet.file), ...props.map((prop) => prop.file)];
-    if (files.length > 3) log('WARN more than 3 references; Flow may reject or ignore extras:', files.map((f) => path.basename(f)).join(','));
+    const filesOf = (list) => [kfPath, ...sheetsOf(list).map((sheet) => sheet.file), ...props.map((prop) => prop.file)];
     // 提示词：先逐张说明用途，再接本镜 motionPrompt
-    const head = [
+    const buildPrompt = (list) => [
       'Reference image 1 is the first frame of this shot: the video must begin on exactly this image — same framing, characters, positions, lighting and color grade — and continue from it.',
-      ...sheets.map((sheet, index) => `Reference image ${index + 2} is the character reference sheet for ${sheet.name} (several views of the same person: face, hair, wardrobe). Keep this character's face, hairstyle, hairline, skin tone, body type and clothing identical to it in every frame and from every angle; ${genderWord(sheetBindings[index])} age and features must not change.`),
-      ...props.map((prop, index) => `Reference image ${sheets.length + index + 2} is the prop reference for ${prop.name}: keep its shape, material and color consistent.`),
+      ...sheetsOf(list).map((sheet, index) => `Reference image ${index + 2} is the character reference sheet for ${sheet.name} (several views of the same person: face, hair, wardrobe). Keep this character's face, hairstyle, hairline, skin tone, body type and clothing identical to it in every frame and from every angle; ${genderWord(list[index])} age and features must not change.`),
+      ...props.map((prop, index) => `Reference image ${sheetsOf(list).length + index + 2} is the prop reference for ${prop.name}: keep its shape, material and color consistent.`),
       'All reference images show the same production: match their art direction and do not blend the character sheet backgrounds into the scene.',
-    ];
-    const prompt = `${head.join('\n')}\n${String(shot.motionPrompt || '').trim()}`;
+    ].join('\n') + `\n${String(shot.motionPrompt || '').trim()}`;
+    let files = filesOf(sheetBindings);
+    let prompt = buildPrompt(sheetBindings);
+    if (files.length > 3) log('WARN more than 3 references; Flow may reject or ignore extras:', files.map((f) => path.basename(f)).join(','));
     const targetSec = planFlowShot(shot);
+    const outPath = path.join(outDir, `shot-${chPad}-${shotId}.mp4`);
     let done = false;
     let settings = {};
+    let droppedSheets = false;
     // 每次尝试都从头挂素材：撞到 Flow「异常活动」后提示栏状态不可靠
     for (let attempt = 1; attempt <= 2 && !done; attempt++) {
     await clearBar();
@@ -413,26 +428,27 @@ try {
     // 提交间隔：上一镜提交后至少隔 minGap 秒再提交（素材模式连着快速提交会被 Flow 以「异常活动」拦下）
     const gapMs = lastSubmitAt + minGapSec * 1000 - Date.now();
     if (gapMs > 0) { log(shotId, `waiting ${Math.round(gapMs / 1000)}s before submit`); await page.waitForTimeout(gapMs); }
-    const seen = new Set(await renderGalleryVideos());
-    const errorsBefore = (await errorTiles()).length;
-    const submit = page.locator('button[aria-label="开始生成"]').first();
+      const seen = new Set(await renderGalleryVideos());
+      // 画廊最新的卡片永远排在最前：记下提交前前几张的标签，提交后序列整体后移一张，最前面那张就是本次生成的结果（失败卡或成片）
+      const labelsBefore = await topLabels();
+      const submit = page.locator('button[aria-label="开始生成"]').first();
     await submit.waitFor({ state: 'visible', timeout: 8000 });
     if (await submit.isDisabled()) throw new Error('submit button disabled');
     try {
       await submit.click();
       lastSubmitAt = Date.now();
-      log(shotId, 'SUBMITTED | cost', settings.cost, '| duration', settings.duration, 's | attempt', attempt);
-      const outPath = path.join(outDir, `shot-${chPad}-${shotId}.mp4`);
-      const deadline = Date.now() + 10 * 60000;
-      while (Date.now() < deadline && !done) {
-        await page.waitForTimeout(3000);
-        const errors = await errorTiles();
-        if (errors.length > errorsBefore) {
-          const message = errors.slice(errorsBefore).join(' | ');
-          const failure = new Error(`Flow generation failed: ${message}`);
-          failure.blocked = /异常活动/.test(message);
-          throw failure;
-        }
+        log(shotId, 'SUBMITTED | cost', settings.cost, '| duration', settings.duration, 's | attempt', attempt);
+        const deadline = Date.now() + 10 * 60000;
+        while (Date.now() < deadline && !done) {
+          await page.waitForTimeout(3000);
+          const top = await topTile(labelsBefore);
+          if (top.error) {
+            const message = top.error;
+            const failure = new Error(`Flow generation failed: ${message}`);
+            failure.blocked = /异常活动/.test(message);
+            failure.policy = /违反|政策/.test(message);
+            throw failure;
+          }
         for (const src of await renderGalleryVideos()) {
           if (seen.has(src)) continue;
           seen.add(src);
@@ -457,8 +473,22 @@ try {
         }
       }
       if (!done) throw new Error('timed out waiting for the clip');
-    } catch (error) {
-      // 被 Flow 以「异常活动」拦下（已退款）：隔 retryWaitSec 重做一次；再拦就按失败处理，不硬闯
+      } catch (error) {
+        // 内容策略误拒（知名人士 / 有害内容，已退款）：带着定妆图被拒就去掉定妆图、只挂首帧重做一次
+        if (error.policy && attempt === 1 && sheetBindings.length > 0 && !droppedSheets) {
+          droppedSheets = true;
+          sheetBindings = [];
+          files = filesOf(sheetBindings);
+          prompt = buildPrompt(sheetBindings);
+          log(shotId, 'POLICY refusal; retrying with the keyframe only (no character sheets):', String(error.message).slice(0, 200));
+          continue;
+        }
+        if (error.policy && skipBlocked && attempt > 1) {
+          results.push({ shotId, ok: false, policy: true, error: String(error.message).slice(0, 400) });
+          log(shotId, 'POLICY refusal again; skipping (--skip-blocked)');
+          continue shots;
+        }
+        // 被 Flow 以「异常活动」拦下（已退款）：隔 retryWaitSec 重做一次；再拦就按失败处理，不硬闯
       if (error.blocked && attempt === 1 && retryWaitSec > 0) {
         blocked = String(error.message);
         log(shotId, `BLOCKED by Flow (异常活动); waiting ${retryWaitSec}s, then one retry`);
@@ -478,7 +508,7 @@ try {
     }
     }
     consecutiveBlocked = 0;
-    results.push({ shotId, ok: true, mode: '素材', ...settings, files, out: path.join(outDir, `shot-${chPad}-${shotId}.mp4`), bytes: fs.statSync(path.join(outDir, `shot-${chPad}-${shotId}.mp4`)).size });
+    results.push({ shotId, ok: true, mode: '素材', ...settings, files, ...(droppedSheets ? { sheetsDropped: true } : {}), out: outPath, bytes: fs.statSync(outPath).size });
   }
 } catch (error) {
   const current = shotIds.find((id) => !results.some((item) => item.shotId === id)) || shotIds[0];

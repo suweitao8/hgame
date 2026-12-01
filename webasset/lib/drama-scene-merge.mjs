@@ -302,8 +302,9 @@ const evenSize = ({ width, height }) => [width - width % 2, height - height % 2]
 export async function chapterPreviewStatus({ projectDir, slug, storyboard, chapterId }) {
   const base = `chapter-${String(chapterId).padStart(3, '0')}`;
   const { withVideo, missingShotIds, inputs } = collectMergeInputs({ projectDir, slug, shots: storyboard.shots ?? [], chapterPreview: true, label: `第 ${chapterId} 章` });
+  const videoFile = path.join(projectDir, 'media', `${base}.mp4`);
   const manifestPath = path.join(projectDir, 'media', `${base}.json`);
-  const exists = existsSync(path.join(projectDir, 'media', `${base}.mp4`)) && existsSync(manifestPath);
+  const exists = existsSync(videoFile) && existsSync(manifestPath);
   let prev = null;
   if (exists) {
     try { prev = JSON.parse(readFileSync(manifestPath, 'utf8')); } catch { prev = null; }
@@ -311,12 +312,25 @@ export async function chapterPreviewStatus({ projectDir, slug, storyboard, chapt
   const first = await probeVideo(withVideo[0].file);
   const [width, height] = evenSize(first);
   const digest = subtitleDigest({ items: withVideo, width, height });
-  const upToDate = manifestIsCurrent(prev, { inputs, loudnessTarget: null, subtitles: true, digest });
+  let preview = null;
+  if (manifestIsCurrent(prev, { inputs, loudnessTarget: null, subtitles: true, digest })) {
+    const durationSec = await probeDuration(videoFile).catch(() => 0);
+    if (Number.isFinite(durationSec) && durationSec > 0) {
+      preview = {
+        videoUrl: `/files/drama/${slug}/media/${base}.mp4`,
+        mergedAt: String(prev.mergedAt || ''),
+        durationSec,
+        shotCount: inputs.length,
+        subtitles: prev.subtitleReport,
+      };
+    }
+  }
   const prevKeys = new Map((prev?.inputs || []).map((i) => [i.shotId, `${i.mtimeMs}|${i.size}`]));
   const currentIds = new Set(inputs.map((i) => i.shotId));
   return {
     exists,
-    upToDate,
+    upToDate: preview !== null,
+    preview,
     mergedAt: exists ? String(prev?.mergedAt || '') : '',
     shotIds: inputs.map((i) => i.shotId),
     shotCount: inputs.length,
