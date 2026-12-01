@@ -909,6 +909,16 @@ test('shot prompts carry the scene state lighting lock right after the environme
   assert.doesNotMatch(unlocked, /光照锁定/u);
 });
 
+test('look check flags a same-colour exposure jump that affects both the frame and the subject', () => {
+  const first = { wholeLuma: 45, centreLuma: 60, centreWarm: 1.10 };
+  const next = { wholeLuma: 38, centreLuma: 45, centreWarm: 1.20 };
+  assert.equal(classifyLookJump(first, next).flagged, true);
+  assert.equal(classifyLookJump(next, first).flagged, true);
+  assert.equal(classifyLookJump(first, { ...next, wholeLuma: first.wholeLuma }).flagged, false);
+  assert.equal(classifyLookJump(first, { ...next, wholeLuma: 53 }).flagged, false);
+  assert.equal(classifyLookJump(first, { ...first, wholeLuma: next.wholeLuma }).flagged, false);
+});
+
 test('look check flags consecutive shots whose subject exposure and colour temperature both jump', async (t) => {
   if (spawnSync('ffmpeg', ['-version'], { encoding: 'utf8' }).status !== 0) return t.skip('ffmpeg not installed');
   const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'drama-look-'));

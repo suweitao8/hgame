@@ -7,13 +7,15 @@ import { execFileSync } from 'node:child_process';
 import { localMediaPath } from './drama-kf-match.mjs';
 
 // 中心区域曝光比 ≥ 1.25（更亮）或 ≤ 0.72（更暗）且色温偏移 ≥ 0.15 → 同时变亮又变色，多半是换了光位；
-// 曝光比 ≥ 1.5 / ≤ 0.6 或色温偏移 ≥ 0.3 单独成立也告警。
+// 色温变化不大时，主体与全画面曝光同向变化也要复核。较大的单项曝光或色温跳变仍独立告警。
 export const CENTRE_RATIO_UP = 1.25;
 export const CENTRE_RATIO_DOWN = 0.72;
 export const CENTRE_RATIO_STRONG = 1.5;
 export const CENTRE_RATIO_STRONG_DOWN = 0.6;
 export const WARM_SHIFT = 0.15;
 export const WARM_SHIFT_STRONG = 0.3;
+const CENTRE_EXPOSURE_FACTOR = 1.28;
+const WHOLE_EXPOSURE_FACTOR = 1.15;
 
 const luma = (c) => 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
 const warm = (c) => c[0] / Math.max(1, c[2]);
@@ -42,7 +44,10 @@ export function classifyLookJump(prev, next) {
   const shifted = Math.abs(warmShift) >= WARM_SHIFT;
   const strongExposure = centreRatio >= CENTRE_RATIO_STRONG || centreRatio <= CENTRE_RATIO_STRONG_DOWN;
   const strongWarm = Math.abs(warmShift) >= WARM_SHIFT_STRONG;
-  const flagged = (brighter || darker) && shifted || strongExposure || strongWarm;
+  const wholeRatio = next.wholeLuma / Math.max(1, prev.wholeLuma);
+  const exposureJump = (centreRatio >= CENTRE_EXPOSURE_FACTOR && wholeRatio >= WHOLE_EXPOSURE_FACTOR)
+    || (centreRatio <= 1 / CENTRE_EXPOSURE_FACTOR && wholeRatio <= 1 / WHOLE_EXPOSURE_FACTOR);
+  const flagged = (brighter || darker) && shifted || strongExposure || strongWarm || exposureJump;
   return { centreRatio, warmShift, flagged };
 }
 
