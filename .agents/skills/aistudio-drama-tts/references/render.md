@@ -10,6 +10,12 @@
 ]
 ```
 
+合成预览前先核对音色一致性。脚本按音色分组，以组内中位数为基准，可用 `--reference Charon=S01-01` 指定基准镜；有镜头偏离基频、明亮度或原始响度时退出码为 1，这些镜头应回 AI Studio 重出，不要靠响度归一化掩盖。需要 `speech.pythonExe` 环境里有 librosa。
+
+```powershell
+& $speech.pythonExe .agents/skills/aistudio-drama-tts/scripts/voice-consistency.py --segments "$segments"
+```
+
 ```powershell
 $speech = (Get-Content -Raw -LiteralPath '.hgame.local.json' | ConvertFrom-Json).speech
 & $speech.pythonExe .agents/skills/aistudio-drama-tts/scripts/render-preview.py --project "$project" --chapter 1 --scene SC01 --segments "$segments" --plan

@@ -10,9 +10,9 @@ description: "Use when a WebAsset 漫剧 needs AI Studio 配音, official Gemini
 ## 配音
 
 1. 用 `render-preview.py --plan` 从项目分镜列出镜号、台词、音色和可复用音轨。旁白取 `defaultNarratorVoice`，对白用说话者的 `voiceId`。只给缺失或已失效的镜头生成新音轨。项目绑定缺失时先核对现有角色设定。
-2. 在 AI Studio 的 [Generate speech](https://aistudio.google.com/generate-speech) 使用 **Gemini 3.8 Flash TTS**（`gemini-3.8-flash-tts`）。模型固定不换：2026-12-01 核对官方文档，它已是 AI Studio 最强 TTS；同时不再做本地语音合成。每句对白单独写表演提示，给出角色此刻的情绪、重音、停顿和易误读词。剧本文本用于发音与字幕，持续的表演提示放 Style。句内咳嗽、喘息或停顿可用官方语音标签。
+2. 在 AI Studio 的 [Generate speech](https://aistudio.google.com/generate-speech) 使用 **Gemini 3.8 Flash TTS**（`gemini-3.8-flash-tts`）。模型固定不换：2026-12-01 核对官方文档，它已是 AI Studio 最强 TTS；同时不再做本地语音合成。**同一音色固定一条简短的 Style 作基线，旁白全章用同一条，不逐句改写表演提示**：逐句改写会让同一音色的基频、明亮度和力度逐镜漂移，听感像换了个人、忽大忽小。情绪、重音和停顿靠标点、省略号、大小写与官方语音标签表达（`<short pause>`、`<long pause>`、`<breath>`、`<sigh>`、`<cough>` 等，非英语台词也用英文标签）。个别易误读词可只追加一句发音提示，不加情绪词。剧本文本只放台词和句内标签。
 3. 优先逐镜生成与下载，已验证的镜头直接复用。多说话人同段合成时先记录轮次和镜号，拆段后逐镜做转写核对。按 [采集与额度](references/browser-and-quota.md) 等待完整播放器状态，通过页面 Download 保存 WAV 并验证落盘。
-4. 用本地 ASR 核对语句。对漏说、多说、重复和读错的词定向补录。近音转写、喘息及咳嗽可单独标为待试听，保留原句字幕。为确认采用的音频写分镜音轨清单，格式见 [本地合成预览](references/render.md)。
+4. 用本地 ASR 核对语句。对漏说、多说、重复和读错的词定向补录。近音转写、喘息及咳嗽可单独标为待试听，保留原句字幕。再用 `voice-consistency.py` 核对音色一致性：同一音色各镜的基频、明亮度或原始响度偏离基准即判为漂移，该镜回 AI Studio 重出。响度归一化只能拉平电平，拉不平换人和喊虚的听感。为确认采用的音频写分镜音轨清单，格式见 [本地合成预览](references/render.md)。
 
 ## 本地合成预览
 
