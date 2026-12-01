@@ -1,8 +1,10 @@
 // 参考图模式出片：第 1 张素材是本镜首帧，后面依次挂角色定妆图（--props 再挂道具图），提示词写清每张图的用途，再接本镜 motionPrompt。
-// 用法：node flow-ref-gen.mjs --slug <slug> --chapter <n> --shots S01-01,S01-01B [--out-dir <dir>] [--props] [--project-url <url>] [--dry-run]
+// 用法：node flow-ref-gen.mjs --slug <slug> --chapter <n> --shots S01-01,S01-01B [--out-dir <dir>] [--props] [--no-char-refs S02-01,S02-01B] [--only-chars S03-01B=CHAR_04;S03-01B-C2=CHAR_28,CHAR_29] [--gap <sec>] [--skip-blocked] [--project-url <url>] [--dry-run]
+//   --no-char-refs 列出的镜头不挂角色定妆图（画面里看不见人的车外镜 / 空镜），只挂首帧。
+//   --gap 两次提交的最小间隔（默认 60 秒）。被 Flow 以「异常活动」拦下会等 90 秒重做一次；--skip-blocked 时再拦就记为失败、继续出后面的镜头。
 //   串行：一次只提交一镜，认领「提交后新出现的第一条成片」；每张素材上传后都与本地文件做像素比对，挂错就撤掉重试。
 //   --dry-run 只走到「设好素材模式、挂好素材、填好提示词」为止，不点生成。出完把页面恢复成「帧 · Omni 1.2 Flash · 360p」。
-//   素材只用普通图片：不要用 Flow「角色」库里的角色当素材（2026-12-01 实测会被 Flow 以「异常活动」拦截）。
+//   素材只用普通图片：不要用 Flow「角色」库里的角色当素材。Flow 的「异常活动」拦截是按内容来的（同一镜连拦、别的镜照常过），拦了就改首帧 / 提示词，别硬闯。
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -20,7 +22,19 @@ const slug = arg('slug');
 const chapter = arg('chapter');
 const shotIds = arg('shots').split(',').map((item) => item.trim()).filter(Boolean);
 const withProps = process.argv.includes('--props');
+// 画面里看不见人的镜头（车外镜、空镜、怪物镜）不挂角色定妆图：提示词里一提角色，模型就容易让人出现在画面里
+const noCharRefs = new Set(arg('no-char-refs').split(',').map((item) => item.trim()).filter(Boolean));
+// --only-chars S03-01B=CHAR_04,S03-01B-C2=CHAR_28,CHAR_29：镜头绑定了很多角色、画面里只看得见几个时，只挂看得见的定妆图（素材越多越容易被 Flow 丢掉）
+const onlyChars = new Map(arg('only-chars').split(';').map((item) => item.trim()).filter(Boolean).map((item) => {
+  const [shotId, ids] = item.split('=');
+  return [shotId, new Set(String(ids || '').split(',').map((id) => id.trim()).filter(Boolean))];
+}));
 const dryRun = process.argv.includes('--dry-run');
+// 两次提交之间的最小间隔（秒）；素材模式下短时间内连着提交会被 Flow 以「异常活动」拦下（2026-12-01 场景 2 第 3 镜，间隔 43 秒）
+const minGapSec = Number(arg('gap')) || 60;
+// 某镜连拦两次后记为失败、继续出后面的镜头（拦截按内容来，不是整页被限流）
+const skipBlocked = process.argv.includes('--skip-blocked');
+let lastSubmitAt = 0;
 const dir = path.join(REPO_ROOT, 'webasset', 'data', 'drama', slug);
 const chPad = String(chapter).padStart(3, '0');
 const outDir = path.resolve(arg('out-dir') || path.join(dir, 'media', 'flow-downloads'));
@@ -344,12 +358,15 @@ const restore = async () => {
 const results = [];
 let blocked = '';
 try {
-  for (const shotId of shotIds) {
+  shots: for (const shotId of shotIds) {
     const shot = sb.shots.find((item) => item.id === shotId);
     if (!shot) throw new Error(`shot ${shotId} not found`);
     const kfPath = localFile(shot.keyframeUrl);
     if (!fs.existsSync(kfPath)) throw new Error(`keyframe missing for ${shotId}: ${kfPath}`);
-    const sheets = (shot.characterIds || []).map(sheetOf).filter(Boolean);
+    const only = onlyChars.get(shotId);
+    const bindings = only ? (shot.characterIds || []).filter((binding) => only.has(binding.characterId)) : (shot.characterIds || []);
+    const sheetBindings = noCharRefs.has(shotId) ? [] : bindings.filter((binding) => sheetOf(binding));
+    const sheets = sheetBindings.map(sheetOf);
     for (const sheet of sheets) if (!fs.existsSync(sheet.file)) throw new Error(`character sheet missing: ${sheet.file}`);
     const props = withProps ? (shot.propIds || []).map(propOf).filter(Boolean) : [];
     const files = [kfPath, ...sheets.map((sheet) => sheet.file), ...props.map((prop) => prop.file)];
@@ -357,13 +374,15 @@ try {
     // 提示词：先逐张说明用途，再接本镜 motionPrompt
     const head = [
       'Reference image 1 is the first frame of this shot: the video must begin on exactly this image — same framing, characters, positions, lighting and color grade — and continue from it.',
-      ...sheets.map((sheet, index) => `Reference image ${index + 2} is the character reference sheet for ${sheet.name} (several views of the same person: face, hair, wardrobe). Keep this character's face, hairstyle, hairline, skin tone, body type and clothing identical to it in every frame and from every angle; ${genderWord((shot.characterIds || [])[index])} age and features must not change.`),
+      ...sheets.map((sheet, index) => `Reference image ${index + 2} is the character reference sheet for ${sheet.name} (several views of the same person: face, hair, wardrobe). Keep this character's face, hairstyle, hairline, skin tone, body type and clothing identical to it in every frame and from every angle; ${genderWord(sheetBindings[index])} age and features must not change.`),
       ...props.map((prop, index) => `Reference image ${sheets.length + index + 2} is the prop reference for ${prop.name}: keep its shape, material and color consistent.`),
       'All reference images show the same production: match their art direction and do not blend the character sheet backgrounds into the scene.',
     ];
     const prompt = `${head.join('\n')}\n${String(shot.motionPrompt || '').trim()}`;
     const targetSec = planFlowShot(shot);
-
+    let done = false;
+    // 每次尝试都从头挂素材：撞到 Flow「异常活动」后提示栏状态不可靠
+    for (let attempt = 1; attempt <= 2 && !done; attempt++) {
     await clearBar();
     const settings = await ensureVideoSettings({ wantMode: '素材', seconds: targetSec });
     log(shotId, 'settings', JSON.stringify(settings));
@@ -374,42 +393,65 @@ try {
     if (info.chips.length !== files.length) throw new Error(`expected ${files.length} chips, prompt bar has ${info.chips.length}`);
     fs.writeFileSync(path.join(outDir, `shot-${chPad}-${shotId}.refmode.prompt.txt`), prompt, 'utf8');
     log(shotId, 'prompt chars', prompt.length, '| chips', info.chips.length, '| files', files.map((f) => path.basename(f)).join(','));
-    if (dryRun) { results.push({ shotId, ok: true, dryRun: true, settings, files, promptChars: prompt.length }); continue; }
+    if (dryRun) { results.push({ shotId, ok: true, dryRun: true, settings, files, promptChars: prompt.length }); continue shots; }
 
+    // 提交间隔：上一镜提交后至少隔 minGap 秒再提交（素材模式连着快速提交会被 Flow 以「异常活动」拦下）
+    const gapMs = lastSubmitAt + minGapSec * 1000 - Date.now();
+    if (gapMs > 0) { log(shotId, `waiting ${Math.round(gapMs / 1000)}s before submit`); await page.waitForTimeout(gapMs); }
     const seen = new Set(await renderGalleryVideos());
     const errorsBefore = (await errorTiles()).length;
     const submit = page.locator('button[aria-label="开始生成"]').first();
     await submit.waitFor({ state: 'visible', timeout: 8000 });
     if (await submit.isDisabled()) throw new Error('submit button disabled');
-    await submit.click();
-    log(shotId, 'SUBMITTED | cost', settings.cost, '| duration', settings.duration, 's');
-    const outPath = path.join(outDir, `shot-${chPad}-${shotId}.mp4`);
-    let done = false;
-    const deadline = Date.now() + 10 * 60000;
-    while (Date.now() < deadline && !done) {
-      await page.waitForTimeout(3000);
-      const errors = await errorTiles();
-      if (errors.length > errorsBefore) {
-        const message = errors.slice(errorsBefore).join(' | ');
-        if (/异常活动/.test(message)) blocked = message;
-        throw new Error(`Flow generation failed: ${message}`);
+    try {
+      await submit.click();
+      lastSubmitAt = Date.now();
+      log(shotId, 'SUBMITTED | cost', settings.cost, '| duration', settings.duration, 's | attempt', attempt);
+      const outPath = path.join(outDir, `shot-${chPad}-${shotId}.mp4`);
+      const deadline = Date.now() + 10 * 60000;
+      while (Date.now() < deadline && !done) {
+        await page.waitForTimeout(3000);
+        const errors = await errorTiles();
+        if (errors.length > errorsBefore) {
+          const message = errors.slice(errorsBefore).join(' | ');
+          const failure = new Error(`Flow generation failed: ${message}`);
+          failure.blocked = /异常活动/.test(message);
+          throw failure;
+        }
+        for (const src of await renderGalleryVideos()) {
+          if (seen.has(src)) continue;
+          seen.add(src);
+          await page.waitForTimeout(2500);
+          const res = await page.context().request.get(src);
+          if (!res.ok()) { log('download failed', res.status()); continue; }
+          const buf = await res.body();
+          if (buf.length < 10000 || !buf.subarray(0, 64).toString('latin1').includes('ftyp')) { log('invalid mp4', buf.length); continue; }
+          fs.writeFileSync(outPath, buf);
+          log(shotId, 'DOWNLOADED', path.basename(outPath), buf.length, 'bytes');
+          done = true;
+          break;
+        }
       }
-      for (const src of await renderGalleryVideos()) {
-        if (seen.has(src)) continue;
-        seen.add(src);
-        await page.waitForTimeout(2500);
-        const res = await page.context().request.get(src);
-        if (!res.ok()) { log('download failed', res.status()); continue; }
-        const buf = await res.body();
-        if (buf.length < 10000 || !buf.subarray(0, 64).toString('latin1').includes('ftyp')) { log('invalid mp4', buf.length); continue; }
-        fs.writeFileSync(outPath, buf);
-        log(shotId, 'DOWNLOADED', path.basename(outPath), buf.length, 'bytes');
-        done = true;
-        break;
+      if (!done) throw new Error('timed out waiting for the clip');
+    } catch (error) {
+      // 被 Flow 以「异常活动」拦下（已退款）：等一会儿重做一次，再拦就停，不硬闯
+      if (error.blocked && attempt === 1) {
+        blocked = String(error.message);
+        log(shotId, 'BLOCKED by Flow (异常活动); waiting 90s, then one retry');
+        await page.waitForTimeout(90000);
+        continue;
       }
+      if (error.blocked) blocked = String(error.message);
+      // 拦截是按内容来的（同一镜换首帧仍连拦，别的镜照常过）：--skip-blocked 时记为失败、继续出后面的镜头
+      if (error.blocked && skipBlocked) {
+        results.push({ shotId, ok: false, blocked: true, error: String(error.message).slice(0, 400) });
+        log(shotId, 'BLOCKED twice; skipping (--skip-blocked)');
+        continue shots;
+      }
+      throw error;
     }
-    if (!done) throw new Error('timed out waiting for the clip');
-    results.push({ shotId, ok: true, mode: '素材', ...settings, files, out: outPath, bytes: fs.statSync(outPath).size });
+    }
+    results.push({ shotId, ok: true, mode: '素材', ...settings, files, out: path.join(outDir, `shot-${chPad}-${shotId}.mp4`), bytes: fs.statSync(path.join(outDir, `shot-${chPad}-${shotId}.mp4`)).size });
   }
 } catch (error) {
   const current = shotIds.find((id) => !results.some((item) => item.shotId === id)) || shotIds[0];

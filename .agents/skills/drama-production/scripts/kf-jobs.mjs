@@ -101,13 +101,17 @@ const resolveAnchor = (shot, ov) => {
 };
 // 人物延续参考：同场景状态里最近的一张「特写/近景/中景」且与本镜有共同角色，用来稳住面孔（全景里的人脸太小带不动）。
 const castOf = (sh) => new Set((sh?.characterIds || []).map((b) => (typeof b === 'string' ? b : b?.characterId)));
+// 造型也必须相同：同一角色的年轻/暮年等不同造型互不当面孔参考（否则前一造型的发型会被带进后一造型）。
+const lookOf = (b) => (typeof b === 'string' ? `${b}:v_default` : b ? `${b.characterId}:${b.variantId || 'v_default'}` : '');
+const looksOf = (sh) => new Set((sh?.characterIds || []).map(lookOf));
 const resolveIdentityAnchor = (shot, bindings, anchor) => {
   if (values['no-continuity']) return null;
+  const looks = new Set(bindings.map(lookOf));
   const idx = shotList.indexOf(shot);
   for (let i = idx - 1; i >= 0; i--) {
     const prev = shotList[i];
     if (prev.sceneStateId !== shot.sceneStateId || !/^(特写|近景|中景)$/u.test(prev.shotType || '')) continue;
-    if (![...castOf(prev)].some((id) => bindings.some((b) => b.characterId === id))) continue;
+    if (![...looksOf(prev)].some((look) => looks.has(look))) continue;
     const file = kfFile(prev.id);
     if (file) return file === anchor?.file ? null : { shot: prev, file };
   }
