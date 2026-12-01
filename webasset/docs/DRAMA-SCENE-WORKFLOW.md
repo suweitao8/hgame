@@ -15,6 +15,27 @@
 
 ## 分镜交接
 
+### 连续场景的机位与光照
+
+先按剪辑顺序确定每段实际连续的地点和时空状态。同一地点切走再回来时，从新的接点重新规划。全场先定人物和关键物件的站位、灯的实际位置、动作或视线轴线，以及轴线两侧各自的机位。选一张能看清这些关系的基准镜。基准镜可晚于开场镜播放。
+
+在分镜 JSON 的 `continuityRuns` 以 `firstShotId` 标记连续场，填写 `anchorShotId`、`layout`、`axis`、`sideA`、`sideB`、`lighting`。`shots` 里的 `id` 按播出顺序，每镜写 `side`（`a`、`b`、`on`）及 `framing`。从第二镜起，`match` 交代前镜收尾与本镜起幅共用的姿态、视线、动作或道具状态。
+
+有连续运动时，写 `motion: { subject, in, out }`，其中方向是成片在银幕里的方向（`left`、`right`、`away`、`toward`、`still`）。同一主体的 ID 跨镜一致。短暂刹停或插镜后仍沿用已建立的行进方向。确有剧情转身时写 `motion.turn`，拍清主体如何转向。用全景建立新方向时写 `reestablish`。镜内连续过轴还要标记 `exitSide`，首帧沿用起始机位侧。剧情光线变化写 `lightChange`，并以 `lightChangeAt: 'shot'` 标记镜内变化，或以 `'cut'` 标记切点变化。检查时沿用原有场景材质、光位与曝光，也要确认这些变化接剧情。
+
+1. 跑 `check-continuity` 检查整章计划。出图走 `kf-chain --run <场首镜ID>`，先出基准镜，再按镜序出本场。每镜继承同一张空间和灯位基准图，紧邻前镜用于接动作、视线与道具。
+2. 用 `review-continuity --stage keyframes --work-dir <出图暂存目录>` 拼图。逐切对照人物的银幕左右、角色朝向、光源、脸侧受光和地标。修完的镜头放回整场复核。按素材原文件登记后，用同一命令移除 `--work-dir` 生成登记版对照。审看当前版本后加 `--approve` 记录通过。调整计划或更换首帧后重新审看。
+3. Flow 素材模式为有计划的场次检查整场首帧通过记录，继承同一机位与接点，并记录实际提交的首帧版本。成片入库后，用 `review-continuity --stage video` 查看每镜入点、四分点、中央和末帧，并按镜序播放。重点看镜内有无车辆倒行、人物突然掉头，以及剪辑点有无视线翻转或亮度跳变。平均亮度和色温用于定位，画面复核后才加 `--approve`。正式场景合片会检查对应版本的成片审看结果，场景与章节预览可播放待修镜头。
+
+```powershell
+node .agents/skills/drama-production/scripts/drama-ops.mjs check-continuity --slug <slug> --chapter <n>
+node .agents/skills/drama-production/scripts/kf-chain.mjs --slug <slug> --chapter <n> --run <firstShotId> --work-dir <dir> --dry-run
+node .agents/skills/drama-production/scripts/drama-ops.mjs review-continuity --slug <slug> --chapter <n> --run <firstShotId> --stage keyframes
+node .agents/skills/drama-production/scripts/drama-ops.mjs review-continuity --slug <slug> --chapter <n> --run <firstShotId> --stage video
+```
+
+### 素材交接
+
 入库前按播放顺序并排复核同一场景状态的相邻首帧。用 `drama-ops.mjs contact-sheet --slug <slug> --chapter <n>` 查看联络表，用 `check-frames` 的 `LOOK` 提示定位曝光或色温变化。可将两镜的亮度直方图放在同一刻度下比较，并取相同人物和布景材质（如脸、枕套、被面）确认。门打开、闪电、换机位带入更多明亮背景时，按画面和剧情判断变化是否合理。定出基准帧后优先让同场镜头延续光向、色温与人物曝光，再用配音速览回看实际切点。
 
 按三个步骤制作视频。先核对逐镜念白和时长，再为选定分镜生成视频，最后核验成品后入库。

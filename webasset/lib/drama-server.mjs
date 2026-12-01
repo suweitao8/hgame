@@ -11,6 +11,8 @@ import { DEFAULT_CHARACTER_VIEW_ID, listCharacterViews, resolveCharacterView } f
 import { chapterPreviewStatus, chapterShotSubtitles, mergeChapterShots, mergeSceneShots, SceneMergeError } from './drama-scene-merge.mjs';
 import { getShotVideoStatus } from './drama-production-media.mjs';
 import { getVoicePreview } from './drama-voice-preview.mjs';
+import { auditShotContinuity, shotContinuityText, videoContinuityOptions } from './drama-shot-continuity.mjs';
+import { requireSceneContinuityApproval } from './drama-continuity-review.mjs';
 
 export { splitSpeechToMaxDuration, spokenLineForFlow } from './drama-shot-timing.mjs';
 
@@ -274,7 +276,7 @@ function resolveCharacterVariant(character, { variantId, chapterId } = {}) {
   return matches.length === 1 ? matches[0] : undefined;
 }
 
-export function composeShotPrompt({ project = {}, shot = {}, characters = [], scenes = [], props = [], chapterId } = {}) {
+export function composeShotPrompt({ project = {}, shot = {}, characters = [], scenes = [], props = [], chapterId, continuity } = {}) {
   const ratio = resolveAspectRatio(project.aspectRatio);
   const parts = [
     ratio === '9:16' ? 'vertical 9:16 short drama composition' : 'widescreen 16:9 cinematic composition',
@@ -323,6 +325,7 @@ export function composeShotPrompt({ project = {}, shot = {}, characters = [], sc
   if (cameraEn) parts.push(cameraEn);
   // 机位与空间约束：机位在主体哪一侧、看到哪一面、主体朝向与行进方向——首帧构图必须先站对边，成片才不会「倒着开」
   if (shot.directing) parts.push(String(shot.directing).trim());
+  if (continuity) parts.push(continuity);
   if (shot.visual) parts.push(String(shot.visual).trim());
 
   const seen = new Set();
@@ -363,7 +366,7 @@ function splitMotionBeats(text, maxBeats) {
     .reduce((merged, sentence) => (merged && !/[。！？.!?]$/u.test(merged) ? `${merged}；` : merged) + sentence, ''));
 }
 
-export function buildFlowMotionPrompt(shot = {}, { project = {}, characters = [] } = {}) {
+export function buildFlowMotionPrompt(shot = {}, { project = {}, characters = [], continuity, allowReorientation, allowAxisChange } = {}) {
   const cameraKey = CAMERA_EN[shot.camera] ? shot.camera : '固定';
   const camera = CAMERA_EN[cameraKey];
   const seconds = Math.max(3, Math.ceil(Number(shot.durationSec) || 3));
@@ -419,12 +422,18 @@ export function buildFlowMotionPrompt(shot = {}, { project = {}, characters = []
   }
 
   return [
-    'Single continuous unbroken shot, no cuts, no camera angle changes.',
+    allowAxisChange ? 'Single continuous unbroken shot. No cuts or camera jumps.' : 'Single continuous unbroken shot, no cuts, no camera angle changes.',
     `Duration: ${seconds}s. Continue seamlessly from the provided first frame and preserve its framing, identities, wardrobe, lighting, color grade and positions. Camera: ${camera}.`,
     directing && `Directing: ${directing}`,
+    continuity,
     visual && `Starting state (as in the first frame): ${visual}`,
     // 一次性事件只演一次 + 机位不换边：首帧是起始状态不是动作预告；没有写出来的事件不发生，机位不绕到主体另一侧。
-    'The first frame is the starting state, not a preview of the action: only the beats below happen, each exactly once. For the whole shot the camera stays on the same side of the subject, and the subject keeps the same facing and travel direction as in the first frame.',
+    ['The first frame is the starting state, not a preview of the action: only the beats below happen, each exactly once.',
+      !allowAxisChange && !allowReorientation
+        ? 'For the whole shot the camera stays on the same side of the subject, and the subject keeps the same facing and travel direction as in the first frame.'
+        : [allowAxisChange ? 'Follow the specified spatial re-establishment.' : 'Keep the camera on the planned side of the axis.',
+          allowReorientation ? 'Show the planned turn on screen without mirroring or snapping.' : 'Preserve the subject’s facing and travel direction.'].join(' '),
+    ].join(' '),
     ...timeline,
     `Audio: ${audio}${sfx ? ` Ambience: ${sfx}.` : ''} Keep sound effects subordinate to speech. No background music, subtitles or on-screen text.`,
   ].filter(Boolean).join('\n');
@@ -1022,23 +1031,37 @@ function sanitizeStoryboardPayload(payload, chapterMeta, project, characters, sc
       videoUrl: String(sh?.videoUrl || ''),
       status,
     };
-    if (!shot.motionPrompt || isAutoMotionPrompt(shot)) {
-      shot.motionPrompt = buildFlowMotionPrompt(shot, { project, characters });
-      shot.motionPromptAuto = true;
-    }
-    if (!shot.prompt) {
-      const locationId = cleanScenes.find((scene) => scene.id === shot.sceneId)?.locationId;
-      shot.prompt = composeShotPrompt({ project, shot: { ...shot, locationId }, characters, scenes, props, chapterId });
-    }
     return shot;
   });
-  return {
+  const board = {
     chapterId,
     title: String(payload?.title || chapterMeta.title || ''),
     scenes: cleanScenes,
     shots: cleanShots,
+    ...(payload?.continuityRuns !== undefined ? { continuityRuns: payload.continuityRuns } : {}),
     updatedAt: new Date().toISOString(),
   };
+  const { runs, issues } = auditShotContinuity(board, scenes);
+  if (issues.length) {
+    const { code, from, to, message } = issues[0];
+    throw new HttpError(400, `${from === to ? from : `${from}→${to}`} ${message}`.trim(), code);
+  }
+  for (const run of runs) {
+    for (const shot of run.shots) {
+      if (!shot.motionPrompt || isAutoMotionPrompt(shot)) {
+        shot.motionPrompt = buildFlowMotionPrompt(shot, { project, characters, ...videoContinuityOptions(run, shot.id) });
+        shot.motionPromptAuto = true;
+      }
+      if (!shot.prompt) {
+        const locationId = cleanScenes.find((scene) => scene.id === shot.sceneId)?.locationId;
+        shot.prompt = composeShotPrompt({
+          project, shot: { ...shot, locationId }, characters, scenes, props, chapterId,
+          continuity: shotContinuityText(run, shot.id, 'keyframes'),
+        });
+      }
+    }
+  }
+  return board;
 }
 
 export function createDramaHandler({
@@ -1419,6 +1442,13 @@ export function createDramaHandler({
           const sb = await readJsonSafe(sbPath, null);
           if (!sb) throw new HttpError(404, '分镜不存在', 'STORYBOARD_NOT_FOUND');
           const slug = path.basename(bundle.projectDir);
+          if (!byRun) {
+            try {
+              requireSceneContinuityApproval({ projectDir: bundle.projectDir, chapterId, storyboard: sb, scenes: bundle.scenes, sceneId: target });
+            } catch (error) {
+              throw new HttpError(409, error.message, 'CONTINUITY_REVIEW_REQUIRED');
+            }
+          }
           let merged;
           try {
             merged = await mergeSceneShots({
@@ -1480,6 +1510,11 @@ export function createDramaHandler({
             const idx = bundle.chapters.findIndex((c) => Number(c.chapter_id) === chapterId);
             if (idx < 0) throw new HttpError(404, '章节不存在', 'CHAPTER_NOT_FOUND');
             const chapterMeta = bundle.chapters[idx];
+            const sbPath = path.join(bundle.projectDir, 'storyboards', `${padChapterId(chapterId)}.json`);
+            const current = await readJsonSafe(sbPath, null);
+            if (current?.continuityRuns?.length) {
+              throw new HttpError(409, '本章已有连续场计划。请逐镜编辑，或备份后清除计划再重新解析。', 'CONTINUITY_PLAN_EXISTS');
+            }
             const chapterPath = path.resolve(bundle.projectDir, chapterMeta.file || `chapters/${padChapterId(chapterId)}.md`);
             if (!isInside(bundle.projectDir, chapterPath)) {
               throw new HttpError(403, '非法章节路径', 'FORBIDDEN');
@@ -1496,7 +1531,6 @@ export function createDramaHandler({
               glossary: bundle.glossary,
               project: bundle.project,
             });
-            const sbPath = path.join(bundle.projectDir, 'storyboards', `${padChapterId(chapterId)}.json`);
             await writeJsonAtomic(sbPath, storyboard);
 
             // Supplement missing character/scene associations & any newly spotted speaker
@@ -1594,15 +1628,17 @@ export function createDramaHandler({
             const idx = bundle.chapters.findIndex((c) => Number(c.chapter_id) === chapterId);
             if (idx < 0) throw new HttpError(404, '章节不存在', 'CHAPTER_NOT_FOUND');
             const chapterMeta = bundle.chapters[idx];
+            const sbPath = path.join(bundle.projectDir, 'storyboards', `${padChapterId(chapterId)}.json`);
+            const current = await readJsonSafe(sbPath, null);
             const storyboard = sanitizeStoryboardPayload(
-              body,
+              body?.continuityRuns === undefined && current?.continuityRuns
+                ? { ...body, continuityRuns: current.continuityRuns } : body,
               chapterMeta,
               bundle.project,
               bundle.characters,
               bundle.scenes,
               bundle.props,
             );
-            const sbPath = path.join(bundle.projectDir, 'storyboards', `${padChapterId(chapterId)}.json`);
             await writeJsonAtomic(sbPath, storyboard);
 
             const lockedCount = storyboard.shots.filter((s) => s.status === 'locked').length;

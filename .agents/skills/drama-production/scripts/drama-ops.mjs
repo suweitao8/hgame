@@ -20,6 +20,8 @@ import { mergeSceneShots } from '../../../../webasset/lib/drama-scene-merge.mjs'
 import { checkChapterStartFrames, checkShotStartFrame } from '../../../../webasset/lib/drama-kf-match.mjs';
 import { checkChapterLook } from '../../../../webasset/lib/drama-look-check.mjs';
 import { auditEventPlan } from '../../../../webasset/lib/drama-event-plan.mjs';
+import { auditShotContinuity, shotContinuityText, videoContinuityOptions } from '../../../../webasset/lib/drama-shot-continuity.mjs';
+import { requireContinuityApproval, requireSceneContinuityApproval, reviewSceneContinuity, verifyFlowContinuitySource } from '../../../../webasset/lib/drama-continuity-review.mjs';
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(SCRIPT_DIR, '../../../..');
@@ -477,6 +479,9 @@ function gateVideoRegistration({ dir, sb, shot, videoPath, force }) {
   try {
     planFlowShot(shot);
     verifyShotVideo(videoPath, shot);
+    if (fs.existsSync(`${videoPath}.continuity.json`)) {
+      verifyFlowContinuitySource({ projectDir: dir, storyboard: sb, scenes: readJson(path.join(dir, 'scenes.json')), shot, videoPath });
+    }
   } catch (error) {
     fail(error.message);
   }
@@ -510,6 +515,9 @@ async function cmdRegisterShot(args) {
 
   for (const flag of ['keyframe', 'video']) {
     if (args[flag] && !fs.existsSync(args[flag])) fail(`Source ${flag} file not found: ${args[flag]}`);
+  }
+  if (args.keyframe && args.video && fs.existsSync(`${args.video}.continuity.json`)) {
+    fail('请先登记新首帧并审看整场，再登记与该首帧版本绑定的成片');
   }
   if (args.video) frameCheck = gateVideoRegistration({ dir, sb, shot, videoPath: args.video, force: args.force });
 
@@ -732,15 +740,21 @@ async function cmdRefreshPrompts(args) {
 
   let motionUpdated = 0;
   const over10 = [];
+  const { runs, issues } = auditShotContinuity(sb, scenes);
+  if (issues.length) fail(JSON.stringify(issues));
+  const byShot = new Map(runs.flatMap((run) => run.shots.map((shot) => [shot.id, run])));
 
   for (const shot of sb.shots || []) {
     // Only machine-written prompts are refreshed; hand-authored ones survive unless --force-motion was given.
     if (args['force-motion'] || !shot.motionPrompt || isAutoMotionPrompt(shot)) {
-      shot.motionPrompt = buildFlowMotionPrompt(shot, { project: proj, characters: chars });
+      shot.motionPrompt = buildFlowMotionPrompt(shot, { project: proj, characters: chars, ...videoContinuityOptions(byShot.get(shot.id), shot.id) });
       shot.motionPromptAuto = true;
       motionUpdated += 1;
     }
-    shot.prompt = composeShotPrompt({ project: proj, shot, characters: chars, scenes, props, chapterId: Number(args.chapter) });
+    shot.prompt = composeShotPrompt({
+      project: proj, shot, characters: chars, scenes, props, chapterId: Number(args.chapter),
+      continuity: shotContinuityText(byShot.get(shot.id), shot.id, 'keyframes'),
+    });
     if (Number(shot.durationSec) > 10) over10.push(shot.id);
   }
 
@@ -850,6 +864,10 @@ const { values } = parseArgs({
     prompt: { type: 'string' },
     alias: { type: 'string' },
     shots: { type: 'string' },
+    run: { type: 'string' },
+    stage: { type: 'string' },
+    'work-dir': { type: 'string' },
+    approve: { type: 'boolean' },
     jobs: { type: 'string' },
     remove: { type: 'boolean', default: false },
     force: { type: 'boolean', default: false },
@@ -872,6 +890,9 @@ async function cmdMergeScene(args) {
   const scene = (sb.scenes || []).find((s) => s.id === args.scene);
   if (!scene) fail(`Scene not found in chapter ${args.chapter}: ${args.scene}`);
   try {
+    if (sb.continuityRuns?.length) requireSceneContinuityApproval({
+      projectDir: dir, chapterId: Number(args.chapter), storyboard: sb, scenes: readJson(path.join(dir, 'scenes.json')), sceneId: args.scene,
+    });
     const merged = await mergeSceneShots({ projectDir: dir, slug: args.slug, storyboard: sb, sceneId: args.scene, chapterId: Number(args.chapter) });
     scene.videoUrl = merged.videoUrl;
     scene.videoMergedAt = merged.mergedAt || '';
@@ -1020,6 +1041,33 @@ function cmdCheckEvents(args) {
   console.log(JSON.stringify({ ok: true, chapterId: Number(args.chapter), repeats, eventSfx, startEvents, needsReview }, null, 2));
 }
 
+function cmdContinuity(args, review) {
+  if (!args.chapter) fail('Missing required --chapter');
+  if (args.stage && !['keyframes', 'video'].includes(args.stage)) fail('--stage 必须是 keyframes 或 video');
+  if ((review && !args.stage) || (args.approve && (!review || !args.run))) fail('审看须指定 --stage，确认通过时还须指定 --run');
+  if (args['work-dir'] && args.stage !== 'keyframes') fail('--work-dir 仅用于审看暂存首帧');
+  const projectDir = getDramaDir(args.slug);
+  const storyboard = readJson(path.join(projectDir, 'storyboards', `${padChapter(args.chapter)}.json`));
+  const scenes = readJson(path.join(projectDir, 'scenes.json'));
+  const { runs, issues } = auditShotContinuity(storyboard, scenes, { requirePlans: !args.run });
+  const selected = runs.filter((run) => !args.run || run.firstShotId === args.run);
+  if (!selected.length || selected.some((run) => !run.plan)) fail('所选连续场缺少计划，请先完成分镜规划');
+  if (issues.length) {
+    console.log(JSON.stringify({ ok: false, issues }, null, 2));
+    process.exitCode = 1;
+    return;
+  }
+  try {
+    const reports = args.stage ? selected.map((run) => (review ? reviewSceneContinuity : requireContinuityApproval)({
+      projectDir, chapterId: Number(args.chapter), run, stage: args.stage, approve: args.approve,
+      workDir: args['work-dir'] ? path.resolve(args['work-dir']) : undefined,
+    })) : [];
+    console.log(JSON.stringify({ ok: true, runs: selected.length, shots: selected.reduce((sum, run) => sum + run.shots.length, 0), reports }, null, 2));
+  } catch (error) {
+    fail(error.message);
+  }
+}
+
 if (subcommand === 'audit') await cmdAudit(values);
 else if (subcommand === 'check-voices') await cmdCheckVoices(values);
 else if (subcommand === 'view-prompt') await cmdViewPrompt(values);
@@ -1035,4 +1083,6 @@ else if (subcommand === 'refresh-prompts') await cmdRefreshPrompts(values);
 else if (subcommand === 'contact-sheet') await cmdContactSheet(values);
 else if (subcommand === 'check-frames') await cmdCheckFrames(values);
 else if (subcommand === 'check-events') cmdCheckEvents(values);
-else fail(`Unknown subcommand "${subcommand}". Expected: audit | check-voices | check-frames | check-events | view-prompt | register-char | register-scene | register-shot | register-videos | register-prop | bind-prop | merge-scene | check-speech | refresh-prompts | contact-sheet`);
+else if (subcommand === 'check-continuity') cmdContinuity(values, false);
+else if (subcommand === 'review-continuity') cmdContinuity(values, true);
+else fail(`Unknown subcommand "${subcommand}". Expected: audit | check-voices | check-frames | check-events | check-continuity | review-continuity | view-prompt | register-char | register-scene | register-shot | register-videos | register-prop | bind-prop | merge-scene | check-speech | refresh-prompts | contact-sheet`);

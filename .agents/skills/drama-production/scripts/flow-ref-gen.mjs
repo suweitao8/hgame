@@ -15,6 +15,9 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { planFlowShot } from '../../../../webasset/lib/drama-shot-timing.mjs';
 import { extractGray, pearson } from '../../../../webasset/lib/drama-kf-match.mjs';
+import { auditShotContinuity, videoContinuityOptions } from '../../../../webasset/lib/drama-shot-continuity.mjs';
+import { continuityFileHash, requireContinuityApproval } from '../../../../webasset/lib/drama-continuity-review.mjs';
+import { buildFlowMotionPrompt, isAutoMotionPrompt } from '../../../../webasset/lib/drama-server.mjs';
 
 const CHIP_MIN_MATCH = 0.7; // 芯片缩略图与本地文件的相关系数下限（与 flow-gen 一致）
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -33,6 +36,7 @@ const onlyChars = new Map(arg('only-chars').split(';').map((item) => item.trim()
   return [shotId, new Set(String(ids || '').split(',').map((id) => id.trim()).filter(Boolean))];
 }));
 const dryRun = process.argv.includes('--dry-run');
+const restoreOnly = process.argv.includes('--restore-only');
 // 两次提交之间的最小间隔（秒，默认 60）。提交太密会被 Flow 以「异常活动」整段拦下（2026-12-01 上午出了 13 条后连拦 10 次），用户判断是频率太高
 const minGapSec = Number(arg('gap')) || 60;
 // 被拦后隔多久重做一次（秒，默认 90）；0 = 不重做，直接按失败处理
@@ -53,6 +57,24 @@ fs.mkdirSync(outDir, { recursive: true });
 const sb = JSON.parse(fs.readFileSync(`${dir}/storyboards/${chPad}.json`, 'utf8'));
 const characters = JSON.parse(fs.readFileSync(`${dir}/characters.json`, 'utf8'));
 const charList = Array.isArray(characters) ? characters : (characters.characters || characters.items || []);
+const project = JSON.parse(fs.readFileSync(path.join(dir, 'project.json'), 'utf8'));
+const sceneList = JSON.parse(fs.readFileSync(path.join(dir, 'scenes.json'), 'utf8'));
+const { runs, issues } = auditShotContinuity(sb, sceneList);
+const runByShot = new Map(runs.flatMap((run) => run.shots.map((shot) => [shot.id, run])));
+const approvalOptions = (run) => ({ projectDir: dir, chapterId: Number(chapter), run, stage: 'keyframes' });
+const approvedRuns = new Map();
+if (!restoreOnly) {
+  if (issues.length) throw new Error(issues.map((item) => `${item.from}→${item.to}: ${item.message}`).join('\n'));
+  const selectedRuns = new Set(shotIds.map((id) => {
+    const run = runByShot.get(id);
+    if (!run) throw new Error(`shot ${id} not found`);
+    return run;
+  }));
+  if (!dryRun) for (const run of selectedRuns) {
+    if (run.plan) approvedRuns.set(run.firstShotId, requireContinuityApproval(approvalOptions(run)).fingerprint);
+    else if (sb.continuityRuns?.length) throw new Error(`${run.firstShotId}: 缺少连续场计划`);
+  }
+}
 const localFile = (url) => path.join(dir, String(url || '').replace(/^\/files\/drama\/[^/]+\//, ''));
 const sheetOf = (binding) => {
   const ch = charList.find((item) => item.id === binding.characterId);
@@ -373,7 +395,7 @@ const restore = async () => {
   }
 };
 // --restore-only：中途停掉后把页面恢复成「帧」模式并清空提示栏，不出片
-if (process.argv.includes('--restore-only')) {
+if (restoreOnly) {
   await restore();
   await browser.close();
   process.exit(0);
@@ -389,12 +411,20 @@ try {
     const kfPath = localFile(shot.keyframeUrl);
     if (!fs.existsSync(kfPath)) throw new Error(`keyframe missing for ${shotId}: ${kfPath}`);
     const kfGray = extractGray(kfPath); // 认领成片时比对第 0 帧
+    const keyframeHash = continuityFileHash(kfPath);
     const only = onlyChars.get(shotId);
     const bindings = only ? (shot.characterIds || []).filter((binding) => only.has(binding.characterId)) : (shot.characterIds || []);
     let sheetBindings = noCharRefs.has(shotId) ? [] : bindings.filter((binding) => sheetOf(binding));
     const sheetsOf = (list) => list.map(sheetOf);
     for (const sheet of sheetsOf(sheetBindings)) if (!fs.existsSync(sheet.file)) throw new Error(`character sheet missing: ${sheet.file}`);
     const props = withProps ? (shot.propIds || []).map(propOf).filter(Boolean) : [];
+    const run = runByShot.get(shotId);
+    const continuity = videoContinuityOptions(run, shotId);
+    const motionPrompt = !run.plan
+      ? String(shot.motionPrompt || '').trim()
+      : !shot.motionPrompt || isAutoMotionPrompt(shot)
+        ? buildFlowMotionPrompt(shot, { project, characters: charList, ...continuity })
+        : [continuity.continuity, String(shot.motionPrompt).trim()].join('\n');
     const filesOf = (list) => [kfPath, ...sheetsOf(list).map((sheet) => sheet.file), ...props.map((prop) => prop.file)];
     // 提示词：先逐张说明用途，再接本镜 motionPrompt
     const buildPrompt = (list) => [
@@ -402,11 +432,11 @@ try {
       ...sheetsOf(list).map((sheet, index) => `Reference image ${index + 2} is the character reference sheet for ${sheet.name} (several views of the same person: face, hair, wardrobe). Keep this character's face, hairstyle, hairline, skin tone, body type and clothing identical to it in every frame and from every angle; ${genderWord(list[index])} age and features must not change.`),
       ...props.map((prop, index) => `Reference image ${sheetsOf(list).length + index + 2} is the prop reference for ${prop.name}: keep its shape, material and color consistent.`),
       'All reference images show the same production: match their art direction and do not blend the character sheet backgrounds into the scene.',
-    ].join('\n') + `\n${String(shot.motionPrompt || '').trim()}`;
+    ].join('\n') + `\n${motionPrompt}`;
     let files = filesOf(sheetBindings);
     let prompt = buildPrompt(sheetBindings);
     if (files.length > 3) log('WARN more than 3 references; Flow may reject or ignore extras:', files.map((f) => path.basename(f)).join(','));
-    const targetSec = planFlowShot(shot);
+    const targetSec = planFlowShot({ ...shot, motionPrompt });
     const outPath = path.join(outDir, `shot-${chPad}-${shotId}.mp4`);
     let done = false;
     let settings = {};
@@ -428,6 +458,20 @@ try {
     // 提交间隔：上一镜提交后至少隔 minGap 秒再提交（素材模式连着快速提交会被 Flow 以「异常活动」拦下）
     const gapMs = lastSubmitAt + minGapSec * 1000 - Date.now();
     if (gapMs > 0) { log(shotId, `waiting ${Math.round(gapMs / 1000)}s before submit`); await page.waitForTimeout(gapMs); }
+      if (run.plan) {
+        const latest = JSON.parse(fs.readFileSync(`${dir}/storyboards/${chPad}.json`, 'utf8'));
+        const latestScenes = JSON.parse(fs.readFileSync(path.join(dir, 'scenes.json'), 'utf8'));
+        const current = auditShotContinuity(latest, latestScenes).runs.find((item) => item.firstShotId === run.firstShotId);
+        if (!current?.plan || JSON.stringify(current.plan) !== JSON.stringify(run.plan)
+          || JSON.stringify(current.shots) !== JSON.stringify(run.shots)
+          || JSON.stringify(current.state) !== JSON.stringify(run.state)) {
+          throw new Error(`${run.firstShotId}: 分镜在准备提交时变更，请重新读取本场`);
+        }
+        const approval = requireContinuityApproval(approvalOptions(current));
+        if (approval.fingerprint !== approvedRuns.get(run.firstShotId) || continuityFileHash(kfPath) !== keyframeHash) {
+          throw new Error(`${shotId}: 首帧或场次审看版本已经变更，请重新准备素材`);
+        }
+      }
       const seen = new Set(await renderGalleryVideos());
       // 画廊最新的卡片永远排在最前：记下提交前前几张的标签，提交后序列整体后移一张，最前面那张就是本次生成的结果（失败卡或成片）
       const labelsBefore = await topLabels();
@@ -467,6 +511,9 @@ try {
             continue;
           }
           fs.renameSync(candidate, outPath);
+          if (run.plan) fs.writeFileSync(`${outPath}.continuity.json`, JSON.stringify({
+            shotId, keyframeHash, videoHash: continuityFileHash(outPath), fingerprint: approvedRuns.get(run.firstShotId),
+          }, null, 2));
           log(shotId, 'DOWNLOADED', path.basename(outPath), buf.length, 'bytes | frame0 match', frame0.toFixed(2));
           done = true;
           break;

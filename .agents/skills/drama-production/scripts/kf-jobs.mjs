@@ -2,10 +2,10 @@
 // 按场景批量出 16:9 首帧：为指定场景的每个分镜拼首帧提示词 + 参考图清单，产出 imagegen-batch.mjs 的 jobs.json。
 // 提示词 = composeShotPrompt（风格/环境/角色/道具/景别/运镜/画面描述）+「镜头起始画面」补充 + 单幅画面约束；
 // 参考图 = 场景状态空镜 + characterIds 各造型定妆图 + propIds 道具图（Codex image_gen 最多 5 张，超出直接报错）。
-// 用法：node kf-jobs.mjs --slug <slug> --chapter <n> --scene <SCxx> --out <jobs.json> [--overrides <json>] [--work-dir <dir>]
+// 用法：node kf-jobs.mjs --slug <slug> --chapter <n> (--run <首镜 ID> | --scene <SCxx>) --out <jobs.json>
 //   overrides.json 按镜号覆盖：{ "S02-01": { chars: ["CHAR_01"] | "none", noEnv, noSceneRef, noVfx, extra: "…", refs: ["<abs path>"] | "none",
 //                                 noContinuity: true, anchor: "<SHOT_ID>" | "none", anchorPath: "<abs path>" } }
-//   延续参考（continuity）：默认把同场景、同场景状态的前一镜首帧作为第一张参考图，并在提示词末尾加「光照与人物延续」约束；
+//   有场次计划时第一张参考图固定为本场基准镜，紧邻前镜用于接动作与视线。旧分镜沿用紧邻前镜作为延续参考。
 //   --work-dir 里已有 <镜号>-kf.png 时优先用它（链式重出：前一镜刚重出的首帧立即成为后一镜的参考）。
 //   chars 覆盖只影响提示词与参考图（保留该镜原有的造型绑定），不改分镜数据。
 import fs from 'node:fs';
@@ -13,6 +13,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { composeShotPrompt } from '../../../../webasset/lib/drama-server.mjs';
+import { auditShotContinuity, sceneGenerationOrder, shotContinuityText } from '../../../../webasset/lib/drama-shot-continuity.mjs';
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(SCRIPT_DIR, '../../../..');
@@ -28,6 +29,8 @@ const { values } = parseArgs({
     slug: { type: 'string' },
     chapter: { type: 'string' },
     scene: { type: 'string' },
+    run: { type: 'string' },
+    'data-root': { type: 'string' },
     out: { type: 'string' },
     overrides: { type: 'string' },
     'work-dir': { type: 'string' },
@@ -35,13 +38,13 @@ const { values } = parseArgs({
     'no-continuity': { type: 'boolean', default: false },
   },
 });
-if (!values.slug || !values.chapter || !values.scene || !values.out) {
-  fail('Usage: node kf-jobs.mjs --slug <slug> --chapter <n> --scene <SCxx> --out <jobs.json> [--overrides <json>] [--work-dir <dir>] [--shots S02-01,S02-02] [--no-continuity]');
+if (!values.slug || !values.chapter || !(values.scene || values.run) || !values.out) {
+  fail('Usage: node kf-jobs.mjs --slug <slug> --chapter <n> (--run <firstShotId> | --scene <SCxx>) --out <jobs.json> [--overrides <json>] [--work-dir <dir>] [--shots S02-01,S02-02] [--no-continuity]');
 }
 
 const chapterId = Number(values.chapter);
 const chPad = String(chapterId).padStart(3, '0');
-const dir = path.join(REPO_ROOT, 'webasset', 'data', 'drama', values.slug);
+const dir = path.join(values['data-root'] || path.join(REPO_ROOT, 'webasset/data/drama'), values.slug);
 const readJson = (file, fallback) => (fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : fallback);
 const storyboard = readJson(path.join(dir, 'storyboards', `${chPad}.json`), null);
 if (!storyboard) fail(`Storyboard not found: ${path.join(dir, 'storyboards', `${chPad}.json`)}`);
@@ -51,7 +54,7 @@ const scenes = readJson(path.join(dir, 'scenes.json'), []);
 const props = readJson(path.join(dir, 'props.json'), []);
 const overrides = values.overrides ? JSON.parse(fs.readFileSync(values.overrides, 'utf8')) : {};
 const only = values.shots ? new Set(values.shots.split(',').map((s) => s.trim()).filter(Boolean)) : null;
-const workDir = path.resolve(values['work-dir'] || path.join(osTmpDir(), `hgame-kf-${values.slug}-${chPad}-${values.scene}`));
+const workDir = path.resolve(values['work-dir'] || path.join(osTmpDir(), `hgame-kf-${values.slug}-${chPad}-${values.run || values.scene}`));
 fs.mkdirSync(workDir, { recursive: true });
 
 function osTmpDir() {
@@ -65,92 +68,99 @@ const variantRef = (charId, variantId) => {
   const v = (ch?.variants || []).find((x) => x.id === variantId) || ch?.variants?.[0];
   return v?.sixViewUrl || v?.refImageUrl || '';
 };
-const sceneStateRef = (shot) => {
-  const [locId, stateId] = String(shot.sceneStateId || '').split(':');
-  const scene = scenes.find((s) => s.id === locId || s.id === storyboard.scenes?.find((x) => x.id === shot.sceneId)?.locationId);
-  const state = (scene?.states || []).find((st) => st.id === stateId) || scene?.states?.[0];
-  return state?.refImageUrl || '';
-};
-
-const shotList = storyboard.shots.filter((s) => s.sceneId === values.scene);
+const { runs, issues } = auditShotContinuity(storyboard, scenes);
+if (issues.length) fail(issues.map((item) => `${item.from} → ${item.to}: ${item.message}`).join('\n'));
+const selectedRun = runs.find((run) => run.firstShotId === values.run);
+if (values.run && !selectedRun?.plan) fail(`${values.run}: 缺少连续场计划`);
+const shotList = selectedRun ? sceneGenerationOrder(selectedRun) : storyboard.shots.filter((s) => s.sceneId === values.scene);
+if (!shotList.length || (only && [...only].some((id) => !shotList.some((shot) => shot.id === id)))) {
+  fail('所选范围找不到指定分镜');
+}
+const runByShot = new Map(runs.flatMap((run) => run.shots.map((shot) => [shot.id, run])));
+const stagedFile = (id) => path.join(workDir, `${id}-kf.png`);
 const kfFile = (id) => {
-  const staged = path.join(workDir, `${id}-kf.png`);
+  const staged = stagedFile(id);
   if (fs.existsSync(staged)) return staged;
   const target = storyboard.shots.find((s) => s.id === id);
-  return toFile(target?.keyframeUrl) || '';
+  const registered = toFile(target?.keyframeUrl);
+  return registered && fs.existsSync(registered) ? registered : '';
 };
-// 延续参考：同场景、同场景状态里最近的「前一镜」（必须在本次 --shots 范围内或已登记首帧）。
-const resolveAnchor = (shot, ov) => {
+const anchorOf = (shot) => {
+  if (!shot) return null;
+  const file = kfFile(shot.id);
+  return file ? { shot, file, source: file === stagedFile(shot.id) ? 'staged' : 'registered' } : null;
+};
+const resolveAnchor = (shot, ov, run) => {
+  if (run.plan && (ov.anchorPath || ov.anchor && ov.anchor !== 'none')) {
+    fail(`${shot.id}: 连续场使用场次基准和紧邻镜头，请在连续场计划中调整基准镜`);
+  }
   if (ov.anchorPath) return { shot: null, file: path.resolve(ov.anchorPath), source: 'override' };
   if (ov.anchor === 'none' || ov.noContinuity || values['no-continuity']) return null;
   if (ov.anchor) {
     const target = storyboard.shots.find((s) => s.id === ov.anchor);
     if (!target) fail(`${shot.id}: anchor shot not found: ${ov.anchor}`);
-    const file = kfFile(ov.anchor);
-    if (file) return { shot: target, file, source: fs.existsSync(path.join(workDir, `${ov.anchor}-kf.png`)) ? 'staged' : 'registered' };
+    const anchor = anchorOf(target);
+    if (anchor) return anchor;
     fail(`${shot.id}: anchor ${ov.anchor} has no keyframe yet`);
   }
-  const idx = shotList.indexOf(shot);
-  for (let i = idx - 1; i >= 0; i--) {
-    const prev = shotList[i];
-    if (prev.sceneStateId !== shot.sceneStateId) continue;
-    const file = kfFile(prev.id);
-    if (file) return { shot: prev, file, source: fs.existsSync(path.join(workDir, `${prev.id}-kf.png`)) ? 'staged' : 'registered' };
-  }
-  return null;
+  if (run.plan?.anchorShotId === shot.id) return null;
+  return anchorOf(run.shots[run.shots.indexOf(shot) - 1]);
 };
 // 人物延续参考：同场景状态里最近的一张「特写/近景/中景」且与本镜有共同角色，用来稳住面孔（全景里的人脸太小带不动）。
-const castOf = (sh) => new Set((sh?.characterIds || []).map((b) => (typeof b === 'string' ? b : b?.characterId)));
 // 造型也必须相同：同一角色的年轻/暮年等不同造型互不当面孔参考（否则前一造型的发型会被带进后一造型）。
 const lookOf = (b) => (typeof b === 'string' ? `${b}:v_default` : b ? `${b.characterId}:${b.variantId || 'v_default'}` : '');
 const looksOf = (sh) => new Set((sh?.characterIds || []).map(lookOf));
-const resolveIdentityAnchor = (shot, bindings, anchor) => {
+const resolveIdentityAnchor = (shot, bindings, anchor, run) => {
   if (values['no-continuity']) return null;
   const looks = new Set(bindings.map(lookOf));
-  const idx = shotList.indexOf(shot);
+  const idx = run.shots.indexOf(shot);
   for (let i = idx - 1; i >= 0; i--) {
-    const prev = shotList[i];
-    if (prev.sceneStateId !== shot.sceneStateId || !/^(特写|近景|中景)$/u.test(prev.shotType || '')) continue;
+    const prev = run.shots[i];
+    if (!/^(特写|近景|中景)$/u.test(prev.shotType || '')) continue;
     if (![...looksOf(prev)].some((look) => looks.has(look))) continue;
     const file = kfFile(prev.id);
     if (file) return file === anchor?.file ? null : { shot: prev, file };
   }
   return null;
 };
-const stateLighting = (shot) => {
-  const [locId, stateId] = String(shot.sceneStateId || '').split(':');
-  const scene = scenes.find((x) => x.id === locId || x.id === storyboard.scenes?.find((y) => y.id === shot.sceneId)?.locationId);
-  const state = (scene?.states || []).find((st) => st.id === stateId) || scene?.states?.[0];
-  return String(state?.lighting || '').trim();
-};
 
 const jobs = [];
 const warnings = [];
 for (const shot of shotList.filter((s) => !only || only.has(s.id))) {
   const ov = overrides[shot.id] || {};
+  const run = runByShot.get(shot.id);
+  const masterShot = run.plan && run.shots.find((item) => item.id === run.plan.anchorShotId);
+  const master = masterShot && masterShot !== shot ? anchorOf(masterShot) : null;
+  if (masterShot && masterShot !== shot && !master) fail(`${shot.id}: 请先生成基准镜 ${masterShot.id}（kf-chain --run ${run.firstShotId}）`);
   const bindings = ov.chars === 'none'
     ? []
     : Array.isArray(ov.chars)
       ? ov.chars.map((id) => ({ characterId: id, variantId: (shot.characterIds || []).find((b) => b.characterId === id)?.variantId || 'v_default' }))
-      : shot.characterIds || [];
-  const locationId = storyboard.scenes?.find((x) => x.id === shot.sceneId)?.locationId;
+      : (shot.characterIds || []).map((binding) => typeof binding === 'string' ? { characterId: binding } : binding);
+  const locationId = run.scene?.id || run.section?.locationId;
+  const sceneStateId = run.state ? `${locationId}:${run.state.id}` : shot.sceneStateId;
   let prompt = [
     composeShotPrompt({
       project,
-      shot: { ...shot, characterIds: bindings, locationId, vfxCue: ov.noVfx ? '' : shot.vfxCue },
+      shot: { ...shot, characterIds: bindings, locationId, sceneStateId, vfxCue: ov.noVfx ? '' : shot.vfxCue },
       characters,
       scenes: ov.noEnv ? [] : scenes,
       props,
       chapterId,
+      continuity: shotContinuityText(run, shot.id, 'keyframes'),
     }),
     ov.extra || '',
   ].filter(Boolean).join('；');
-  const anchor = resolveAnchor(shot, ov);
-  const identity = anchor ? resolveIdentityAnchor(shot, bindings, anchor) : null;
-  if (anchor) {
+  const anchor = resolveAnchor(shot, ov, run);
+  const identity = anchor ? resolveIdentityAnchor(shot, bindings, anchor, run) : null;
+  if (master) {
+    prompt += `；第一张图是本连续场的基准镜「${master.shot.id}」，沿用其空间地标、实际光源位置、色温和曝光；人物与机位按本镜计划`;
+    if (anchor && anchor.file !== master.file) prompt += `；第二张图是紧邻前镜「${anchor.shot.id}」，用于衔接姿态、视线和道具状态。灯位和空间结构以第一张图为准`;
+  }
+  if (anchor && !master) {
     const prevCast = new Set((anchor.shot?.characterIds || []).map((b) => (typeof b === 'string' ? b : b?.characterId)));
     const shared = bindings.some((b) => prevCast.has(b.characterId));
-    const lighting = stateLighting(shot);
+    const lighting = String(run.state?.lighting || '').trim();
     prompt += '；' + [
       `光照与色调严格延续参考图里的前一镜头${anchor.shot ? `「${anchor.shot.id}」` : ''}（同一时刻、同一地点、同一光位与色温${lighting ? `：${lighting}` : ''}），不要重新设计光位，不要美颜打光、不要改变曝光`,
       (shared
@@ -160,8 +170,9 @@ for (const shot of shotList.filter((s) => !only || only.has(s.id))) {
   }
   prompt += '；只输出单幅完整电影画面，不要分格、拼贴或多画面排版';
 
-  // 参考图优先级（上限 5 张）：延续参考 > 人物延续参考 > 角色定妆 > 场景参考 > 道具 > 额外 refs。
-  const groups = { anchor: [], identity: [], char: [], scene: [], prop: [], extra: [] };
+  // 延续镜次遵循连续场分组，计划中的基准镜和紧邻前镜占据最前面的参考位。
+  const groups = { master: [], anchor: [], identity: [], char: [], scene: [], prop: [], extra: [] };
+  if (master) groups.master.push(master.file);
   if (anchor) groups.anchor.push(anchor.file);
   if (identity) groups.identity.push(identity.file);
   for (const b of bindings) {
@@ -169,7 +180,7 @@ for (const shot of shotList.filter((s) => !only || only.has(s.id))) {
     if (file) groups.char.push(file); else warnings.push(`${shot.id}: no ref for ${b.characterId}`);
   }
   if (!ov.noSceneRef) {
-    const file = toFile(sceneStateRef(shot));
+    const file = toFile(run.state?.refImageUrl);
     if (file) groups.scene.push(file); else warnings.push(`${shot.id}: no scene ref image`);
   }
   for (const pid of shot.propIds || []) {
@@ -179,7 +190,10 @@ for (const shot of shotList.filter((s) => !only || only.has(s.id))) {
   for (const ref of ov.refs || []) groups.extra.push(path.resolve(ref));
   const refs = [];
   const seen = new Set();
-  for (const key of ['anchor', 'identity', 'char', 'scene', 'prop', 'extra']) {
+  const priority = run.plan
+    ? ['master', 'anchor', 'char', 'scene', 'prop', 'identity', 'extra']
+    : ['anchor', 'identity', 'char', 'scene', 'prop', 'extra'];
+  for (const key of priority) {
     for (const file of groups[key]) {
       if (seen.has(file)) continue;
       if (refs.length >= 5) { warnings.push(`${shot.id}: dropped ${key} ref (limit 5): ${path.basename(file)}`); continue; }
@@ -190,10 +204,15 @@ for (const shot of shotList.filter((s) => !only || only.has(s.id))) {
 
   const promptFile = path.join(workDir, `${shot.id}-kf-prompt.txt`);
   fs.writeFileSync(promptFile, prompt);
-  jobs.push({ tag: shot.id, promptFile, out: path.join(workDir, `${shot.id}-kf.png`), refs, ...(anchor ? { anchor: { shotId: anchor.shot?.id || '', file: anchor.file, source: anchor.source } } : {}), ...(identity ? { identity: identity.shot.id } : {}) });
+  jobs.push({
+    tag: shot.id, promptFile, out: stagedFile(shot.id), refs,
+    ...(master ? { master: { shotId: master.shot.id, file: master.file, source: master.source } } : {}),
+    ...(anchor ? { anchor: { shotId: anchor.shot?.id || '', file: anchor.file, source: anchor.source } } : {}),
+    ...(identity ? { identity: identity.shot.id } : {}),
+  });
   console.log(`${shot.id}: refs=${refs.length} promptChars=${prompt.length}${anchor ? ` anchor=${anchor.shot?.id || path.basename(anchor.file)}(${anchor.source})` : ' anchor=none'}${identity ? ` identity=${identity.shot.id}` : ''}`);
 }
 fs.mkdirSync(path.dirname(path.resolve(values.out)), { recursive: true });
 fs.writeFileSync(values.out, JSON.stringify(jobs, null, 2));
 for (const warning of warnings) console.warn(`[warn] ${warning}`);
-console.log(JSON.stringify({ ok: true, scene: values.scene, jobs: jobs.length, out: path.resolve(values.out), workDir }, null, 2));
+console.log(JSON.stringify({ ok: true, scene: values.scene, run: values.run, jobs: jobs.length, out: path.resolve(values.out), workDir }, null, 2));
