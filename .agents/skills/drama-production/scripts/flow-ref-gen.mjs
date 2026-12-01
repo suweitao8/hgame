@@ -1,0 +1,423 @@
+// 参考图模式出片：第 1 张素材是本镜首帧，后面依次挂角色定妆图（--props 再挂道具图），提示词写清每张图的用途，再接本镜 motionPrompt。
+// 用法：node flow-ref-gen.mjs --slug <slug> --chapter <n> --shots S01-01,S01-01B [--out-dir <dir>] [--props] [--project-url <url>] [--dry-run]
+//   串行：一次只提交一镜，认领「提交后新出现的第一条成片」；每张素材上传后都与本地文件做像素比对，挂错就撤掉重试。
+//   --dry-run 只走到「设好素材模式、挂好素材、填好提示词」为止，不点生成。出完把页面恢复成「帧 · Omni 1.2 Flash · 360p」。
+//   素材只用普通图片：不要用 Flow「角色」库里的角色当素材（2026-12-01 实测会被 Flow 以「异常活动」拦截）。
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import { planFlowShot } from '../../../../webasset/lib/drama-shot-timing.mjs';
+import { extractGray, pearson } from '../../../../webasset/lib/drama-kf-match.mjs';
+
+const CHIP_MIN_MATCH = 0.7; // 芯片缩略图与本地文件的相关系数下限（与 flow-gen 一致）
+const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
+const REPO_ROOT = path.resolve(SCRIPT_DIR, '../../../..');
+const arg = (name, fallback = '') => { const at = process.argv.indexOf(`--${name}`); return at >= 0 ? process.argv[at + 1] : fallback; };
+const projectUrl = arg('project-url');
+const slug = arg('slug');
+const chapter = arg('chapter');
+const shotIds = arg('shots').split(',').map((item) => item.trim()).filter(Boolean);
+const withProps = process.argv.includes('--props');
+const dryRun = process.argv.includes('--dry-run');
+const dir = path.join(REPO_ROOT, 'webasset', 'data', 'drama', slug);
+const chPad = String(chapter).padStart(3, '0');
+const outDir = path.resolve(arg('out-dir') || path.join(dir, 'media', 'flow-downloads'));
+if (!slug || !chapter || !shotIds.length) {
+  console.error('Usage: node flow-ref-gen.mjs --slug <slug> --chapter <n> --shots S01-01,S01-01B [--out-dir <dir>] [--props] [--project-url <url>] [--dry-run]');
+  process.exit(1);
+}
+fs.mkdirSync(outDir, { recursive: true });
+
+const sb = JSON.parse(fs.readFileSync(`${dir}/storyboards/${chPad}.json`, 'utf8'));
+const characters = JSON.parse(fs.readFileSync(`${dir}/characters.json`, 'utf8'));
+const charList = Array.isArray(characters) ? characters : (characters.characters || characters.items || []);
+const localFile = (url) => path.join(dir, String(url || '').replace(/^\/files\/drama\/[^/]+\//, ''));
+const sheetOf = (binding) => {
+  const ch = charList.find((item) => item.id === binding.characterId);
+  const variant = (ch?.variants || []).find((item) => item.id === binding.variantId) || ch?.variants?.[0];
+  const url = variant?.sixViewUrl || variant?.refImageUrl || '';
+  return url ? { name: ch?.name || binding.characterId, file: localFile(url), url } : null;
+};
+const propOf = (propId) => {
+  const file = path.join(dir, 'media', `prop-${propId}.png`);
+  const props = JSON.parse(fs.readFileSync(`${dir}/props.json`, 'utf8'));
+  const list = Array.isArray(props) ? props : (props.props || props.items || []);
+  return fs.existsSync(file) ? { name: list.find((item) => item.id === propId)?.name || propId, file } : null;
+};
+const genderWord = (binding) => (/女儿|女孩|女子|妇人|妻|母|娘|姬|仙子|女/.test(sheetOf(binding)?.name || '') ? 'her' : 'his');
+
+// 与 flow-gen.mjs 共用同一把 Flow 标签页锁；持有者已退出就接管
+const lockPath = path.join(os.tmpdir(), 'hgame-flow-gen-http___127_0_0_1_9222.lock');
+const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (error) { return error.code === 'EPERM'; } };
+for (const deadline = Date.now() + 10 * 60000; ; ) {
+  try {
+    fs.writeFileSync(lockPath, JSON.stringify({ pid: process.pid, since: new Date().toISOString() }), { flag: 'wx' });
+    break;
+  } catch (error) {
+    if (error.code !== 'EEXIST') throw error;
+    let holder = null;
+    try { holder = JSON.parse(fs.readFileSync(lockPath, 'utf8')).pid; } catch { holder = null; }
+    if (!holder || !alive(holder)) { try { fs.unlinkSync(lockPath); } catch { /* removed */ } continue; }
+    if (Date.now() > deadline) throw new Error(`Flow tab locked by pid ${holder}`);
+    await new Promise((resolve) => setTimeout(resolve, 3000));
+  }
+}
+const releaseLock = () => { try { if (JSON.parse(fs.readFileSync(lockPath, 'utf8')).pid === process.pid) fs.unlinkSync(lockPath); } catch { /* gone */ } };
+process.on('exit', releaseLock);
+for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(signal, () => { releaseLock(); process.exit(130); });
+
+const T0 = Date.now();
+const log = (...parts) => console.log(`${String(Math.round((Date.now() - T0) / 1000)).padStart(4)}s`, ...parts);
+const cleanText = (text) => String(text || '').replace(/\s+/g, ' ').trim();
+
+const require = createRequire(path.join(REPO_ROOT, 'package.json'));
+const { chromium } = require('playwright-core');
+const browser = await chromium.connectOverCDP('http://127.0.0.1:9222');
+const page = browser.contexts().flatMap((c) => c.pages()).find((p) => p.url().includes('flow.google.com/project/'));
+if (!page) { console.error('no flow.google.com/project tab; open one first'); process.exit(1); }
+if (projectUrl && !page.url().includes(projectUrl)) { await page.goto(projectUrl, { waitUntil: 'domcontentloaded' }); await page.waitForTimeout(2500); }
+await page.bringToFront();
+
+const dismissOverlays = async () => {
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(250);
+  const backdrop = page.locator('.cdk-overlay-backdrop').first();
+  if (await backdrop.isVisible().catch(() => false)) { await backdrop.click({ force: true }); await page.waitForTimeout(250); }
+};
+const barInfo = () => page.evaluate(() => {
+  const clean = (t) => String(t || '').replace(/\s+/g, ' ').trim();
+  const tb = document.querySelector('[role="textbox"]');
+  let bar = tb;
+  for (let k = 0; k < 7 && bar?.parentElement; k++) { bar = bar.parentElement; if ([...bar.querySelectorAll('button')].length >= 3) break; }
+  const imgs = [...bar.querySelectorAll('img')].filter((i) => i.getBoundingClientRect().width > 20);
+  const buttons = [...bar.querySelectorAll('button')].map((b) => `${clean(b.innerText) || b.getAttribute('aria-label') || '(icon)'}`).filter((t) => t !== '(icon)');
+  return { chips: imgs.map((i) => i.currentSrc || i.src || ''), buttons, text: clean(bar.innerText).slice(0, 200) };
+});
+const clearBar = async () => {
+  await dismissOverlays();
+  const clearBtn = page.locator('button[aria-label="清除提示"]').first();
+  if (await clearBtn.isVisible().catch(() => false)) { await clearBtn.click({ force: true }).catch(() => {}); await page.waitForTimeout(400); }
+  const tb = page.locator('[role="textbox"]').first();
+  await tb.click().catch(() => {});
+  await page.keyboard.press('Control+A');
+  await page.keyboard.press('Backspace');
+  for (let i = 0; i < 8; i++) {
+    const target = await page.evaluate(() => {
+      const tb = document.querySelector('[role="textbox"]');
+      let bar = tb;
+      for (let k = 0; k < 7 && bar?.parentElement; k++) { bar = bar.parentElement; if ([...bar.querySelectorAll('button')].length >= 3) break; }
+      if (!bar) return null;
+      // 只认提示栏里芯片上的小叉 / 「移除」按钮，别碰别的
+      const b = [...bar.querySelectorAll('button')].find((x) => (x.innerText || '').trim() === 'cancel' || /^(移除|删除|close)$/.test(x.getAttribute('aria-label') || ''));
+      if (!b || b.getBoundingClientRect().width === 0) return null;
+      const r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+    });
+    if (!target) break;
+    await page.mouse.click(target.x, target.y);
+    await page.waitForTimeout(300);
+  }
+  const info = await barInfo();
+  if (info.chips.length) throw new Error(`prompt bar still holds ${info.chips.length} chip(s) after clearing`);
+};
+
+const settingsBtn = () => page.locator('button[aria-label="设置触发器"]').first();
+const openSettings = async () => {
+  await dismissOverlays();
+  await page.locator('[role="textbox"]').click().catch(() => {});
+  await page.waitForTimeout(300);
+  await settingsBtn().click();
+  await page.locator('.cdk-overlay-pane [role="radio"]').first().waitFor({ state: 'visible', timeout: 10000 });
+};
+const toggle = async (regex) => {
+  const btn = page.locator('.cdk-overlay-pane button[role="radio"]').filter({ hasText: regex }).first();
+  await btn.waitFor({ state: 'visible', timeout: 6000 });
+  if ((await btn.getAttribute('aria-checked')) !== 'true') { await btn.click(); await page.waitForTimeout(450); }
+};
+// 设置：视频 → 模型 → 输入方式 → 画幅 → 分辨率 → 时长 → x1；返回面板上的点数与实际时长
+const ensureVideoSettings = async ({ wantModel = 'Omni 1.2 Flash', wantMode = '素材', wantResolution = '360p', seconds = 8 }) => {
+  await openSettings();
+  await toggle(/videocam\s*视频|^视频$/);
+  await page.waitForTimeout(500);
+  if (!(await page.locator('.cdk-overlay-pane [role="radio"]').first().isVisible().catch(() => false))) await openSettings();
+  const modelBtn = page.locator('.cdk-overlay-pane button').filter({ hasText: /Flash|Veo|Omni/i }).first();
+  const currentModel = cleanText(await modelBtn.innerText()).replace(/\s*arrow_drop_down$/, '');
+  if (!currentModel.startsWith(wantModel)) {
+    await modelBtn.click();
+    await page.waitForTimeout(900);
+    await page.locator('.cdk-overlay-pane button').filter({ hasText: new RegExp(wantModel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')) }).last().click();
+    await page.waitForTimeout(1500);
+    await openSettings();
+    await toggle(/videocam\s*视频|^视频$/);
+  }
+  await toggle(wantMode === '素材' ? /素材/ : /crop_free\s*帧|^帧$/);
+  await toggle(/16:9/);
+  const available = await page.locator('.cdk-overlay-pane button[role="radio"]').filter({ hasText: /^\s*\d+p/ }).allInnerTexts();
+  const resolution = available.some((text) => text.includes(wantResolution)) ? wantResolution : (available[0] || '').trim().split(/\s/)[0];
+  if (resolution) await toggle(new RegExp(`^${resolution}`));
+  await toggle(/^x1$/);
+  const slider = page.locator('.cdk-overlay-pane input[type="range"]').first();
+  await slider.waitFor({ state: 'visible', timeout: 6000 });
+  const max = Number(await slider.getAttribute('max')) || 12;
+  const duration = Math.min(seconds, max + 3);
+  await slider.fill(String(duration - 3));
+  await page.waitForTimeout(300);
+  const paneText = cleanText(await page.locator('.cdk-overlay-pane').first().innerText());
+  if (!paneText.includes(`${duration} 秒`)) throw new Error(`duration not applied: ${paneText.slice(0, 200)}`);
+  const cost = Number(paneText.match(/生成将消耗\s*(\d+)\s*个点数/)?.[1] || 0);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(400);
+  const bar = await barInfo();
+  const inMode = wantMode === '素材' ? bar.buttons.includes('add') : bar.buttons.includes('开始');
+  if (!inMode) throw new Error(`prompt bar is not in ${wantMode} mode after settings: ${JSON.stringify(bar.buttons)}`);
+  return { cost, resolution, duration, model: wantModel || currentModel };
+};
+
+// 素材：在「添加素材」弹层里按文件名找「图片」条目；没有就上传，等缩略图出来，点选后「添加到提示」
+const PICKER_TEXT = '添加到提示';
+const pickerItem = (name) => page.evaluate((fileName) => {
+  const clean = (t) => String(t || '').replace(/[\u200b-\u200d\ufeff\u00ad]/g, '').replace(/\s+/g, ' ').trim();
+  const pane = [...document.querySelectorAll('.cdk-overlay-pane')].find((p) => (p.innerText || '').includes('添加到提示'));
+  if (!pane) return null;
+  const rows = [...pane.querySelectorAll('button.asset-item, button, [role="option"]')].filter((el) => clean(el.innerText).includes(fileName) && /图片/.test(clean(el.innerText)));
+  const item = rows.find((el) => !/正在上传/.test(clean(el.innerText)));
+  const uploading = rows.find((el) => /正在上传/.test(clean(el.innerText)));
+  if (!item) return { found: false, uploading: Boolean(uploading) };  const img = item.querySelector('img');
+  const bigImg = [...pane.querySelectorAll('img')].find((candidate) => candidate.getBoundingClientRect().width > 120);
+  const rect = item.getBoundingClientRect();
+  return { found: true, uploading: Boolean(uploading), selected: item.getAttribute('aria-selected') === 'true', thumbLoaded: Boolean(img && img.complete && img.naturalWidth > 0), thumb: img ? (img.currentSrc || img.src || '') : '', big: bigImg ? (bigImg.currentSrc || bigImg.src || '') : '', x: rect.x + rect.width / 2, y: rect.y + rect.height / 2, text: clean(item.innerText).slice(0, 60) };
+}, name).catch(() => null);
+const sameMediaUrl = (a, b) => { const key = (u) => String(u || '').split('=')[0]; return Boolean(key(a)) && key(a) === key(b); };
+const addIngredient = async (file) => {
+  const fileName = path.basename(file);
+  const before = (await barInfo()).chips.length;
+  await page.locator('button[aria-label="在提示框中添加素材"]').first().click();
+  const picker = page.locator('.cdk-overlay-pane').filter({ hasText: new RegExp(PICKER_TEXT) }).first();
+  await picker.waitFor({ state: 'visible', timeout: 8000 });
+  await page.waitForTimeout(1500);
+  const openPicker = async () => {
+    await dismissOverlays();
+    await page.locator('button[aria-label="在提示框中添加素材"]').first().click();
+    await picker.waitFor({ state: 'visible', timeout: 8000 });
+    await page.waitForTimeout(800);
+  };
+  const upload = async () => {
+    if (!(await picker.isVisible().catch(() => false))) await openPicker();
+    const uploadBtn = picker.locator('button').filter({ hasText: /上传媒体/ }).first();
+    await uploadBtn.waitFor({ state: 'visible', timeout: 8000 });
+    const [fileChooser] = await Promise.all([page.waitForEvent('filechooser', { timeout: 10000 }), uploadBtn.click()]);
+    await fileChooser.setFiles(file);
+    log('upload started', fileName);
+  };
+  // 每次都重新上传：同名条目可能是旧版（重出首帧后文件名不变），只认最新那条
+  await upload();
+  const deadline = Date.now() + 3 * 60000;
+  let item = null;
+  let uploadedAt = 0;
+  let lastUploadAt = Date.now();
+  let sawUploading = false;
+  while (Date.now() < deadline) {
+    item = await pickerItem(fileName);
+    if (item?.uploading) { sawUploading = true; uploadedAt = Date.now(); }
+    // 必须先看到本次上传的「正在上传」条目、再等它传完出缩略图；否则拿到的可能是库里的旧同名图
+    if (sawUploading && item?.found && item.thumbLoaded && !item.uploading) break;
+    if (!sawUploading && Date.now() - lastUploadAt > 20000) { await upload(); lastUploadAt = Date.now(); }
+    if (sawUploading && item?.found && !item.thumbLoaded && !item.uploading && Date.now() - uploadedAt > 8000) { await openPicker(); uploadedAt = Date.now(); }
+    await page.waitForTimeout(1000);
+  }
+  if (!item?.found || !item.thumbLoaded) throw new Error(`ingredient ${fileName} did not finish uploading (found=${item?.found} thumb=${item?.thumbLoaded})`);
+  // 芯片像素比对：提示栏最后一张芯片 vs 本地文件（128×72 灰度相关；同图 >0.9，不同图 <0.6）
+  // 芯片刚挂上有进场动画、图可能还没解码完，所以最多等 10 秒取能画出来的那次
+  const lastChipMatch = async (file) => {
+    const drawLastChip = () => page.evaluate(() => {
+      const tb = document.querySelector('[role="textbox"]');
+      let bar = tb;
+      for (let k = 0; k < 6 && bar?.parentElement; k++) bar = bar.parentElement;
+      const img = [...bar.querySelectorAll('img')].filter((i) => i.getBoundingClientRect().width > 20).pop();
+      if (!img || !img.complete || !img.naturalWidth) return null;
+      try {
+        const canvas = document.createElement('canvas'); canvas.width = 128; canvas.height = 72;
+        const ctx = canvas.getContext('2d'); ctx.drawImage(img, 0, 0, 128, 72);
+        const data = ctx.getImageData(0, 0, 128, 72).data; const gray = new Array(data.length / 4);
+        let variance = 0;
+        for (let i = 0; i < gray.length; i++) { gray[i] = 0.299 * data[i * 4] + 0.587 * data[i * 4 + 1] + 0.114 * data[i * 4 + 2]; variance += gray[i] * gray[i]; }
+        if (variance === 0) return null; // 画出来是全黑，图还没就绪
+        return { gray };
+      } catch { return null; }
+    });
+    const local = extractGray(file);
+    const by = Date.now() + 10000;
+    let best = -1;
+    while (Date.now() < by) {
+      const chip = await drawLastChip();
+      if (chip) {
+        const score = pearson(chip.gray, local);
+        if (Number.isFinite(score)) best = Math.max(best, score);
+        if (best >= 0) break;
+      }
+      await page.waitForTimeout(500);
+    }
+    return best;
+  };
+  // 点中这一条，再点「添加到提示」直到弹层关闭；以提示栏里多出一张芯片为准（没选中时弹层也会关，但不会挂芯片）。
+  const clickAddUntilClosed = async () => {
+    const addBy = Date.now() + 60000;
+    while (Date.now() < addBy && await picker.isVisible().catch(() => false)) {
+      const target = await page.evaluate((text) => {
+        const pane = [...document.querySelectorAll('.cdk-overlay-pane')].find((p) => (p.innerText || '').includes(text));
+        const button = pane && [...pane.querySelectorAll('button')].find((b) => new RegExp(text).test(b.innerText || ''));
+        if (!button || button.disabled) return null;
+        const r = button.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+      }, PICKER_TEXT).catch(() => null);
+      if (target) await page.mouse.click(target.x, target.y);
+      await page.waitForTimeout(1500);
+    }
+  };
+  const removeLastChip = async () => {
+    const target = await page.evaluate(() => {
+      const tb = document.querySelector('[role="textbox"]');
+      let bar = tb;
+      for (let k = 0; k < 7 && bar?.parentElement; k++) { bar = bar.parentElement; if ([...bar.querySelectorAll('button')].length >= 3) break; }
+      const b = [...(bar?.querySelectorAll('button') || [])].find((x) => (x.innerText || '').trim() === 'cancel' || /^(移除|删除|close)$/.test(x.getAttribute('aria-label') || ''));
+      if (!b || b.getBoundingClientRect().width === 0) return null;
+      const r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+    });
+    if (target) { await page.mouse.click(target.x, target.y); await page.waitForTimeout(600); }
+  };
+  let attached = false;
+  for (let attempt = 0; attempt < 6 && !attached; attempt++) {
+    if (attempt > 0 || !(await picker.isVisible().catch(() => false))) await openPicker();
+    item = (await pickerItem(fileName)) ?? item;
+    if (!item?.found || !item.thumbLoaded) { await page.waitForTimeout(1000); item = (await pickerItem(fileName)) ?? item; }
+    if (!item?.found) continue;
+    await page.mouse.click(item.x, item.y);
+    await page.waitForTimeout(1000);
+    await clickAddUntilClosed();
+    if (await picker.isVisible().catch(() => false)) throw new Error('picker did not close after 添加到提示');
+    await page.waitForTimeout(1200);
+    const count = (await barInfo()).chips.length;
+    if (count > before) {
+      // 多于一张就撤到只多一张
+      for (let k = count; k > before + 1; k--) await removeLastChip();
+      const score = await lastChipMatch(file);
+      if (score >= CHIP_MIN_MATCH) attached = true;
+      else { log('chip is not this file (match', score.toFixed(3), '), removing and retrying', fileName); await removeLastChip(); }
+    } else {
+      log('picker closed without adding a chip; retrying', fileName);
+    }
+  }
+  if (!attached) throw new Error(`could not attach ${fileName} (chips ${(await barInfo()).chips.length}, expected ${before + 1})`);
+  log('ingredient', before + 1, item.text, '| pixelMatch', (await lastChipMatch(file)).toFixed(3));
+  return before + 1;
+};
+
+// 画廊里渲染出来的 video 元素（懒加载：先悬停卡片）；排除提示栏里的素材
+const renderGalleryVideos = async () => {
+  await page.evaluate(() => window.scrollTo(0, 0)).catch(() => {});
+  for (const card of await page.evaluate(() => {
+    const tb = document.querySelector('[role="textbox"]');
+    let bar = tb;
+    for (let k = 0; k < 7 && bar?.parentElement; k++) { bar = bar.parentElement; if ([...bar.querySelectorAll('button')].length >= 3) break; }
+    return [...document.querySelectorAll('img[alt="生成的视频缩略图"], video')].map((el) => {
+      const r = el.getBoundingClientRect();
+      return { x: r.x, y: r.y, w: r.width, h: r.height, src: el.tagName === 'VIDEO' ? (el.currentSrc || el.src || '') : '', inBar: Boolean(bar && bar.contains(el)) };
+    }).filter((c) => c.w > 50 && c.h > 50 && c.y >= 0 && c.y < innerHeight * 0.75 && !c.inBar).slice(0, 8);
+  })) {
+    if (card.src) continue;
+    await page.mouse.move(card.x + card.w / 2, card.y + card.h / 2, { steps: 2 }).catch(() => {});
+    await page.waitForTimeout(250);
+  }
+  return page.evaluate(() => [...document.querySelectorAll('video')].map((v) => v.currentSrc || v.src || '').filter(Boolean));
+};
+const errorTiles = () => page.evaluate(() => [...document.querySelectorAll('flow-error-tile')].map((el) => String(el.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 200)));
+const restore = async () => {
+  try {
+    await clearBar();
+    const back = await ensureVideoSettings({ wantMode: '帧', seconds: 8 });
+    log('RESTORED', JSON.stringify(back));
+  } catch (error) {
+    log('RESTORE FAILED', String(error?.message || error).slice(0, 200));
+  }
+};
+
+const results = [];
+let blocked = '';
+try {
+  for (const shotId of shotIds) {
+    const shot = sb.shots.find((item) => item.id === shotId);
+    if (!shot) throw new Error(`shot ${shotId} not found`);
+    const kfPath = localFile(shot.keyframeUrl);
+    if (!fs.existsSync(kfPath)) throw new Error(`keyframe missing for ${shotId}: ${kfPath}`);
+    const sheets = (shot.characterIds || []).map(sheetOf).filter(Boolean);
+    for (const sheet of sheets) if (!fs.existsSync(sheet.file)) throw new Error(`character sheet missing: ${sheet.file}`);
+    const props = withProps ? (shot.propIds || []).map(propOf).filter(Boolean) : [];
+    const files = [kfPath, ...sheets.map((sheet) => sheet.file), ...props.map((prop) => prop.file)];
+    if (files.length > 3) log('WARN more than 3 references; Flow may reject or ignore extras:', files.map((f) => path.basename(f)).join(','));
+    // 提示词：先逐张说明用途，再接本镜 motionPrompt
+    const head = [
+      'Reference image 1 is the first frame of this shot: the video must begin on exactly this image — same framing, characters, positions, lighting and color grade — and continue from it.',
+      ...sheets.map((sheet, index) => `Reference image ${index + 2} is the character reference sheet for ${sheet.name} (several views of the same person: face, hair, wardrobe). Keep this character's face, hairstyle, hairline, skin tone, body type and clothing identical to it in every frame and from every angle; ${genderWord((shot.characterIds || [])[index])} age and features must not change.`),
+      ...props.map((prop, index) => `Reference image ${sheets.length + index + 2} is the prop reference for ${prop.name}: keep its shape, material and color consistent.`),
+      'All reference images show the same production: match their art direction and do not blend the character sheet backgrounds into the scene.',
+    ];
+    const prompt = `${head.join('\n')}\n${String(shot.motionPrompt || '').trim()}`;
+    const targetSec = planFlowShot(shot);
+
+    await clearBar();
+    const settings = await ensureVideoSettings({ wantMode: '素材', seconds: targetSec });
+    log(shotId, 'settings', JSON.stringify(settings));
+    for (const file of files) await addIngredient(file);
+    await page.locator('[role="textbox"]').first().fill(prompt);
+    await page.waitForTimeout(500);
+    const info = await barInfo();
+    if (info.chips.length !== files.length) throw new Error(`expected ${files.length} chips, prompt bar has ${info.chips.length}`);
+    fs.writeFileSync(path.join(outDir, `shot-${chPad}-${shotId}.refmode.prompt.txt`), prompt, 'utf8');
+    log(shotId, 'prompt chars', prompt.length, '| chips', info.chips.length, '| files', files.map((f) => path.basename(f)).join(','));
+    if (dryRun) { results.push({ shotId, ok: true, dryRun: true, settings, files, promptChars: prompt.length }); continue; }
+
+    const seen = new Set(await renderGalleryVideos());
+    const errorsBefore = (await errorTiles()).length;
+    const submit = page.locator('button[aria-label="开始生成"]').first();
+    await submit.waitFor({ state: 'visible', timeout: 8000 });
+    if (await submit.isDisabled()) throw new Error('submit button disabled');
+    await submit.click();
+    log(shotId, 'SUBMITTED | cost', settings.cost, '| duration', settings.duration, 's');
+    const outPath = path.join(outDir, `shot-${chPad}-${shotId}.mp4`);
+    let done = false;
+    const deadline = Date.now() + 10 * 60000;
+    while (Date.now() < deadline && !done) {
+      await page.waitForTimeout(3000);
+      const errors = await errorTiles();
+      if (errors.length > errorsBefore) {
+        const message = errors.slice(errorsBefore).join(' | ');
+        if (/异常活动/.test(message)) blocked = message;
+        throw new Error(`Flow generation failed: ${message}`);
+      }
+      for (const src of await renderGalleryVideos()) {
+        if (seen.has(src)) continue;
+        seen.add(src);
+        await page.waitForTimeout(2500);
+        const res = await page.context().request.get(src);
+        if (!res.ok()) { log('download failed', res.status()); continue; }
+        const buf = await res.body();
+        if (buf.length < 10000 || !buf.subarray(0, 64).toString('latin1').includes('ftyp')) { log('invalid mp4', buf.length); continue; }
+        fs.writeFileSync(outPath, buf);
+        log(shotId, 'DOWNLOADED', path.basename(outPath), buf.length, 'bytes');
+        done = true;
+        break;
+      }
+    }
+    if (!done) throw new Error('timed out waiting for the clip');
+    results.push({ shotId, ok: true, mode: '素材', ...settings, files, out: outPath, bytes: fs.statSync(outPath).size });
+  }
+} catch (error) {
+  const current = shotIds.find((id) => !results.some((item) => item.shotId === id)) || shotIds[0];
+  results.push({ shotId: current, ok: false, error: String(error?.message || error).slice(0, 400) });
+  log('FAILED', current, String(error?.message || error).slice(0, 300));
+} finally {
+  await restore();
+  await browser.close();
+}
+console.log(JSON.stringify({ ok: results.every((item) => item.ok), mode: '素材', blocked, results }, null, 2));
+if (results.some((item) => !item.ok)) process.exitCode = 2;
