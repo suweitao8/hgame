@@ -1,6 +1,6 @@
 # 本地合成
 
-输入使用已存在的分镜首帧、与剧本核对过的语音 WAV 和分镜音轨清单。FFmpeg、FFprobe 需在 PATH，FFmpeg 需有 libass。Python 需安装 NumPy 和 SoundFile，HGame 配置的便携 Python 可用。
+输入使用已存在的分镜首帧、与剧本核对过的语音 WAV 和分镜音轨清单。Node.js、FFmpeg 和 FFprobe 需在 PATH。Python 需安装 NumPy 和 SoundFile，HGame 配置的便携 Python 可用。首次在仓库根目录执行 `npm ci --prefix webasset/tools/drama-remotion`，Remotion 首次渲染会下载自己的无头 Chromium。
 
 为所选场次或章节的镜头填写 JSON 数组，每条的 `file` 相对清单目录。在单镜 WAV 中使用 `start: 0` 至实际时长。多镜共用 WAV 时，分别登记对应时间范围，转写、语气词或非语言音效的试听记录可放在同一清单里。
 
@@ -21,7 +21,7 @@ $tts = (Get-Content -Raw -LiteralPath '.hgame.local.json' | ConvertFrom-Json).tt
 
 `--plan` 可省略 `--segments` 以列出全新任务。提供已有语音清单时，每镜返回 `ready` 和待处理原因。`requiresSpeech: false` 表示镜头使用分镜时长和静音音轨，无需配音。单场可使用整章清单，只核对所选镜头，输出保留原场次编号的 MP4 和验收记录。
 
-固定机位保持原图。缓推、缓拉和横移使用按帧缓动与亚像素取样，首尾平缓起停。字幕保持固定位置。
+Remotion 按分镜顺序渲染画面和字幕。固定机位保持原图。缓推、缓拉和横移使用按帧缓动，首尾平缓起停。字幕保持固定位置。FFmpeg 负责分场剪切、合入已校准的语音和校验导出文件。
 
 确认整章导出后，用现成的文件发布到本地 WebAsset 分镜页。发布前会比对分镜顺序、台词、音色和首帧版本。发布后重新打开分镜页，点击「配音速览」播放，输入改动后会标记「速览待更新」。
 

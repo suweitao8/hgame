@@ -5,6 +5,7 @@ import json
 import math
 from pathlib import Path
 import re
+import shutil
 import subprocess
 from tempfile import TemporaryDirectory
 from urllib.parse import unquote, urlsplit
@@ -17,7 +18,6 @@ FPS = 24
 FRAME_SAMPLES = RATE // FPS
 TARGET = -19.0
 CEILING = -2.5
-ASS_HEADER = '[Script Info]\nScriptType: v4.00+\nPlayResX: 1280\nPlayResY: 720\nWrapStyle: 0\nScaledBorderAndShadow: yes\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: Default,Microsoft YaHei,40,&H00FFFFFF,&H00FFFFFF,&H00101822,&H70000000,0,0,0,0,100,100,0,0,1,2.6,1.4,2,64,64,48,1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n'
 
 
 def ffmpeg(*args, **kwargs):
@@ -91,12 +91,6 @@ def retain_performance(pcm, rate):
     return pcm
 
 
-def timestamp(seconds):
-    minutes, centiseconds = divmod(round(100 * seconds), 6000)
-    second, subsecond = divmod(centiseconds, 100)
-    return f"0:{minutes:02}:{second:02}.{subsecond:02}"
-
-
 def keyframe_path(project, shot):
     url = urlsplit(shot["keyframeUrl"])
     prefix = f"/files/drama/{project.name}/"
@@ -108,57 +102,54 @@ def keyframe_path(project, shot):
     return image
 
 
-def rebuild_shot(shot, frames, ass_header, image, work):
-    shot_id = shot["id"]
-    subtitle = re.sub(r"\s+", " ", shot["dialogue"]).strip()
-    subtitle = subtitle.replace("\\", "＼").replace("{", "｛").replace("}", "｝")
-    ass = work / f"{shot_id}.ass"
-    ass.write_text(ass_header + f"Dialogue: 0,0:00:00.10,{timestamp(frames/FPS)},Default,,0,0,0,,{subtitle}\n",
-                   encoding="utf-8")
-    step = f"(on/{max(frames - 1, 1)})"
-    progress = f"({step}*{step}*(3-2*{step}))"
-    camera = shot.get("camera")
-    zoom, horizontal = "1", "0.5"
-    if camera == "缓推":
-        zoom = f"1+0.055*{progress}"
-    elif camera == "缓拉":
-        zoom = f"1.055-0.055*{progress}"
-    elif camera in ("横移","跟拍","环绕"):
-        zoom, horizontal = "1.045", f"0.28+0.44*{progress}"
-    base = (
-        "scale=1280:720:force_original_aspect_ratio=increase:flags=lanczos,crop=1280:720,setsar=1,"
-        f"loop=loop=-1:size=1:start=0,setpts=N/({FPS}*TB)"
-    )
-    motion = ""
-    if zoom != "1":
-        # Sample fractional crop coordinates instead of jumping between integer zoompan windows.
-        width, height = f"(W/({zoom}))", f"(H/({zoom}))"
-        left, top = f"((W-{width})*({horizontal}))", f"((H-{height})*0.52)"
-        right, bottom = f"({left}+{width})", f"({top}+{height})"
-        motion = (
-            ",format=yuv444p,perspective=sense=source:eval=frame:interpolation=cubic"
-            f":x0={left}:y0={top}:x1={right}:y1={top}:x2={left}:y2={bottom}:x3={right}:y3={bottom}"
-        )
-    video = work / f"{shot_id}.mp4"
-    ffmpeg("-v","error","-y","-filter_threads",1,"-framerate",FPS,"-i",image,
-           "-vf",f"{base}{motion},ass={ass.name},format=yuv420p,setsar=1",
-           "-frames:v",frames,"-an","-c:v","libx264","-preset","veryfast","-crf",19,
-           "-g",48,"-bf",0,"-threads",2,"-video_track_timescale",24000,video,cwd=work)
-    return video
+def render_storyboard(work, shots, tracks, images):
+    public = work / "public"
+    public.mkdir()
+    inputs = []
+    for index, (shot, track) in enumerate(zip(shots, tracks)):
+        image = images[shot["id"]]
+        filename = f"frame-{index}{image.suffix.lower()}"
+        shutil.copyfile(image, public / filename)
+        inputs.append({"id": shot["id"], "frames": track["frames"], "image": filename,
+                       "camera": shot.get("camera"), "dialogue": re.sub(r"\s+", " ", shot["dialogue"]).strip()})
+    props = work / "storyboard.json"
+    props.write_text(json.dumps({"shots": inputs}, ensure_ascii=False), encoding="utf-8")
+    output = work / "storyboard.mp4"
+    renderer = Path(__file__).resolve().parents[4] / "webasset/tools/drama-remotion/render.mjs"
+    subprocess.run(["node", str(renderer), str(props), str(public), str(output), str(work / "bundle")], check=True)
+    return output
 
 
-def combine(work, name, items):
-    manifest = work / f"{name}.ffconcat"
-    manifest.write_text("ffconcat version 1.0\n" + "".join(
-        f"file shots/{r['video'].name}\nduration {r['frames'] / FPS:.9f}\n" for r in items
-    ), encoding="utf-8")
+def frame_ranges(items):
+    ranges = []
+    for item in items:
+        start, end = item["startFrame"], item["startFrame"] + item["frames"]
+        if ranges and start == ranges[-1][1]:
+            ranges[-1] = (ranges[-1][0], end)
+        else:
+            ranges.append((start, end))
+    return ranges
+
+
+def combine(work, name, items, video, total_frames):
     audio = np.concatenate([r["pcm"] for r in items])
     wav = work / f"{name}.wav"
     sf.write(wav,audio,RATE,subtype="PCM_24")
     partial = work / f"{name}.part.mp4"
-    ffmpeg("-v","error","-y","-f","concat","-safe",1,"-i",manifest,"-i",wav,
-           "-map","0:v:0","-map","1:a:0","-c:v","copy","-c:a","aac","-b:a","160k",
-           "-movflags","+faststart",partial)
+    ranges = frame_ranges(items)
+    if ranges == [(0, total_frames)]:
+        video_options = ["-map", "0:v:0", "-c:v", "copy"]
+    else:
+        trims = [
+            f"[0:v]trim=start_frame={start}:end_frame={end},setpts=PTS-STARTPTS[v{index}]"
+            for index, (start, end) in enumerate(ranges)
+        ]
+        labels = "".join(f"[v{index}]" for index in range(len(ranges)))
+        filters = ";".join([*trims, f"{labels}concat=n={len(ranges)}:v=1:a=0[v]"])
+        video_options = ["-filter_complex", filters, "-map", "[v]", "-c:v", "libx264",
+                         "-preset", "veryfast", "-crf", 19, "-pix_fmt", "yuv420p"]
+    ffmpeg("-v", "error", "-y", "-i", video, "-i", wav, *video_options,
+           "-map", "1:a:0", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", partial)
     target = work / f"{name}.mp4"
     ffmpeg("-v","error","-xerror","-i",partial,"-f","null","NUL")
     output = json.loads(subprocess.check_output([
@@ -315,8 +306,6 @@ def render(project, chapter, scene_id, segments, export, work):
         for shot, job in zip(shots, jobs)
     ]}
     scene_ends = {group[-1] for _, group in groups.values()}
-    shot_dir = work / "shots"
-    shot_dir.mkdir()
 
     def compose(shot):
         shot_id = shot["id"]
@@ -332,25 +321,29 @@ def render(project, chapter, scene_id, segments, export, work):
         else:
             frames = math.ceil(max(1.0, float(shot["durationSec"])) * FPS)
             pcm = np.zeros(frames * FRAME_SAMPLES, dtype=np.float32)
-        video = rebuild_shot(shot, frames, ASS_HEADER, images[shot_id], shot_dir)
-        return {"id": shot_id, "frames": frames, "video": video, "pcm": pcm,
+        return {"id": shot_id, "frames": frames, "pcm": pcm,
                 "voice": entry["voice"] if entry else None, "audioSource": entry["file"] if entry else None}
 
     with ThreadPoolExecutor(max_workers=4) as pool:
         tracks = list(pool.map(compose, shots))
+    total_frames = 0
+    for track in tracks:
+        track["startFrame"] = total_frames
+        total_frames += track["frames"]
+    video = render_storyboard(work, shots, tracks, images)
     track_map = {track["id"]: track for track in tracks}
     scene_outputs = {
-        scene_id: combine(work, f"scene-{index:02d}", [track_map[shot_id] for shot_id in group])
+        scene_id: combine(work, f"scene-{index:02d}", [track_map[shot_id] for shot_id in group], video, total_frames)
         for scene_id, (index, group) in groups.items()
     }
-    chapter_output = None if scene_id else combine(work, f"chapter-{chapter}-full", tracks)
+    chapter_output = None if scene_id else combine(work, f"chapter-{chapter}-full", tracks, video, total_frames)
     main_output = chapter_output or scene_outputs[scene_id]
     decode_loudness(work / main_output["file"], tracks)
 
     if any(row[8] != source_image(row[0]) for row in source["shots"]):
         raise ValueError("Storyboard image changed while rendering")
-    evidence = {"source": source, "scenes": scene_outputs, "chapter": chapter_output, "tracks": [
-        {key: value for key, value in track.items() if key not in ("pcm", "video")} for track in tracks
+    evidence = {"renderer": "remotion", "source": source, "scenes": scene_outputs, "chapter": chapter_output, "tracks": [
+        {key: value for key, value in track.items() if key not in ("pcm", "startFrame")} for track in tracks
     ]}
     (export / "mix-evidence.json").write_text(json.dumps(evidence, ensure_ascii=False, indent=2), encoding="utf-8")
     files = [*scene_outputs.values(), chapter_output] if chapter_output else scene_outputs.values()
