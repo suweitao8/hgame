@@ -395,10 +395,11 @@ try {
     const prompt = `${head.join('\n')}\n${String(shot.motionPrompt || '').trim()}`;
     const targetSec = planFlowShot(shot);
     let done = false;
+    let settings = {};
     // 每次尝试都从头挂素材：撞到 Flow「异常活动」后提示栏状态不可靠
     for (let attempt = 1; attempt <= 2 && !done; attempt++) {
     await clearBar();
-    const settings = await ensureVideoSettings({ wantMode: '素材', seconds: targetSec });
+    settings = await ensureVideoSettings({ wantMode: '素材', seconds: targetSec });
     log(shotId, 'settings', JSON.stringify(settings));
     for (const file of files) await addIngredient(file);
     await page.locator('[role="textbox"]').first().fill(prompt);
