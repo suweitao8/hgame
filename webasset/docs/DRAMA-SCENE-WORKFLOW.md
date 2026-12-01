@@ -64,3 +64,15 @@ node .agents/skills/drama-production/scripts/drama-ops.mjs bind-prop --slug huig
 接口：`GET /api/drama/projects/<slug>` 返回 `props`；`PUT /api/drama/projects/<slug>/props`（`{ props: [...] }`，字段 `id/name/category/desc/aliases/prompt/refImageUrl/generatedAt`，ID 重复或不符 `PROP_数字` 返回 400）。
 
 交付前检查本章实际使用的状态都有正确图像，能从 WebAsset 打开原图，相关机位和同一时空能互相对照。重新核对新状态对应的镜头引用。已有首帧如需跟随新场景图调整，按实际需要单独更新该镜。
+
+## 角色批量改名
+
+制作端把规则保存在项目的 `design/CAST-LOCALIZATION.json`。其中 `characters` 是角色列表，每项包含 `id`、原本名 `from`、新本名 `name` 和可选的 `terms` 称呼映射。`phrases` 可以记录全项目适用的完整短语，`chapters` 可以按 `001.md` 这类文件名限定有歧义的对白和简称。
+
+```sh
+node webasset/scripts/localize-drama-cast.mjs --slug <项目ID>
+node webasset/scripts/localize-drama-cast.mjs --slug <项目ID> --apply
+node webasset/scripts/localize-drama-cast.mjs --slug <项目ID> --restore <备份名>
+```
+
+预览列出受影响的文件和已挂音视频的分镜文本差异。同一个称呼归属多个角色时，操作会停止。应用会保留角色和造型 ID、素材链接及旧音轨的转写证据，旁白或台词变更后把已有语音核对标记为待复核。备份在项目的 `.backups/` 下，保存原文件、校验值和需更新语音的镜头。恢复会验证这些文件仍是应用后的版本或原始版本，遇到之后的编辑会停止。

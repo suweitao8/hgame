@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { readFile, rename, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
+import { createCastSeedReplacer } from '../lib/drama-cast-localization.mjs';
 
 const HUIGUI_CHAR_SEEDS = [
   { name: '徐恩贤', role: '主角', origin: '现代公司代理，五灵根庸才，觉醒无限回归能力，以武入道', aliases: ['徐代理', '徐爷爷', '徐修士', '徐道友', '恩贤'] },
@@ -247,8 +248,20 @@ export async function enrichDramaProject(projectDir) {
   const existingScenes = JSON.parse(await readFile(path.join(resolved, 'scenes.json'), 'utf8'));
 
   const isHuigui = project.id === 'huigui-xiuxian' || String(project.name || '').includes('回归修仙传');
-  const characters = isHuigui ? mergeEntities(existingChars, HUIGUI_CHAR_SEEDS, 'char') : existingChars;
-  const scenes = isHuigui ? mergeEntities(existingScenes, HUIGUI_SCENE_SEEDS, 'scene') : existingScenes;
+  const castRulesPath = path.join(resolved, 'design', 'CAST-LOCALIZATION.json');
+  const localize = isHuigui && existsSync(castRulesPath)
+    ? createCastSeedReplacer(existingChars, JSON.parse((await readFile(castRulesPath, 'utf8')).replace(/^\uFEFF/u, '')))
+    : (value) => value;
+  const localizeSeed = (seed) => ({
+    ...seed,
+    name: localize(seed.name),
+    ...(seed.origin ? { origin: localize(seed.origin) } : {}),
+    ...(seed.desc ? { desc: localize(seed.desc) } : {}),
+    aliases: (seed.aliases || []).map(localize),
+  });
+  const characters = isHuigui ? mergeEntities(existingChars, HUIGUI_CHAR_SEEDS.map(localizeSeed), 'char') : existingChars;
+  const scenes = isHuigui ? mergeEntities(existingScenes, HUIGUI_SCENE_SEEDS.map(localizeSeed), 'scene') : existingScenes;
+  const tagExcludes = new Map(Object.entries(HUIGUI_TAG_EXCLUDES).map(([name, chapters]) => [localize(name), chapters]));
 
   const charStats = new Map(characters.map((c) => [c.name, { count: 0, first: Infinity }]));
   const sceneStats = new Map(scenes.map((s) => [s.name, { count: 0, first: Infinity }]));
@@ -259,7 +272,7 @@ export async function enrichDramaProject(projectDir) {
     if (!existsSync(mdPath)) continue;
     const body = stripFrontmatter(await readFile(mdPath, 'utf8'));
 
-    const excluded = isHuigui ? (name) => (HUIGUI_TAG_EXCLUDES[name] || []).includes(cid) : () => false;
+    const excluded = isHuigui ? (name) => (tagExcludes.get(name) || []).includes(cid) : () => false;
 
     const matchedChars = [];
     for (const c of characters) {
@@ -281,7 +294,7 @@ export async function enrichDramaProject(projectDir) {
       }
     }
     if (isHuigui) {
-      for (const name of HUIGUI_SCENE_TAG_OVERRIDES[cid] || []) {
+      for (const name of (HUIGUI_SCENE_TAG_OVERRIDES[cid] || []).map(localize)) {
         if (!scenes.some((s) => s.name === name) || matchedScenes.includes(name)) continue;
         matchedScenes.push(name);
         const st = sceneStats.get(name);
