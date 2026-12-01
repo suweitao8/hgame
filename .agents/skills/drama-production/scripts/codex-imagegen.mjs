@@ -128,8 +128,12 @@ async function main() {
   const task = buildTask({ prompt, refs, jobId: `codex-imagegen-${Date.now()}` });
   const { command, argsPrefix } = await resolveCodex();
   const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-imagegen-'));
+  // Codex 桌面端切换模型会改写全局 config.toml 的默认模型，命令行配 ChatGPT 登录不一定能用（model_not_found）；
+  // HGAME_CODEX_MODEL 指定一个当前账号可用的模型，不设则沿用全局默认。
+  const model = process.env.HGAME_CODEX_MODEL?.trim();
   const args = [
     ...argsPrefix,
+    ...(model ? ['-m', model] : []),
     '--enable', 'image_generation',
     'exec', '--ephemeral', '--skip-git-repo-check', '--sandbox', 'read-only',
     '-C', workDir, '-',

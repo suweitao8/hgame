@@ -261,4 +261,5 @@ node .agents/skills/drama-production/scripts/drama-ops.mjs check-speech --slug h
 | `Attached start frame … does not look like the local keyframe` | 提示栏芯片与本镜首帧像素对不上 | 在计费点击前已中止；先 `--attach-check` 演练，仍不过就核对 Flow 弹层与首帧文件 |
 | `设置触发器`、`选择画面图像` 等步骤超时 | Flow 页面改版，中文文案变了 | 只读核对 `references/flow-video.md` 的选择器表，再改脚本 |
 | `codex-imagegen.mjs` 报 `CODEX_UNAVAILABLE` | Codex CLI 未安装或未登录 | `codex login status`；必要时设 `CODEX_CLI_PATH` |
+| Codex 报 `The '<模型>' model is not supported when using Codex with a ChatGPT account`（`model_not_found`） | Codex 桌面端切换模型会改写全局 `config.toml` 的默认模型，命令行配 ChatGPT 登录不一定能用 | 设环境变量 `HGAME_CODEX_MODEL` 为当前账号可用的模型再跑（2026-12-01 实测 `gpt-6.1-terra`、`gpt-6.1-sol` 可用）；不要改用户的全局配置 |
 | Codex 报 imagegen 工具不可用 | Codex 侧 imagegen 能力不可用 | 原样报错给用户，不切换到 ComfyUI 或 API Key |

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Let `codex-imagegen.mjs` take the Codex model from `HGAME_CODEX_MODEL`: the Codex desktop app rewrites the default model in the global `config.toml` when the user switches models there, and a ChatGPT-signed-in `codex exec` then fails every image with `model_not_found` (`The '<model>' model is not supported when using Codex with a ChatGPT account`). The `drama-production` troubleshooting table names the override; the user's global config is left alone.
+
 - State in the `drama-production` skill that a static voice-draft keyframe must show the event its own line narrates: the Flow-only rule of writing the pre-event state left 「一道白光闪过」 over a car still parked in the rain, and the content of adjacent lines had been painted into the wrong shot. Event shots now describe the event in progress or just finished, the next shot its aftermath, and props or characters that no longer appear are unbound.
 
 - Hold each shot of a drama voice draft (「配音速览」) long enough to read: `render-preview.py` paces a shot as its speech plus 0.35 s before the first word and 0.5 s after the last, lifts it to a minimum stay by shot size (5 s for 全景 / 远景 / 大远景, 4 s for 中景, 3.5 s for 近景 / 特写), and adds one more second to the last shot of each scene (chapter 1 grows from 231.5 s to 267.5 s). `shotType` joins the published-preview fingerprint in `drama-voice-preview.mjs`, `publish-preview.mjs`, and `render-preview.py`, so a wider or tighter cut marks the draft as stale, and the AAC checks accept a decoded length within one 1024-sample frame of the timeline, which is where real exports land. `render.md` asks reviewers to check every static keyframe against the line it accompanies.
