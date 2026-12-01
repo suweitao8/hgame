@@ -69,7 +69,7 @@ function resolveSpeechPython() {
   if (process.env.HGAME_SPEECH_PYTHON) return process.env.HGAME_SPEECH_PYTHON;
   try {
     const localCfg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, '.hgame.local.json'), 'utf8'));
-    const exe = localCfg?.tts?.pythonExe;
+    const exe = localCfg?.speech?.pythonExe;
     if (exe && fs.existsSync(exe)) return exe;
   } catch {
     // 没有本地配置时回退到 PATH 上的 python

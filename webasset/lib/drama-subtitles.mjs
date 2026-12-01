@@ -248,12 +248,12 @@ export function buildSrt(cues) {
   return cues.map((cue, index) => `${index + 1}\n${formatSrtTime(cue.start)} --> ${formatSrtTime(cue.end)}\n${cue.text}\n`).join('\n');
 }
 
-// 识别用的 Python：带 FunASR 和 torch 的那个环境，HGAME_SPEECH_PYTHON 优先，其次 .hgame.local.json 的 tts.pythonExe
+// 识别用的 Python：带 FunASR 和 torch 的那个环境，HGAME_SPEECH_PYTHON 优先，其次 .hgame.local.json 的 speech.pythonExe
 export function resolveSpeechPython() {
   if (process.env.HGAME_SPEECH_PYTHON) return process.env.HGAME_SPEECH_PYTHON;
   try {
     const local = JSON.parse(readFileSync(path.join(WEBASSET_ROOT, '..', '.hgame.local.json'), 'utf8'));
-    const exe = local?.tts?.pythonExe;
+    const exe = local?.speech?.pythonExe;
     if (exe && existsSync(exe)) return exe;
   } catch {
     // 没有本地配置时回退到 PATH 上的 python

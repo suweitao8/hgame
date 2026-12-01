@@ -1,6 +1,6 @@
-# 本地合成
+# 本地合成预览
 
-输入使用已存在的分镜首帧、与剧本核对过的语音 WAV 和分镜音轨清单。Node.js、FFmpeg 和 FFprobe 需在 PATH。Python 需安装 NumPy 和 SoundFile，HGame 配置的便携 Python 可用。首次在仓库根目录执行 `npm ci --prefix webasset/tools/drama-remotion`，Remotion 首次渲染会下载自己的无头 Chromium。
+输入使用已存在的分镜首帧、与剧本核对过的语音 WAV 和分镜音轨清单。Node.js、FFmpeg 和 FFprobe 需在 PATH。Python 需安装 NumPy 和 SoundFile，可用 `.hgame.local.json` 的 `speech.pythonExe`。首次在仓库根目录执行 `npm ci --prefix webasset/tools/drama-remotion`，Remotion 首次渲染会下载自己的无头 Chromium。
 
 为所选场次或章节的镜头填写 JSON 数组，每条的 `file` 相对清单目录。在单镜 WAV 中使用 `start: 0` 至实际时长。多镜共用 WAV 时，分别登记对应时间范围，转写、语气词或非语言音效的试听记录可放在同一清单里。
 
@@ -11,10 +11,10 @@
 ```
 
 ```powershell
-$tts = (Get-Content -Raw -LiteralPath '.hgame.local.json' | ConvertFrom-Json).tts
-& $tts.pythonExe .agents/skills/aistudio-drama-tts/scripts/render-preview.py --project "$project" --chapter 1 --scene SC01 --segments "$segments" --plan
-& $tts.pythonExe .agents/skills/aistudio-drama-tts/scripts/render-preview.py --project "$project" --chapter 1 --scene SC01 --segments "$segments" --out "$sceneOutput"
-& $tts.pythonExe .agents/skills/aistudio-drama-tts/scripts/render-preview.py --project "$project" --chapter 1 --segments "$segments" --out "$output"
+$speech = (Get-Content -Raw -LiteralPath '.hgame.local.json' | ConvertFrom-Json).speech
+& $speech.pythonExe .agents/skills/aistudio-drama-tts/scripts/render-preview.py --project "$project" --chapter 1 --scene SC01 --segments "$segments" --plan
+& $speech.pythonExe .agents/skills/aistudio-drama-tts/scripts/render-preview.py --project "$project" --chapter 1 --scene SC01 --segments "$segments" --out "$sceneOutput"
+& $speech.pythonExe .agents/skills/aistudio-drama-tts/scripts/render-preview.py --project "$project" --chapter 1 --segments "$segments" --out "$output"
 ```
 
 项目目录包含 `project.json`、`characters.json`、`storyboards/` 和首帧文件。输出用漫剧项目数据目录之外、尚未创建的路径。脚本核对单镜覆盖、原文和绑定音色，校验通过后一起发布各场 MP4、整章 MP4 和 `mix-evidence.json`。视频按原分镜顺序，镜长随念白，字幕使用原文。响度校准按镜执行，整章 AAC 解码后重新切镜测量并记录。

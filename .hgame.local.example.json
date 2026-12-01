@@ -5,9 +5,8 @@
   "webAssetDir": "./webasset",
   "assetBackupDir": "<path-to>/Backups/HGame-Assets",
   "toktxPath": "<optional-path-to>/toktx.exe",
-  "tts": {
-    "voxcpm2Dir": "<path-to>/VoxCPM2",
-    "pythonExe": "<path-to>/VoxCPM2/PortablePython/python.exe"
+  "speech": {
+    "pythonExe": "<optional-path-to>/python.exe (needs FunASR + torch)"
   },
   "model3d": {
     "rootDir": "<path-to>/model3d",

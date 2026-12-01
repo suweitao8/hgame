@@ -67,7 +67,7 @@ npm run process:audio -- --cue rifle_shot --inputs take1.mp3,take2.mp3,take3.mp3
 2. **Step 2 — 按 4 条独立产线分流制作与目录落点**：
    - **产线 1（`60s–120s` 完整 BGM）**：使用音乐生成站（如 Flow Music），严禁正文裁剪；通用题材落入 `webasset/hgame-assets-cn/raw/audio_ai_staging/universal/bgm/bgm_<category>_<name>_<bpm>bpm.wav`（仅单游戏专属 IP 曲可落入 `games/<slug>/bgm/`）。
    - **产线 2（短音效 / 天气生态 Loop / 1–4s 旋律 Stinger）**：使用 ElevenLabs Sound Effects，**必须关闭 Auto 模式并手动锁定精确时长**（短 SFX `0.5s–2.0s`、无缝环境 Loop 开启 `Loop` 并取 `>= 4.0s` 如 `4.2s`、短 Stinger `1.1s–2.0s` 闭合和弦）；高频动作 4 选 3，强信号 UI / 长 Loop / 短 Stinger 4 选 1。SFX 落入 `universal/sfx/<cueName>/<cueName>_01..03.wav`（`< 4s` 进 `cue_table.json`，`>= 4s` 自动进 `streams_table.json`），短 Stinger 落入 `universal/stinger/stinger_<name>.wav`。
-   - **产线 3（角色气声、战斗短呼与中文台词配音）**：优先调用 `.hgame.local.json` 中配置的本地零额度 **`VoxCPM2`**（`tts.voxcpm2Dir` / `tts.pythonExe`，支持中文 Voice Design 描述指令与 `[laughing]`/`[sigh]`/`[Surprise-wa]`/`[Question-ah]` 音效标签），经 ffmpeg 去首尾 `-42 dB` 静音后统一落入 `universal/sfx/<voice_cue>/`（单游戏剧情长台词可归游戏目录，通用战斗/情绪拟音一律进 `universal/sfx/`）。
+   - **产线 3（角色气声、战斗短呼与中文台词配音）**：固定使用 Google AI Studio 的 **`Gemini 3.8 Flash TTS`**（`gemini-3.8-flash-tts`，流程见 `.agents/skills/aistudio-drama-tts/SKILL.md`；持续的表演提示写 Style，句内用官方语音标签），经 ffmpeg 去首尾 `-42 dB` 静音后统一落入 `universal/sfx/<voice_cue>/`（单游戏剧情长台词可归游戏目录，通用战斗/情绪拟音一律进 `universal/sfx/`）。禁止本地语音合成。
    - **产线 4（零体积动态音）**：需随参数实时变调的波形/连击音阶/对话滚屏直接沉淀入 `assets/runtime/platform/audio/synth.js`。
 3. **Step 3 — 统一过管线与告警归零**：
    ```bash

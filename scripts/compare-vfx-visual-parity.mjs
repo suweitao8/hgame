@@ -16,7 +16,7 @@ const REPO_ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname.re
 const DEFAULT_OUT_DIR = path.join(os.tmpdir(), 'hgame-vfx-parity-explosions');
 const DEFAULT_UNITY_PROJECT = process.env.HGAME_UNITY_PROJECT || path.join(os.tmpdir(), 'hgame-unity-urp-capture');
 const DEFAULT_UNITY_EXE = 'D:/Apps/UnityEditor/6000.6.9f1/Editor/Unity.exe';
-const DEFAULT_PYTHON = 'D:/Tools/VoxCPM2/PortablePython/python.exe';
+const DEFAULT_PYTHON = process.env.HGAME_PYTHON || 'python';
 
 function resolveLocalUnityExe() {
   const localCfg = path.join(REPO_ROOT, '.hgame.local.json');

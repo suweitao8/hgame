@@ -97,7 +97,7 @@ node scripts/create-game.mjs "<game-dir>" --profile ui --with audio,save --name 
    - **4 Separate Authoring Channels**:
      - `BGM (60s–120s)`: Music generator (e.g. Flow Music); **zero musical slicing** (head/tail silence trim only; regenerate if `>125s`).
      - `SFX / Loops / 1–4s Stingers`: ElevenLabs Sound Effects with **manual locked durations** (`0.5s–2.0s` SFX, `4.2s` Seamless Loop for streams, `1.1s–2.0s` for stingers; **never Auto mode**). Pick 3 of 4 for action/foley, 1 of 4 for UI/loops/stingers.
-     - `Character Voices & Grunts`: Use local zero-credit `VoxCPM2` configured via `.hgame.local.json` (`tts.voxcpm2Dir` / `tts.pythonExe`) with Voice Design control instructions and audio tags (`[laughing]`, `[sigh]`, `[Surprise-wa]`, `[Question-ah]`).
+     - `Character Voices & Grunts`: Google AI Studio `Gemini 3.8 Flash TTS` (`gemini-3.8-flash-tts`, see the `aistudio-drama-tts` skill; per-line Style prompts, official vocal tags, head/tail silence trimmed with ffmpeg). No local TTS.
      - `Dynamic Procedural Synth`: Route rhythmic/pitch-modulated UI blips, combo scales, heartbeat, and 8-bit chiptune effects to `synth.js`.
    - **Ingest & Gate**: Run `node scripts/process-audio.mjs --only-music` (music/stingers) or `node scripts/process-audio.mjs --batch` (full library + auto RMS spread alignment), verify `clippingAlertCount === 0 && cueSpreadAlertCount === 0 && music_report.passed === true`, and run `npm run assets:db -- sync` + verify `http://127.0.0.1:4174/#audio` & `#music`.
    ```powershell
