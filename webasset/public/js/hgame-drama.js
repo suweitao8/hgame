@@ -14,7 +14,6 @@ const statusEl = document.querySelector('#drama-status');
 const sidebarContent = document.querySelector('#drama-sidebar-content');
 const stageBody = document.querySelector('#drama-stage-body');
 const chapterPreviewBtn = document.querySelector('#drama-chapter-preview');
-const voicePreviewBtn = document.querySelector('#drama-voice-preview');
 const chapterPreviewDialog = document.querySelector('#drama-chapter-preview-dialog');
 const chapterPreviewText = document.querySelector('#drama-chapter-preview-text');
 const chapterPreviewConfirm = document.querySelector('#drama-chapter-preview-confirm');
@@ -907,12 +906,6 @@ function resolveShotVoiceInfo(shot) {
 let activeLightboxCleanup = null;
 
 function syncChapterPreview() {
-  if (voicePreviewBtn) {
-    const preview = state.storyboard?.voicePreview;
-    voicePreviewBtn.hidden = !preview;
-    voicePreviewBtn.disabled = !preview?.upToDate;
-    voicePreviewBtn.textContent = preview?.upToDate ? '配音速览' : '速览待更新';
-  }
   if (!chapterPreviewBtn) return;
   const processing = previewingStoryboard !== null && previewingStoryboard === state.storyboard;
   chapterPreviewBtn.disabled = processing || !state.storyboard?.shots?.some(shot => shot.videoUrl);
@@ -983,26 +976,6 @@ chapterPreviewDialog?.addEventListener('click', (event) => {
 });
 
 chapterPreviewBtn?.addEventListener('click', previewChapter);
-voicePreviewBtn?.addEventListener('click', async () => {
-  const board = state.storyboard;
-  if (!board?.voicePreview?.upToDate) return;
-  voicePreviewBtn.disabled = true;
-  try {
-    const project = '/api/drama/projects/' + encodeURIComponent(state.activeSlug);
-    const current = await apiRequestJson(project + '/storyboards/' + state.sbChapterId);
-    if (state.storyboard !== board) return;
-    board.voicePreview = current.voicePreview;
-    if (current.voicePreview?.upToDate) {
-      openMediaLightbox({ src: current.voicePreview.videoUrl, video: true });
-    } else {
-      setStatus('配音速览待更新');
-    }
-  } catch (error) {
-    if (state.storyboard === board) setStatus(error.message, true);
-  } finally {
-    syncChapterPreview();
-  }
-});
 
 // 分镜媒体放大预览：画面 = 纯图；视频 = 视频 + 播放/暂停 + 进度条 + 时间。点四周黑色区域关闭。
 // cues（数组或返回数组的函数）：单镜成片的字幕，叠在视频画面上按播放进度显示；合并片的字幕烧在画面里，不传。

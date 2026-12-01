@@ -1,41 +1,29 @@
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { getVoicePreview, voicePreviewSource } from '../lib/drama-voice-preview.mjs';
+import { createDramaHandler } from '../lib/drama-server.mjs';
 
-test('voice preview is current only for the storyboard, voice bindings and images it used', async (t) => {
-  const projectDir = await mkdtemp(path.join(os.tmpdir(), 'hgame-voice-preview-'));
-  t.after(() => rm(projectDir, { recursive: true, force: true }));
-  const media = path.join(projectDir, 'media');
-  const parent = path.join(media, 'voice-preview', '001');
-  await mkdir(path.join(parent, 'aabbccdd'), { recursive: true });
-  const image = path.join(media, 'frame.png');
-  await writeFile(image, 'first frame');
-  const shot = { id: 'S01-01', sceneId: 'SC01', camera: '固定', dialogue: '台词。',
-    audioType: 'narration', speaker: '旁白', keyframeUrl: '/files/drama/sample/media/frame.png' };
-  const options = { projectDir, slug: 'sample', chapterId: 1, project: { defaultNarratorVoice: 'Charon' },
-    characters: [], storyboard: { scenes: [{ id: 'SC01' }], shots: [shot] } };
-  assert.equal(await getVoicePreview(options), null);
-
-  const manifest = { revision: 'aabbccdd', source: await voicePreviewSource(options), durationSec: 2.3 };
-  await writeFile(path.join(parent, 'current.json'), JSON.stringify(manifest));
-  assert.equal(await getVoicePreview(options), null);
-  await writeFile(path.join(parent, 'aabbccdd', 'chapter-001-full.mp4'), 'sample');
-  const current = await getVoicePreview(options);
-  assert.equal(current.upToDate, true);
-  assert.equal(current.videoUrl, '/files/drama/sample/media/voice-preview/001/aabbccdd/chapter-001-full.mp4');
-  shot.videoUrl = '/files/drama/sample/media/formal-video.mp4';
-  assert.equal((await getVoicePreview(options)).upToDate, true);
-  shot.dialogue = '新台词。';
-  assert.equal((await getVoicePreview(options)).upToDate, false);
-  shot.dialogue = '台词。';
-  options.project.defaultNarratorVoice = 'Orus';
-  assert.equal((await getVoicePreview(options)).upToDate, false);
-  options.project.defaultNarratorVoice = 'Charon';
-  await writeFile(image, 'new frame version');
-  assert.equal((await getVoicePreview(options)).upToDate, false);
-  await writeFile(path.join(parent, 'current.json'), JSON.stringify({ ...manifest, revision: '../../other' }));
-  assert.equal(await getVoicePreview(options), null);
+test('retired standalone voice previews cannot be loaded, while embedded video remains available', async (t) => {
+  const dramaRoot = await mkdtemp(path.join(os.tmpdir(), 'hgame-retired-voice-'));
+  t.after(() => rm(dramaRoot, { recursive: true, force: true }));
+  const media = path.join(dramaRoot, 'sample', 'media');
+  await mkdir(path.join(media, 'voice-preview'), { recursive: true });
+  await mkdir(path.join(media, 'speech'));
+  await writeFile(path.join(media, 'voice-preview', 'chapter.mp4'), 'retired video with synthetic speech');
+  await writeFile(path.join(media, 'speech', 'voice.wav'), 'retired synthetic speech');
+  await writeFile(path.join(media, 'shot.mp4'), 'video with its own audio');
+  const server = createServer(createDramaHandler({ dramaRoot }));
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const base = 'http://127.0.0.1:' + server.address().port + '/files/drama/sample/media/';
+  for (const file of ['voice-preview/chapter.mp4', '%76oice-preview/chapter.mp4', 'speech/voice.wav']) {
+    const response = await fetch(base + file);
+    assert.equal(response.status, 404, file);
+  }
+  const video = await fetch(base + 'shot.mp4');
+  assert.equal(video.status, 200);
+  assert.equal(await video.text(), 'video with its own audio');
 });

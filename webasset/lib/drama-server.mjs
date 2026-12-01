@@ -10,7 +10,6 @@ import { GOOGLE_FLOW_VOICE_MAP } from './google-flow-voices.mjs';
 import { DEFAULT_CHARACTER_VIEW_ID, listCharacterViews, resolveCharacterView } from './drama-character-views.mjs';
 import { chapterPreviewStatus, chapterShotSubtitles, mergeChapterShots, mergeSceneShots, SceneMergeError } from './drama-scene-merge.mjs';
 import { getShotVideoStatus } from './drama-production-media.mjs';
-import { getVoicePreview } from './drama-voice-preview.mjs';
 
 export { splitSpeechToMaxDuration, spokenLineForFlow } from './drama-shot-timing.mjs';
 
@@ -1077,6 +1076,19 @@ export function createDramaHandler({
       const pathname = reqUrl.pathname;
 
       if (pathname.startsWith('/files/drama/')) {
+        // Retired voice assets can still exist on disk after an upgrade.
+        let decodedPath;
+        try {
+          decodedPath = decodeURIComponent(pathname).replaceAll('\\', '/');
+        } catch {
+          throw new HttpError(400, '无效的媒体路径', 'INVALID_MEDIA_PATH');
+        }
+        const [, , , directory, collection] = decodedPath.split('/').filter(part => part && part !== '.');
+        if (directory?.toLowerCase() === 'media' && /^(voice-preview|speech)$/i.test(collection ?? '')) {
+          response.writeHead(404, { 'Cache-Control': 'no-store' });
+          response.end();
+          return;
+        }
         await handleMediaStatic(request, response, () => {
           response.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
           response.end('Not Found');
@@ -1456,8 +1468,7 @@ export function createDramaHandler({
             ...shot,
             videoStatus: getShotVideoStatus(shot),
           }));
-          const voicePreview = await getVoicePreview({ ...bundle, slug: rawSlug, chapterId, storyboard: sb });
-          sendJson(response, 200, { exists: true, ...sb, shots, ...(voicePreview && { voicePreview }) });
+          sendJson(response, 200, { exists: true, ...sb, shots });
           return;
         }
 
