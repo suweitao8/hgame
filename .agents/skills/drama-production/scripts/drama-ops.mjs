@@ -994,7 +994,6 @@ async function cmdCheckFrames(args) {
     checked: rows.length,
     wrong: wrong.map((r) => ({ shotId: r.shotId, best: r.best.id, own: Number(r.own.toFixed(3)) })),
     stale: stale.map((r) => ({ shotId: r.shotId, own: Number(r.own.toFixed(3)) })),
-    endMismatch: endMismatch.map((r) => ({ shotId: r.shotId, best: r.best.id, own: Number(r.own.toFixed(3)) })),
     lookJumps: look.map((r) => ({ from: r.from, to: r.to, centreRatio: Number(r.centreRatio.toFixed(2)), warmShift: Number(r.warmShift.toFixed(2)) })),
   }, null, 2));
   if (wrong.length || stale.length) process.exit(1);
