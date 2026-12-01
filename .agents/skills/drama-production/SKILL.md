@@ -9,13 +9,13 @@ description: WebAsset 漫剧项目管理工作区（#drama）端到端制作管�
 
 ## 一、核心制作铁律（已实测踩坑沉淀）
 
-1. **统一画风与三类画幅规范（禁白模、全横屏）**
+1. **统一画风与三类画幅规范（全横屏）**
    - **画风**：35mm 电影级超写实真人影视摄影质感（真实皮肤毛孔、毛发、布料肌理与自然电影布光），**严禁动漫、卡通、手绘插画或文字水印**。
    - **角色参考图**：**`16:9` 深灰影棚（`#3A3A3A`）六视图**——左 `2×2` 网格（正面特写 / `3/4` 侧脸特写 / `90°` 正侧面特写 / 双手背掌特写）+ 右侧全身站姿（`3/4` 正面 + `3/4` 背面），中性平静表情、无特效、无手持杂物。
    - **非人形生物 / 怪物参考图**：不套人形六视图，按体态选注册视图（版式移植自 cg58，单源注册表 [drama-character-views.mjs](../../../webasset/lib/drama-character-views.mjs)，`view-prompt --list` 可查原文）：**四脚怪兽**（四足 / 多足 / 蠕行 / 浮游 / 触手等自由构型）→ `2×2` 非等分（左列 40% / 右列 60%，上排 60% / 下排 40%：左上正面全身、右上 `3/4` 主视、左下 `3/4` 头部特写、右下 `90°` 完整侧面）；**双足尾兽**（两脚直立 + 粗长尾）→ 三列 `1:1:2`（左上正面头部、左下 `3/4` 头部、中列正面全身、右列 `3/4` 全身含完整尾巴）；**飞行怪兽**（有翼）→ 三列 `1:2:1`（左上正面面部、左下 `3/4` 面部、中列正面全身含翼展、右列 `3/4` 背面全身）。同样 `16:9` 深灰影棚、静止姿态、无特效；画风仍是真人影视实拍质感（真实皮毛 / 鳞甲 / 骨质肌理），不是 CG。体态不明确的怪物先问用户，不要猜。
    - **群像 / 背景板角色参考图**（`role=群像·…`，如御剑修士、世家长老、护卫队）：**不出单人六视图**，一张 `16:9` 群像四列图一次给出四名不同成员——横向四等分，每列一人正面全身站姿，从左至右 ①–④，逐人精准写长相与穿搭（五维差异：年龄、脸型、体型、袍色、发型），袍色拉开以便远景靠色块剪影区分。用 `view-prompt --form ensemble --member ×4` 组提示词（`--write` 把四人编号名册写进 `shotPrompt`），`register-char --view ensemble` 入库。写分镜时**只描述四人各自在什么位置、在做什么**（用 ①–④ 指代），不再逐人复述长相。
-   - **场景参考图**：按实际机位出**项目画幅的直线透视空镜**，严格无人物、无文字招牌/水印；**停用 360° 全景、鱼眼与拼接**。出图范围、同址变体与入库细则见 [DRAMA-SCENE-WORKFLOW.md](../../../webasset/docs/DRAMA-SCENE-WORKFLOW.md)。
-   - **分镜首帧与成品视频**：**`16:9`（`1280×720`）平直电影透视**；不做白模过渡，直接拿角色 + 场景参考图生成 AI 首帧，再转成品视频。
+   - **场景参考图与基础白模**：按实际机位出**项目画幅的直线透视空镜**，严格无人物、无文字招牌/水印；**停用 360° 全景、鱼眼与拼接**。出图范围、同址变体与入库细则见 [DRAMA-SCENE-WORKFLOW.md](../../../webasset/docs/DRAMA-SCENE-WORKFLOW.md)。**每个场景状态还必须先有一份基础白模**（空景：墙体、门窗、固定陈设、地标、光源位，不含角色；`layout.json` → Blender 无头生成 `base.blend` + 总览 / 俯视图），格式与命令见 [DRAMA-WHITE-MODEL.md](../../../webasset/docs/DRAMA-WHITE-MODEL.md)。
+   - **分镜首帧与成品视频**：**`16:9`（`1280×720`）平直电影透视**。分镜阶段在基础白模上摆替身、道具与机位、核对轴线，把各镜透视图登记到 `whiteModelUrl`，作为首帧生成的**第一张构图参考**（机位、透视、比例、遮挡按它；基准镜只参考材质与灯光，紧邻前镜衔接姿态与道具）。配合场景和角色参考生成写实首帧，再转成品视频。
 2. **角色防撞脸与造型规范**
    - **主要人形角色首张直接出六视图**：从剧情提取性格和造型依据，挑选匹配的演员与公开参考照，标明各图参考的骨相、眉眼、神态或体态。按项目要求确定写实程度，出图前核对服装、发型和六格版式，再把实际参考图传入一次生成完整六视图。仅在用户明确要求试妆或视觉方案对比时生成额外头像。已有用户认可的角色图可直接用作定脸参考。逐格检查同一张脸、头发、服饰、手部、前后全身及完整鞋履后入库。
    - 必须显式写出互不重叠的 **7 维五官档案**：脸型（窄鹅蛋/国字/长方菱形/方圆/窄瓜子/心形）、眉型、眼型（丹凤/杏眼/圆眼/下垂眼）、鼻型、嘴型、肤色、年龄纹路（皱纹/胡茬/泪沟/微痣）。
@@ -49,7 +49,8 @@ description: WebAsset 漫剧项目管理工作区（#drama）端到端制作管�
 2. **确认音色齐全**：运行 `check-voices` 确保旁白与本章所有角色均绑定合法 Flow 音色。
 3. **补齐 16:9 角色六视图**：按上面的角色规范确定参考图与画风，直接用宿主内置生图（见下方「按宿主生图」）并行生成缺图角色 → 逐张看图质检 → `register-char` 入库。怪物 / 非人形生物改用对应体态视图：`view-prompt --form <quadruped|bipedal|flying> --desc "<体貌>"` 组提示词（`--write` 写回造型），入库时带 `register-char --view <同一体态>`。群像 / 背景板角色（`role=群像·…`）不出六视图，改出群像四列图：`view-prompt --form ensemble --member ×4`（每条一人长相+穿搭），`register-char --view ensemble`。
 4. **补齐场景直线透视空镜**：按 [DRAMA-SCENE-WORKFLOW.md](../../../webasset/docs/DRAMA-SCENE-WORKFLOW.md) 的机位清单并行生成缺图场景（严禁人物/文字） → 逐张看图质检 → `register-scene` 入库。
-5. **拆分审校分镜并出 16:9 首帧**：确认无 `>10s` 镜头与 `9:16/anime` 残留（需要时跑 `refresh-prompts`）→ 并行出首帧（`kf-jobs.mjs` 的参考图 = 前一镜首帧 + 角色定妆图 + 场景空镜 + 道具图；角色参考图必须在这一步给进去；面孔延续参考只取同一造型的镜头，同一角色的年轻 / 暮年造型互不参考，否则发型会串）→ 看图质检（逐张跟定妆图对脸和发型，离模的带定妆图重出；核查人景比例——人物不要过大、房间家具按真实尺度，别让场景像缩小模型；无鱼眼弯曲；镜多时先跑 `contact-sheet` 拼联络表总览）→ `register-shot --keyframe` 入库。**只用首帧生成，不出尾帧**（见下文）。
+4b. **给每个场景建基础白模**（`audit` 的 `allScenes.missing` / 本章 `scenes.missingWhiteModel` 列出缺口）：对照场景参考图与 `generationPrompt` 写 `layout.json`（米制、主机位在 -Y 侧朝 +Y 看；门 0.9×2.0、桌高 0.75 等真实尺度；空景无人）→ `white-model.mjs build`（同一空间的时间 / 天气变体用 `--states a,b` 共用一份；批量生产加 `--no-register`，最后统一 `register`）→ 看 `overview.png`、`plan.png` 与同机位的 `view-ref.png`，地标位置关系对得上参考图才算过。格式与构件表见 [DRAMA-WHITE-MODEL.md](../../../webasset/docs/DRAMA-WHITE-MODEL.md)。
+5. **拆分审校分镜并出 16:9 首帧**：确认无 `>10s` 镜头与 `9:16/anime` 残留（需要时跑 `refresh-prompts`）→ **先摆位出白模透视图**：每个连续场写 `staging.json`（替身站位与姿势、道具、每镜机位 / 焦距 / 运动终点、门的开启），`white-model.mjs stage` 出逐镜透视图并在 `camera-check.json` 里核对轴线（同场机位须在同一侧，`B` / `A` 混用就是跳轴）→ 看过图再 `--register` 登记到 `shot.whiteModelUrl` → 出首帧（`kf-jobs.mjs` 的参考图 = 本镜白模透视图 + 场次基准镜 + 紧邻前镜 + 角色定妆图 + 场景空镜 + 道具图，Codex 最多 5 张、按优先级保留；角色参考图必须在这一步给进去；面孔延续参考只取同一造型的镜头，同一角色的年轻 / 暮年造型互不参考，否则发型会串）→ 看图质检（逐张跟定妆图对脸和发型，离模的带定妆图重出；核查人景比例——人物不要过大、房间家具按真实尺度，别让场景像缩小模型；无鱼眼弯曲；镜多时先跑 `contact-sheet` 拼联络表总览）→ `register-shot --keyframe` 入库。**只用首帧生成，不出尾帧**（见下文）。
 6. **生成 Flow 视频并入库（参考图模式）**：`flow-ref-gen.mjs --dry-run` 核对每镜秒数、素材清单与 `motionPrompt`（对照首帧查姿势/口型）→ 把镜数、每镜秒数、设置组合、目标 Flow 项目页报给用户确认，并说明旁白音色不受控 → 去掉 `--dry-run` 真跑：Flow「素材」模式，**第 1 张素材是本镜首帧，后面依次挂角色定妆图**，提示词先逐张写明每张图的用途（首帧 = 起幅，定妆图 = 锁脸 / 发型 / 服装），再接本镜 `motionPrompt`；串行提交，每张素材上传后都与本地文件做像素比对 → 整批 `register-videos` 入库（门禁全过才写；语音识别整批只加载一次模型，逐镜 `register-shot` 每条约多等 16 秒；核对 `fail` 的镜头列入重出清单给用户判断）→ 试听成片 → 在 WebAsset `#drama` 用「视频」列逐镜弹窗审片，整场出完后点场景行的「▶ 场景预览」合并连播检查切换（等价 `merge-scene`）。**素材只用普通图片**：不要用 Flow「角色」库的角色当素材。带定妆图提交被「生成知名人士相关内容」等政策误拒时（年轻男女的棚拍人像六视图容易触发），脚本自动改成只挂首帧重做一次，结果里标 `sheetsDropped: true`——这些镜头的人物一致性只靠首帧，汇报时列出来。Flow 的「异常活动」拦截原因不明（2026-12-01 有过整段连拦，连刚出过片的镜头也被拦）：撞上后隔 `--retry-wait`（默认 90 秒）重做一次，再拦就 `--skip-blocked` 跳过这一镜；连着两镜都被拦脚本会整批停手，这时 `--restore-only` 恢复页面、把标签页还给用户，让账号歇十几分钟后先拿 1 镜探路，过了再续。用户 2026-12-01 判断这种整段拦截是提交频率太高：宁可 `--gap 180` 慢慢出，不要密着提交。画面里看不见人的镜头用 `--no-char-refs` 只挂首帧，提交间隔 `--gap`（默认 60 秒）。旧的 `flow-gen.mjs` 是只挂首帧的「帧」模式（挂不了参考图），用户 2026-12-01 起不再用它出片，只留作 `--recover` 找回旧片。**台词定稿后再出视频**：视频出完之后改台词 / 拆镜，成片念的就是旧文本，整镜要重出（`audit` 的 `speechCheck.scriptChangedShots`）。前置条件、事件流与排错见 [references/flow-video.md](references/flow-video.md)。
 
 ### 按宿主生图
@@ -232,6 +233,20 @@ node .agents/skills/drama-production/scripts/job-wait.mjs <pid> "$env:TEMP/flow-
 # 12. 语音核对：识别每条成片的人声首尾与转写，和剧本逐字比对（漏说 / 重复 / 多说 = fail，需重出）；
      默认只报告；--trim 从下载原件重新裁掉首尾无人声（可重复执行），结果写回 shot.speechCheck
 node .agents/skills/drama-production/scripts/drama-ops.mjs check-speech --slug huigui-xiuxian --chapter 1 [--trim] [--shots S02-01B,S04-01]
+
+# 13. 基础白模与摆位出图（详见 webasset/docs/DRAMA-WHITE-MODEL.md）
+#     build：layout.json -> base.blend + objects.json + overview.png / plan.png / view-*.png，并登记到场景状态
+#            （同一空间的时间 / 天气变体 --states a,b 共用一份；批量生产加 --no-register，最后统一 register）
+node .agents/skills/drama-production/scripts/white-model.mjs build --slug huigui-xiuxian --scene LOC_12 --states s_default,s_exterior --layout <layout.json>
+node .agents/skills/drama-production/scripts/white-model.mjs register --slug huigui-xiuxian --scene LOC_12 --states s_default,s_exterior
+#     stage：在基础白模上按 staging.json 摆替身 / 道具 / 机位，出逐镜透视图 <镜号>.png + camera-check.json（轴线核对）；
+#            不带 --register 只出图；看过后 --register 写回 shot.whiteModelUrl（先备份分镜，列出首帧需重出的镜号，不自动重出）
+node .agents/skills/drama-production/scripts/white-model.mjs stage --slug huigui-xiuxian --chapter 1 --staging <staging.json> [--out <dir>] [--register]
+#     status：各场景状态有无基础白模；本章各镜有无透视图、是否过期（基础白模重建后哈希对不上 = staleShots）
+node .agents/skills/drama-production/scripts/white-model.mjs status --slug huigui-xiuxian --chapter 1
+#     sheet / reframe：批量建完先看总览联络表，主体布景缩成一角的（大地形上的建筑群）按人工布景包围盒收紧取景后重建
+node .agents/skills/drama-production/scripts/white-model.mjs sheet --slug huigui-xiuxian --out <sheet.png>
+node .agents/skills/drama-production/scripts/white-model.mjs reframe --slug huigui-xiuxian --scene LOC_37 --exclude "far"
 ```
 
 ## 四、常见排错
@@ -264,3 +279,6 @@ node .agents/skills/drama-production/scripts/drama-ops.mjs check-speech --slug h
 | `codex-imagegen.mjs` 报 `CODEX_UNAVAILABLE` | Codex CLI 未安装或未登录 | `codex login status`；必要时设 `CODEX_CLI_PATH` |
 | Codex 报 `The '<模型>' model is not supported when using Codex with a ChatGPT account`（`model_not_found`） | Codex 桌面端切换模型会改写全局 `config.toml` 的默认模型，命令行配 ChatGPT 登录不一定能用 | 设环境变量 `HGAME_CODEX_MODEL` 为当前账号可用的模型再跑（2026-12-01 实测 `gpt-6.1-terra`、`gpt-6.1-sol` 可用）；不要改用户的全局配置 |
 | Codex 报 imagegen 工具不可用 | Codex 侧 imagegen 能力不可用 | 原样报错给用户，不切换到 ComfyUI 或 API Key |
+| `white-model.mjs stage --register` 报「staleKeyframes」非空 | 该镜的 `whiteModelUrl` 换了，已出首帧是从旧白模透视图生成的 | 把镜号列给用户判断，确认后按新透视图重出首帧（成片随之重做），不自动重出 |
+| `status` 列出 `staleShots` | 基础白模重建过，逐镜透视图的 `baseHash` 对不上 | 用同一份 staging 重新 `stage` 出图并登记，再看 `staleKeyframes` |
+| 白模验证机位整片发黑 / 相机像在地形下面 | 地形 `grid` 的列数与 `xs`、行数与 `ys` 不一致（高度表错位一列会把路面抬高几米） | 对齐 `xs` / `ys` 与 `grid`；路面带要比铺在上面的 `path` 略低 |

@@ -1,0 +1,116 @@
+# WebAsset 漫剧基础白模（layout.json）
+
+每个场景状态先有**基础白模**（空景：墙体、门窗、固定陈设、地标、光源位，不含角色），分镜阶段再在它上面摆替身、道具、机位出逐镜透视图，作为首帧生成的第一张构图参考（`shot.whiteModelUrl`，`kf-jobs.mjs` 已按它出图）。
+
+- 声明式布局 `layout.json` 是唯一源文件；Blender 无头按它生成 `base.blend`（可编辑）、`objects.json`（构件清单 + 布局哈希）、`overview.png`（剖面总览）、`plan.png`（俯视）、`view-*.png`（验证机位）。
+- 同一空间的时间 / 天气变体（如 `s_default` + `s_dusk`）共用一份：文件落在首个状态的目录，其余状态指向同一组文件。
+- 单位米，Z 向上。约定**主机位在 -Y 一侧朝 +Y 看，+X 为画面右**；俯视图里 +Y 朝上。白模只做几何与占位，Workbench 棚灯出图、白底、灰阶材质。
+
+工具：`.agents/skills/drama-production/scripts/white-model.mjs`（调 `white-model.py`）。
+
+```bash
+# 建 + 登记（--states 的首个状态决定目录；--layout 指定的文件会拷进目录）
+node .agents/skills/drama-production/scripts/white-model.mjs build --slug <slug> --scene LOC_12 --states s_default,s_exterior --layout <layout.json>
+# 批量生产时各任务只建不登记（--no-register），最后统一写入场景表
+node .agents/skills/drama-production/scripts/white-model.mjs register --slug <slug> --scene LOC_12 --states s_default,s_exterior
+# 状态：各场景状态有无基础白模；本章各镜有无透视图、是否过期（基础白模重建后）
+node .agents/skills/drama-production/scripts/white-model.mjs status --slug <slug> --chapter 1
+# 批量建完看总览联络表：主体布景缩成一角的用 reframe 收紧（按人工布景包围盒取景后重建；远景剪影用 --exclude "前缀" 排除）
+node .agents/skills/drama-production/scripts/white-model.mjs sheet --slug <slug> --out <sheet.png>
+node .agents/skills/drama-production/scripts/white-model.mjs reframe --slug <slug> --scene LOC_37 --exclude "far"
+```
+
+产物目录：`webasset/data/drama/<slug>/media/white-model/<LOC>/<首个状态>/`。登记写入场景状态的 `whiteModelUrl`（总览图）、`whiteModelFile`（`.blend`）、`whiteModelPrompt`（= `note`，场景页「白模说明」）。Blender 路径：`--blender` > 环境变量 `HGAME_BLENDER` > `.hgame.local.json` 的 `model3d.blenderPath` > PATH。
+
+## layout.json
+
+```jsonc
+{
+  "schemaVersion": 1,
+  "sceneId": "LOC_12",              // 须与 --scene 一致
+  "stateId": "s_default",           // 须与 --states 的首个状态一致
+  "name": "徐知远木屋（卧室 + 肥皂作坊 + 院子）",
+  "kind": "interior",               // interior | exterior
+  "note": "白模说明：一段中文，空间、尺寸、固定陈设、门窗与光源方向、朝向约定、门 id",
+  "overview": { "az": 225, "el": 52, "lens": 32, "margin": 1.08, "at": [0, 0, 0], "target": [0, 0, 0] },  // 可选：覆盖总览取景（az 机位方位角，el 仰角）
+  // 大地形外景默认按全部构件取景，布景会缩成一角：改写 "overview": { "target": [布景中心的地面点 x,y,z], "size": [布景宽, 布景深], "height": 30 } 只按布景取景，远处地形照常渲染但不必入画
+  "views": [ { "id": "ref", "at": [0, -17.5, 1.45], "look": [0, 10, 1.45], "lens": 40 } ],                // 可选：验证机位 -> view-ref.png
+  "objects": [ /* 构件 */ ],
+  "lights": [ { "id": "oil-lamp", "label": "床头油灯（暖）", "kind": "point", "at": [0.27, 2.83, 0.95] } ]
+}
+```
+
+构件公共字段：`id`（唯一，必填）、`type`、`label`（中文名）、`mat`（灰阶分类）、`hide`（在哪些视图隐藏：`overview` / `plan` / `shot`，如顶梁 `"hide": ["overview", "plan"]`）、`repeat`（`{ "count": 5, "step": [0, 0.85, 0] }`，仅 box / cyl / sphere / rock / tree）。
+
+| type | 字段 | 锚点与说明 |
+|---|---|---|
+| `box` | `at`, `size [x,y,z]`, `rot`（绕 Z 度数）, `anchor` | `at` = 底面中心（`anchor: "center"` 为几何中心） |
+| `plane` | `at`, `size [x,y]` | 0.02 厚薄板（水面、苔斑） |
+| `cyl` | `at`, `r`, `h`, `rTop`（圆台 / 圆锥）, `segments` | `at` = 底面圆心 |
+| `sphere` | `at`, `r`（数或 `[rx,ry,rz]`） | `at` = 球心 |
+| `rock` | `at`, `size`, `seed`, `jitter` | `at` = 底面中心；顶点抖动的二十面体，岩块用 |
+| `wall` | `from [x,y]`, `to [x,y]`, `h`, `t`, `openings []` | 墙中线两端。`openings`：`{ "kind": "door"｜"window", "at": 距 from 的距离, "w", "h", "sill", "lattice": true, "paper": true, "id", "label" }`；门生成可旋转的铰链（`id` 供摆位时开关） |
+| `room` | `at [x0,y0]`, `size [sx,sy]`, `h`, `t`, `walls { s/e/n/w: [opening] }`, `omit []`, `cutaway []`, `floor`, `ceiling` | 四墙 + 地板（`ceiling: true` 加吊顶，总览 / 俯视隐藏）。`walls` 里开口的 `at` 用**绝对坐标**（南北墙量 x、东西墙量 y）。`omit` 省略某侧墙（共用墙另用 `wall`）；`cutaway` 的墙在总览 / 俯视隐藏（剖面，默认 `["s", "w"]`） |
+| `roof` | `at`, `size`, `h`, `ridge`（`x`｜`y`）, `overhang`, `z` | 人字屋顶，`at` = 屋檐矩形一角 |
+| `terrain` | `at`, `size`, `grid [rows(y)][cols(x)]`, `xs?`, `ys?`, `subdiv`, `smooth`, `z`, `amp` | 高度表（米，绝对 z）；`xs` / `ys` 给控制点绝对坐标（不等距），省略则等距。网格顶点落在控制点上，崖沿、路缘能精确成型。建好后登记高度函数供 `drape` 贴地 |
+| `path` | `points [[x,y,(z)]…]`, `w`, `z`（抬高）, `drape` | 带状路面 / 河道 / 标线 |
+| `fence` | `points`, `h`, `spacing`, `post`, `rails [离地高度…]`, `drape` | 护栏 / 篱笆 |
+| `tree` | `at`, `h`, `trunk`, `canopy [x,y,z]`, `pine`, `drape` | 单棵树 |
+| `forest` | `at`, `size`, `count`, `seed`, `h [lo,hi]`, `gap`, `avoid [[x,y,r]…]`, `pine`, `drape` | 成片树木（按 seed 确定性撒点）；`avoid` 是不种树的空地（角色站位、机位处） |
+| `stairs` | `at`, `size [宽,进深]`, `steps`, `h`, `dir` | `at` = 第一级落脚边中点，向 `dir`（`+y/-y/+x/-x`）上升 |
+| `ramp` | `at`, `size`, `h`, `dir` | 楔形斜坡，`at` = 坡脚前缘中点 |
+
+灰阶分类 `mat`：`plaster` 墙 / `ground` 地面 / `wood` 木构 / `furniture` 家具 / `soft` 布草 / `stone` 石陶 / `paper` 纸 / `metal` 金属 / `water` 水 / `foliage` 树冠 / `cloth` 旗布 / `asphalt` 沥青 / `paint` 标线 / `bark` 树干。
+
+光源 `lights`：白模不打真实灯光，只记灯位与清单（`point` / `area` / `sun`，`sun` 可给 `dir` = 光线行进方向），供摆位时核对光向。
+
+### 写布局的要求
+
+1. 依据：场景状态的 `prompt` / `generationPrompt` / `lighting`、场景参考图（`refImageUrl`）；本章已用到该状态的，再对照 `continuityRuns[].layout` 与已出首帧。
+2. 尺度真实：门 0.9×2.0 m、桌高 0.75 m、栏杆 1.0–1.1 m、人高参照 1.7 m；总览图里 1 m 网格可用来核对。
+3. 空景无人物、无生物；反复出现且随镜头变化的物件（载具、随身道具）不进基础白模，摆位时作为 `props` 放入。
+4. 验收：`overview.png` 能一眼看懂空间关系，主体布景占满画面（缩成一角的大地形外景用 `overview.size` + `target` 重新取景）；`plan.png` 能核对尺寸与方位；用 `views` 出一张与场景参考图同机位的 `view-ref.png`（眼高 1.4–1.5 m，焦距取 `generationPrompt` 里的等效焦距），主体地标的位置关系要对得上参考图。
+5. 地形高度表的列数要与 `xs` 一致、行数与 `ys` 一致（错一位会把路面抬高几米）；路面带要比铺在上面的 `path` 略低。
+6. 棚灯下近掠射角的远山会发黑并透出白缝，朝向灯的大平面会发白：远景山、雾层只在验证视图里可见（`hide: ["overview", "plan"]`）或干脆不建，洞腔、岩肩这类大平面的明暗交给首帧。
+7. `overview.at` 硬写机位时别低于地面或水面（镜头钻到面片下面，整屏是它的背面）；大地形外景优先用 `overview.size` + `target` 取景。
+
+## 分镜摆位（staging.json）
+
+基础白模建好后，每个连续场（`continuityRuns`）写一份 staging：打开 `base.blend`，按分镜摆替身、道具、机位，核对轴线，出逐镜透视图。
+
+```jsonc
+{
+  "sceneId": "LOC_12", "stateId": "s_default",
+  "name": "s01",                                  // 可选，输出目录名；缺省用首镜镜号
+  "actors": { "CHAR_01": { "label": "徐恩贤（暮年）", "height": 1.62 } },
+  "allowCross": ["S03-04B"],                      // 允许跳轴的镜号
+  "shots": [
+    {
+      "id": "S01-01",                             // 分镜镜号；frames 缺省按时长 × 24
+      "camera": { "at": [1.62, -0.7, 1.49], "look": [1.9, 2.6, 0.8], "lens": 19.5,
+                  "move": { "to": [1.8, 0.2, 1.45], "lookTo": [2.0, 2.6, 0.8] } },   // move = 镜内终点（线性关键帧）
+      "axis": [[0.82, 2.6, 0.79], [2.99, 2.04, 1.19]],                               // 可选，缺省取前两名替身头部连线
+      "cast": [
+        { "actor": "CHAR_01", "at": [2.3, 2.6, 0.68], "pose": "lying", "yaw": 180, "move": { "to": [2.3, 2.6, 0.72], "yawTo": 180 },
+          "appearAt": 0, "leaveAt": 60 }
+      ],
+      "props": [ { "id": "PROP_01", "at": [0, -10, 0], "size": [4.7, 1.9, 1.7], "yaw": 0, "anchor": "bottom" } ],
+      "doors": { "inner-door": { "angle": 0, "to": 90 } },                         // 门开启角（度，正负看俯视）
+      "hide": ["courtyard fence"]                                                 // 本镜隐藏的布景构件 id
+    }
+  ]
+}
+```
+
+替身姿势锚点：`standing` 的 `at` 是脚下；`sitting` 是坐面；`lying` 是脚（头朝 `yaw`，面朝上）。`move` 是镜内终点，`appearAt` / `leaveAt` 是入画 / 出画的帧（相对镜首）。
+
+```bash
+# 出图到 media/white-model/<章三位>/<name>/（已存在则自动 -v2、-v3），不动分镜
+node .agents/skills/drama-production/scripts/white-model.mjs stage --slug <slug> --chapter 1 --staging <staging.json>
+# 看过 camera-check.json 与逐镜图后登记：写每镜 whiteModelUrl（先备份分镜），并列出首帧需重出的镜号（不自动重出）
+node .agents/skills/drama-production/scripts/white-model.mjs stage --slug <slug> --chapter 1 --staging <staging.json> --register
+```
+
+产物：`<镜号>.png`（镜首帧的透视图，1280×720）、`staged.blend`（整场可回放的摆位动画）、`camera-check.json`（每镜机位、焦距、轴线侧别、离视线轴 / 动作轴的最近距离、镜内是否跨轴，以及全场机位是否分布在轴线两侧的告警）。轴线侧别：`A` = 机位在前两名替身连线的左侧，`B` = 右侧，`ON` = 轴上。
+
+登记后 `kf-jobs.mjs` / `kf-chain.mjs` 把 `shot.whiteModelUrl` 固定为第一张参考图（构图、透视、比例、遮挡按它），基准镜只参考材质与灯光，紧邻前镜衔接姿态与道具。基础白模重建后，`status` 会把哈希对不上的逐镜透视图列为 `staleShots`，需要重新摆位。

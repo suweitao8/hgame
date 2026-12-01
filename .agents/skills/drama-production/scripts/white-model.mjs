@@ -1,0 +1,369 @@
+#!/usr/bin/env node
+// 漫剧白模工具（Node 端）：调 Blender 无头运行 white-model.py，把产物落到项目媒体目录并登记到场景 / 分镜。
+//   build  --slug <slug> --scene <LOC> [--state <id>] [--states a,b] [--layout <json>] [--no-register]
+//          基础白模（空景）-> media/white-model/<LOC>/<首个状态>/，并写回各状态的 whiteModelUrl / whiteModelFile / whiteModelPrompt
+//   register --slug <slug> --scene <LOC> [--state <id>] [--states a,b]
+//          把已建好的白模目录登记到场景状态（批量建白模时只建不登记，最后统一登记）
+//   stage  --slug <slug> --chapter <n> --staging <json> [--out <dir>] [--register] [--shots a,b]
+//          在基础白模上按分镜摆替身 / 道具 / 机位、查轴线、出逐镜透视图；--register 把每镜 whiteModelUrl 写回分镜（先备份）
+//   status --slug <slug> [--chapter <n>] [--json]
+//          列出各场景状态的基础白模、本章各镜的透视图是否齐全 / 是否过期（基础白模重建后）
+//   sheet   --slug <slug> [--scenes a,b] [--cols 5] [--out <png>]
+//          把所有白模的 overview.png 拼成一张联络表，逐个检查主体布景是否占满画面
+//   reframe --slug <slug> --scene <LOC> [--exclude "id,前缀"] [--target "x y z"] [--size "w d"] [--no-register]
+//          总览里布景缩成一角时，按人工布景（排除地形 / 水面 / 树石 / 总览隐藏的构件）的包围盒收紧取景并重建
+// Blender 路径：--blender > 环境变量 HGAME_BLENDER > .hgame.local.json 的 model3d.blenderPath > PATH 上的 blender
+// 通用参数：--data-root <dir> 指定项目数据根目录（默认 webasset/data/drama）
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
+
+const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
+const REPO_ROOT = path.resolve(SCRIPT_DIR, '../../../..');
+const BLENDER_SCRIPT = path.join(SCRIPT_DIR, 'white-model.py');
+const WEBASSET_URL = process.env.WEBASSET_URL || 'http://127.0.0.1:4174';
+const FPS = 24;
+
+function fail(message) {
+  console.error(JSON.stringify({ ok: false, error: message }, null, 2));
+  process.exit(1);
+}
+
+function readJson(file) {
+  return JSON.parse(fs.readFileSync(file, 'utf8'));
+}
+
+// 先写临时文件再改名：场景表与分镜会被多个会话同时读写
+function writeJson(file, data) {
+  const tmp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(data, null, 2) + '\n', 'utf8');
+  fs.renameSync(tmp, file);
+}
+
+function projectDir(slug) {
+  const clean = String(slug || '').trim();
+  if (!clean) fail('Missing required --slug');
+  const dir = path.join(values['data-root'] ? path.resolve(values['data-root']) : path.join(REPO_ROOT, 'webasset/data/drama'), clean);
+  if (!fs.existsSync(dir)) fail(`Drama project directory not found: ${dir}`);
+  return dir;
+}
+
+function resolveBlender(flags) {
+  const candidates = [flags.blender, process.env.HGAME_BLENDER];
+  try {
+    candidates.push(readJson(path.join(REPO_ROOT, '.hgame.local.json'))?.model3d?.blenderPath);
+  } catch {
+    // 没有本地配置时回退到 PATH
+  }
+  const found = candidates.find((p) => typeof p === 'string' && p.trim() && fs.existsSync(p.trim()));
+  return found ? found.trim() : 'blender';
+}
+
+function runBlender(blender, mode, args, { blend } = {}) {
+  // Blender 脚本抛异常时默认仍返回 0，所以要加 --python-exit-code，并以 WHITE_MODEL_OK 标记为准。
+  // --blender 给的是 .mjs/.js 时改用 Node 跑它（测试里冒充 Blender）。
+  const script = /\.[cm]?js$/i.test(blender);
+  const [command, prefix] = script ? [process.execPath, [blender]] : [blender, []];
+  const argv = [...prefix, '--background', '--factory-startup', '--python-exit-code', '2', ...(blend ? [blend] : []), '-P', BLENDER_SCRIPT, '--', mode, ...args];
+  const res = spawnSync(command, argv, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  const output = `${res.stdout || ''}\n${res.stderr || ''}`;
+  const lines = output.trim().split(/\r?\n/);
+  const errorLine = lines.find((line) => line.includes('WHITE_MODEL_ERROR'));
+  const okLine = lines.find((line) => line.startsWith('WHITE_MODEL_OK '));
+  if (res.error) fail(`Blender 启动失败：${res.error.message}`);
+  if (errorLine) fail(errorLine.replace(/^.*WHITE_MODEL_ERROR\s*/, ''));
+  if (!okLine) fail(`Blender 没有正常完成（退出码 ${res.status}）：\n${lines.slice(-14).join('\n')}`);
+  return JSON.parse(okLine.slice('WHITE_MODEL_OK '.length));
+}
+
+async function verifyHttp(urlPath) {
+  try {
+    const res = await fetch(`${WEBASSET_URL}${urlPath}`);
+    if (res.body) await res.body.cancel();
+    return res.ok ? res.status : 0;
+  } catch {
+    return 0;
+  }
+}
+
+const mediaUrl = (slug, dir, file) => `/files/drama/${slug}/media/${path.relative(path.join(dir, 'media'), file).split(path.sep).join('/')}`;
+
+function findState(scenes, sceneId, stateId) {
+  const scene = scenes.find((s) => s.id === sceneId);
+  if (!scene) fail(`Scene not found: ${sceneId}`);
+  const state = (scene.states || []).find((s) => s.id === stateId) || scene.states?.[0];
+  if (!state) fail(`Scene state not found: ${sceneId}:${stateId}`);
+  return { scene, state };
+}
+
+// 把 media/white-model/<LOC>/<首个状态>/ 里的白模登记到各场景状态。批量建白模时各任务只建不登记（--no-register），
+// 最后由 register 统一写入，避免多个任务并发改写场景表。
+async function registerWhiteModel({ slug, dir, sceneId, states }) {
+  const target = path.join(dir, 'media', 'white-model', sceneId, states[0]);
+  const layoutPath = path.join(target, 'layout.json');
+  if (!fs.existsSync(layoutPath)) fail(`缺少布局文件 ${layoutPath}`);
+  const layout = readJson(layoutPath);
+  if (layout.sceneId !== sceneId || layout.stateId !== states[0]) {
+    fail(`layout.json 的 sceneId/stateId（${layout.sceneId}/${layout.stateId}）须与 --scene/--states 的首个状态一致（${sceneId}/${states[0]}）`);
+  }
+  for (const name of ['base.blend', 'objects.json', 'overview.png', 'plan.png']) {
+    if (!fs.existsSync(path.join(target, name))) fail(`缺少 ${name}，先用 build 生成`);
+  }
+  const scenesPath = path.join(dir, 'scenes.json');
+  const scenes = readJson(scenesPath);
+  const url = mediaUrl(slug, dir, path.join(target, 'overview.png'));
+  for (const stateId of states) {
+    const { state } = findState(scenes, sceneId, stateId);
+    if (state.id !== stateId) fail(`Scene state not found: ${sceneId}:${stateId}`);
+    state.whiteModelUrl = url;
+    state.whiteModelFile = mediaUrl(slug, dir, path.join(target, 'base.blend'));
+    if (layout.note) state.whiteModelPrompt = String(layout.note).trim();
+  }
+  writeJson(scenesPath, scenes);
+  return { url, http: await verifyHttp(url) };
+}
+
+async function cmdBuild(flags, { quiet = false } = {}) {
+  if (!flags.scene) fail('Usage: build --slug <slug> --scene <LOC> [--state <id>] [--states a,b] [--layout <layout.json>]');
+  const dir = projectDir(flags.slug);
+  const sceneId = String(flags.scene);
+  const states = String(flags.states || flags.state || 's_default').split(',').map((s) => s.trim()).filter(Boolean);
+  // 同一空间的时间 / 天气变体共用一份白模：文件落在首个状态的目录，其余状态指向同一组文件
+  const target = path.join(dir, 'media', 'white-model', sceneId, states[0]);
+  const layoutPath = path.join(target, 'layout.json');
+  if (flags.layout) {
+    if (!fs.existsSync(flags.layout)) fail(`Layout not found: ${flags.layout}`);
+    fs.mkdirSync(target, { recursive: true });
+    fs.copyFileSync(flags.layout, layoutPath);
+  }
+  if (!fs.existsSync(layoutPath)) fail(`缺少布局文件 ${layoutPath}（用 --layout <json> 指定，或先写好）`);
+  const layout = readJson(layoutPath);
+  if (layout.sceneId !== sceneId || layout.stateId !== states[0]) {
+    fail(`layout.json 的 sceneId/stateId（${layout.sceneId}/${layout.stateId}）须与 --scene/--states 的首个状态一致（${sceneId}/${states[0]}）`);
+  }
+  const result = runBlender(resolveBlender(flags), 'build', ['--layout', layoutPath, '--out', target]);
+  for (const name of ['base.blend', 'objects.json', 'overview.png', 'plan.png']) {
+    if (!fs.existsSync(path.join(target, name))) fail(`Blender 没有产出 ${name}`);
+  }
+  const out = { ok: true, sceneId, states, dir: target, ...result };
+  if (flags['no-register']) {
+    if (!quiet) console.log(JSON.stringify(out, null, 2));
+    return out;
+  }
+  const registered = { ...out, ...(await registerWhiteModel({ slug: flags.slug, dir, sceneId, states })) };
+  if (!quiet) console.log(JSON.stringify(registered, null, 2));
+  return registered;
+}
+
+async function cmdRegister(flags) {
+  if (!flags.scene) fail('Usage: register --slug <slug> --scene <LOC> [--state <id>] [--states a,b]');
+  const sceneId = String(flags.scene);
+  const states = String(flags.states || flags.state || 's_default').split(',').map((s) => s.trim()).filter(Boolean);
+  console.log(JSON.stringify({ ok: true, sceneId, states, ...(await registerWhiteModel({ slug: flags.slug, dir: projectDir(flags.slug), sceneId, states })) }, null, 2));
+}
+
+function padChapter(n) {
+  return String(Number(n) || 1).padStart(3, '0');
+}
+
+async function cmdStage(flags) {
+  if (!flags.chapter || !flags.staging) fail('Usage: stage --slug <slug> --chapter <n> --staging <staging.json> [--out <dir>] [--register]');
+  const dir = projectDir(flags.slug);
+  if (!fs.existsSync(flags.staging)) fail(`Staging not found: ${flags.staging}`);
+  const staging = readJson(flags.staging);
+  const scenes = readJson(path.join(dir, 'scenes.json'));
+  const { scene, state } = findState(scenes, staging.sceneId, staging.stateId);
+  if (!state.whiteModelFile) fail(`${scene.id}:${state.id} 还没有基础白模，先跑 build`);
+  const baseBlend = path.join(dir, 'media', state.whiteModelFile.split('/media/')[1]);
+  if (!fs.existsSync(baseBlend)) fail(`基础白模文件不存在：${baseBlend}`);
+
+  const chapter = padChapter(flags.chapter);
+  const boardPath = path.join(dir, 'storyboards', `${chapter}.json`);
+  const board = readJson(boardPath);
+  const only = flags.shots ? new Set(String(flags.shots).split(',').map((s) => s.trim())) : null;
+  const shots = (staging.shots || []).filter((s) => !only || only.has(s.id));
+  if (!shots.length) fail('staging 里没有可出的镜头');
+  for (const shot of shots) {
+    const boardShot = board.shots.find((s) => s.id === shot.id);
+    if (!boardShot) fail(`分镜里没有镜头 ${shot.id}`);
+    const expected = `${staging.sceneId}:${staging.stateId}`;
+    if (boardShot.sceneStateId && boardShot.sceneStateId !== expected) {
+      fail(`${shot.id} 绑定的是 ${boardShot.sceneStateId}，与 staging 的 ${expected} 不一致`);
+    }
+    // 镜长跟分镜一致：没写 frames 时按时长 × 帧率
+    shot.frames = shot.frames || Math.max(1, Math.round(Number(boardShot.durationSec || 2) * FPS));
+  }
+  const name = String(staging.name || shots[0].id).toLowerCase();
+  let outDir = flags.out ? path.resolve(flags.out) : path.join(dir, 'media', 'white-model', chapter, name);
+  for (let v = 2; !flags.out && fs.existsSync(outDir); v += 1) outDir = path.join(dir, 'media', 'white-model', chapter, `${name}-v${v}`);
+  fs.mkdirSync(outDir, { recursive: true });
+  const stagingPath = path.join(outDir, 'staging.json');
+  writeJson(stagingPath, { ...staging, shots });
+
+  const result = runBlender(resolveBlender(flags), 'stage', ['--base', baseBlend, '--staging', stagingPath, '--out', outDir], { blend: baseBlend });
+  const check = readJson(path.join(outDir, 'camera-check.json'));
+  const summary = {
+    ok: true, ...result, sceneId: scene.id, stateId: state.id, chapter, dir: outDir,
+    shots: check.shots.map((s) => ({ id: s.id, frames: s.frames, lens: s.lens, side: s.side ?? 'n/a', sight: s.minSightlineDistance ?? null, action: s.minActionLineDistance ?? null, crossesAxis: s.crossesAxis || false })),
+    warnings: check.warnings,
+  };
+  if (!flags.register) {
+    console.log(JSON.stringify(summary, null, 2));
+    return;
+  }
+
+  // 写回分镜：先备份，只改这些镜头的 whiteModelUrl，其余字段原样保留
+  fs.mkdirSync(path.join(dir, '.backups'), { recursive: true });
+  const backup = path.join(dir, '.backups', `storyboard-${chapter}-${new Date().toISOString().replace(/[:.]/g, '-')}-white-model.json`);
+  fs.copyFileSync(boardPath, backup);
+  const fresh = readJson(boardPath);
+  const fieldCount = (data) => JSON.stringify(data).split('"whiteModelUrl"').length - 1;
+  const before = fieldCount(fresh);
+  let added = 0;
+  const changed = [];
+  for (const s of check.shots) {
+    if (!fs.existsSync(path.join(outDir, `${s.id}.png`))) continue;
+    const target = fresh.shots.find((x) => x.id === s.id);
+    if (!target) continue;
+    const url = mediaUrl(flags.slug, dir, path.join(outDir, `${s.id}.png`));
+    if (target.whiteModelUrl === undefined) added += 1;
+    if (target.whiteModelUrl !== url) changed.push(s.id);
+    target.whiteModelUrl = url;
+  }
+  if (fieldCount(fresh) !== before + added) fail('写回分镜时 whiteModelUrl 字段数不对，已中止（分镜可能被别的会话改写）');
+  writeJson(boardPath, fresh);
+  // 白模换了，挂在旧白模上的首帧 / 成片就不再对应：只列清单，不自动重出
+  const stale = fresh.shots.filter((s) => changed.includes(s.id) && s.keyframeUrl).map((s) => s.id);
+  const http = await verifyHttp(readJson(boardPath).shots.find((s) => s.id === check.shots[0].id).whiteModelUrl);
+  console.log(JSON.stringify({ ...summary, registered: check.shots.map((s) => s.id), changed, staleKeyframes: stale, backup, http }, null, 2));
+}
+
+function cmdStatus(flags) {
+  const dir = projectDir(flags.slug);
+  const scenes = readJson(path.join(dir, 'scenes.json'));
+  const rows = [];
+  for (const scene of scenes) {
+    for (const state of scene.states || [{ id: 's_default' }]) {
+      const file = state.whiteModelFile ? path.join(dir, 'media', state.whiteModelFile.split('/media/')[1]) : '';
+      const objects = file && fs.existsSync(path.join(path.dirname(file), 'objects.json')) ? readJson(path.join(path.dirname(file), 'objects.json')) : null;
+      rows.push({ sceneId: scene.id, stateId: state.id, name: `${scene.name}/${state.name}`, registered: Boolean(state.whiteModelUrl), fileOk: Boolean(file && fs.existsSync(file)),
+        overviewOk: Boolean(state.whiteModelUrl && fs.existsSync(path.join(dir, 'media', state.whiteModelUrl.split('/media/')[1]))), baseHash: objects?.layoutHash || '' });
+    }
+  }
+  const out = { ok: true, slug: flags.slug, scenes: { total: rows.length, withWhiteModel: rows.filter((r) => r.registered && r.fileOk && r.overviewOk).length },
+    missingWhiteModels: rows.filter((r) => !(r.registered && r.fileOk)).map((r) => `${r.sceneId}:${r.stateId}`), rows };
+  if (flags.chapter) {
+    const chapter = padChapter(flags.chapter);
+    const boardPath = path.join(dir, 'storyboards', `${chapter}.json`);
+    if (!fs.existsSync(boardPath)) fail(`Storyboard file not found: ${boardPath}`);
+    const hashOf = (sceneStateId) => rows.find((r) => `${r.sceneId}:${r.stateId}` === sceneStateId)?.baseHash || '';
+    const shots = readJson(boardPath).shots || [];
+    const info = shots.map((shot) => {
+      const file = shot.whiteModelUrl ? path.join(dir, 'media', shot.whiteModelUrl.split('/media/')[1]) : '';
+      const check = file ? path.join(path.dirname(file), 'camera-check.json') : '';
+      const stale = Boolean(check && fs.existsSync(check) && readJson(check).baseHash !== hashOf(shot.sceneStateId));
+      return { id: shot.id, sceneStateId: shot.sceneStateId, registered: Boolean(shot.whiteModelUrl), fileOk: Boolean(file && fs.existsSync(file)), stale };
+    });
+    out.chapter = { id: chapter, shots: info.length, withWhiteModel: info.filter((s) => s.registered && s.fileOk).length,
+      missingWhiteModelShots: info.filter((s) => !(s.registered && s.fileOk)).map((s) => s.id), staleShots: info.filter((s) => s.stale).map((s) => s.id) };
+  }
+  if (flags.json) {
+    console.log(JSON.stringify(out, null, 2));
+    return;
+  }
+  for (const row of rows) console.log(`${row.registered && row.fileOk ? 'OK  ' : 'MISS'} ${row.sceneId}:${row.stateId}  ${row.name}`);
+  console.log(JSON.stringify({ scenes: out.scenes, chapter: out.chapter }, null, 2));
+  if (out.missingWhiteModels.length) process.exitCode = 1;
+}
+
+// ---------- 总览联络表与取景收紧 ----------
+// 背景类构件（地形、水面、树、石、雾团）：算「布景范围」时排除，大地形上的建筑群才不会被缩成一角
+const BACKDROP_TYPES = new Set(['plane', 'terrain', 'forest', 'tree', 'rock', 'sphere']);
+
+function builtWhiteModels(flags) {
+  const root = path.join(projectDir(flags.slug), 'media', 'white-model');
+  const only = new Set(String(flags.scenes || '').split(',').map((s) => s.trim()).filter(Boolean));
+  const items = [];
+  for (const sceneId of fs.existsSync(root) ? fs.readdirSync(root).sort() : []) {
+    if (only.size && !only.has(sceneId)) continue;
+    for (const stateId of fs.readdirSync(path.join(root, sceneId)).sort()) {
+      const dir = path.join(root, sceneId, stateId);
+      if (fs.existsSync(path.join(dir, 'overview.png'))) items.push({ sceneId, stateId, dir });
+    }
+  }
+  return items;
+}
+
+// 总览联络表：所有白模的 overview.png 拼成一张，逐个看主体布景是否占满画面
+function cmdSheet(flags) {
+  const items = builtWhiteModels(flags);
+  if (!items.length) fail('没有已建成的白模');
+  const cols = Math.min(Number(flags.cols) || 5, items.length);
+  const cellW = 320;
+  const cellH = 180;
+  const outPath = path.resolve(flags.out || path.join(os.tmpdir(), `white-model-sheet-${flags.slug}.png`));
+  const ffArgs = ['-y'];
+  for (const it of items) ffArgs.push('-i', path.join(it.dir, 'overview.png'));
+  const filters = items.map((it, i) =>
+    `[${i}:v]scale=${cellW}:${cellH},drawbox=x=0:y=0:w=${cellW}:h=22:color=black@0.65:t=fill,drawtext=text='${it.sceneId} ${it.stateId}':x=6:y=3:fontsize=15:fontcolor=white[v${i}]`);
+  filters.push(`${items.map((_, i) => `[v${i}]`).join('')}xstack=inputs=${items.length}:layout=${items.map((_, i) => `${(i % cols) * cellW}_${Math.floor(i / cols) * cellH}`).join('|')}:fill=#222222[out]`);
+  ffArgs.push('-filter_complex', filters.join(';'), '-map', '[out]', '-frames:v', '1', outPath);
+  execFileSync('ffmpeg', ffArgs, { stdio: 'pipe' });
+  console.log(JSON.stringify({ ok: true, items: items.length, cols, outPath }, null, 2));
+}
+
+// 取景收紧：按人工布景（排除背景类构件，--exclude 再排除远景烟囱之类）的包围盒写 overview.target/size，再按原参数重建
+async function cmdReframe(flags) {
+  if (!flags.scene) fail('Usage: reframe --slug <slug> --scene <LOC> [--states a,b] [--exclude "id,前缀"] [--pad 0.15] [--target "x y z"] [--size "w d"] [--el 52] [--no-register]');
+  const states = String(flags.states || flags.state || 's_default').split(',').map((s) => s.trim()).filter(Boolean);
+  const layoutPath = path.join(projectDir(flags.slug), 'media', 'white-model', flags.scene, states[0], 'layout.json');
+  if (!fs.existsSync(layoutPath)) fail(`缺少布局文件 ${layoutPath}`);
+  const numbers = (text) => String(text).trim().split(/[\s,]+/).map(Number);
+  const exclude = String(flags.exclude || '').split(',').map((s) => s.trim()).filter(Boolean);
+  // 总览里本来就隐藏的构件（洞顶、钟乳）与 --exclude 的 id / id 前缀（远景剪影）不参与取景
+  const set = (readJson(path.join(path.dirname(layoutPath), 'objects.json')).objects || [])
+    .filter((ob) => ob.bounds && !BACKDROP_TYPES.has(ob.type) && !(ob.hide || []).includes('overview')
+      && !exclude.some((id) => ob.id === id || ob.id.startsWith(`${id} `)));
+  const bounds = set.length ? set.reduce((b, ob) => ({
+    min: b.min.map((v, i) => Math.min(v, ob.bounds.min[i])), max: b.max.map((v, i) => Math.max(v, ob.bounds.max[i])),
+  }), { min: [...set[0].bounds.min], max: [...set[0].bounds.max] }) : null;
+  if (!bounds && !(flags.target && flags.size)) fail('没有可用来取景的布景构件，请用 --target 与 --size 指定范围');
+  const pad = flags.pad === undefined ? 0.15 : Number(flags.pad);
+  const round = (v, digits) => Math.round(v * 10 ** digits) / 10 ** digits;
+  const overview = { ...(flags.el ? { el: Number(flags.el) } : {}) };
+  overview.target = flags.target ? numbers(flags.target)
+    : [round((bounds.min[0] + bounds.max[0]) / 2, 2), round((bounds.min[1] + bounds.max[1]) / 2, 2), round(bounds.min[2], 2)];
+  overview.size = flags.size ? numbers(flags.size)
+    : [round((bounds.max[0] - bounds.min[0]) * (1 + pad), 1), round((bounds.max[1] - bounds.min[1]) * (1 + pad), 1)];
+  overview.height = bounds ? Math.max(12, Math.ceil(bounds.max[2] - bounds.min[2] + 6)) : 30;
+  if (overview.target.length !== 3 || overview.size.length !== 2 || [...overview.target, ...overview.size].some(Number.isNaN)) {
+    fail('--target 需要 3 个数（x y z），--size 需要 2 个数（宽 深）');
+  }
+  const layout = readJson(layoutPath);
+  layout.overview = overview;
+  writeJson(layoutPath, layout);
+  const { layout: _layout, ...rest } = flags;
+  const result = await cmdBuild({ ...rest, states: states.join(',') }, { quiet: true });
+  console.log(JSON.stringify({ ...result, reframed: { setObjects: set.map((ob) => ob.id), overview } }, null, 2));
+}
+
+const { values, positionals } = parseArgs({
+  options: {
+    slug: { type: 'string' }, scene: { type: 'string' }, state: { type: 'string' }, states: { type: 'string' }, layout: { type: 'string' },
+    'no-register': { type: 'boolean' }, chapter: { type: 'string' }, staging: { type: 'string' }, out: { type: 'string' }, register: { type: 'boolean' },
+    shots: { type: 'string' }, json: { type: 'boolean' }, blender: { type: 'string' }, 'data-root': { type: 'string' },
+    scenes: { type: 'string' }, cols: { type: 'string' }, exclude: { type: 'string' }, pad: { type: 'string' }, target: { type: 'string' }, size: { type: 'string' }, el: { type: 'string' },
+  },
+  allowPositionals: true,
+});
+const [subcommand] = positionals || [];
+if (subcommand === 'build') await cmdBuild(values);
+else if (subcommand === 'register') await cmdRegister(values);
+else if (subcommand === 'stage') await cmdStage(values);
+else if (subcommand === 'status') cmdStatus(values);
+else if (subcommand === 'sheet') cmdSheet(values);
+else if (subcommand === 'reframe') await cmdReframe(values);
+else fail('Unknown subcommand. Expected: build | register | stage | status | sheet | reframe');

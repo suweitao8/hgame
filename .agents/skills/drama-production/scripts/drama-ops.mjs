@@ -198,6 +198,14 @@ async function cmdAudit(args) {
       validVoices: validVoiceChars.length,
       missingVoices: missingVoiceChars,
     },
+    // 全项目场景状态的基础白模覆盖（空景白模先于分镜：每个场景都要有）
+    allScenes: (() => {
+      const rows = scenes.flatMap((s) => (s.states || [{ id: 's_default' }]).map((st) => ({
+        key: `${s.id}:${st.id}`,
+        ok: Boolean(st.whiteModelUrl && st.whiteModelFile),
+      })));
+      return { total: rows.length, withWhiteModel: rows.filter((r) => r.ok).length, missing: rows.filter((r) => !r.ok).map((r) => r.key) };
+    })(),
   };
 
   if (args.chapter) {
@@ -225,12 +233,18 @@ async function cmdAudit(args) {
     }
 
     const chScenes = [];
+    // 只看本章实际用到的状态（时间 / 天气变体各算各的）
+    const stateIds = new Set(shots.map((s) => s.sceneStateId).filter(Boolean));
     for (const s of scenes) {
       if (!sceneIds.has(s.id)) continue;
+      const used = (s.states || []).filter((st) => stateIds.has(`${s.id}:${st.id}`));
+      const list = used.length ? used : (s.states || []).slice(0, 1);
       chScenes.push({
         id: s.id,
         name: s.name,
-        hasImage: Boolean(s.states?.[0]?.refImageUrl),
+        states: list.map((st) => st.id),
+        hasImage: list.every((st) => Boolean(st.refImageUrl)),
+        hasWhiteModel: list.every((st) => Boolean(st.whiteModelUrl && st.whiteModelFile)),
       });
     }
 
@@ -302,6 +316,13 @@ async function cmdAudit(args) {
         ready: chScenes.filter((x) => x.hasImage).length,
         total: chScenes.length,
         missing: chScenes.filter((x) => !x.hasImage).map((x) => x.id),
+        whiteModelReady: chScenes.filter((x) => x.hasWhiteModel).length,
+        missingWhiteModel: chScenes.filter((x) => !x.hasWhiteModel).map((x) => x.id),
+      },
+      // 本镜白模透视图（分镜阶段在基础白模上摆位出图后登记到 whiteModelUrl）
+      whiteModelShots: {
+        ready: shots.filter((s) => Boolean(s.whiteModelUrl)).length,
+        missing: shots.filter((s) => !s.whiteModelUrl).map((s) => s.id),
       },
     };
   }
@@ -1032,7 +1053,7 @@ function cmdCheckEvents(args) {
   const dir = getDramaDir(args.slug);
   const sbPath = path.join(dir, 'storyboards', `${padChapter(args.chapter)}.json`);
   if (!fs.existsSync(sbPath)) fail(`Storyboard not found: ${sbPath}`);
-  const { repeats, eventSfx, startEvents, needsReview } = auditEventPlan(readJson(sbPath));
+  const { repeats, eventSfx, startEvents, thinVisuals, needsReview } = auditEventPlan(readJson(sbPath));
   for (const r of repeats) {
     console.log(`REPEAT ${r.from} -> ${r.to}  ${r.key}  (${r.where === 'after-end' ? 'event already finished, played again' : 'event active in both shots'})`);
   }

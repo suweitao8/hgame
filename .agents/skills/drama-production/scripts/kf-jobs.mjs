@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 // 按场景批量出 16:9 首帧：为指定场景的每个分镜拼首帧提示词 + 参考图清单，产出 imagegen-batch.mjs 的 jobs.json。
 // 提示词 = composeShotPrompt（风格/环境/角色/道具/景别/运镜/画面描述）+「镜头起始画面」补充 + 单幅画面约束；
-// 参考图 = 场景状态空镜 + characterIds 各造型定妆图 + propIds 道具图（Codex image_gen 最多 5 张，超出直接报错）。
+// 参考图包括白模、场次基准镜、紧邻前镜、定妆、空镜与道具，按优先级保留最多五张。
 // 用法：node kf-jobs.mjs --slug <slug> --chapter <n> (--run <首镜 ID> | --scene <SCxx>) --out <jobs.json>
 //   overrides.json 按镜号覆盖：{ "S02-01": { chars: ["CHAR_01"] | "none", noEnv, noSceneRef, noVfx, extra: "…", refs: ["<abs path>"] | "none",
 //                                 noContinuity: true, anchor: "<SHOT_ID>" | "none", anchorPath: "<abs path>" } }
-//   有场次计划时第一张参考图固定为本场基准镜，紧邻前镜用于接动作与视线。旧分镜沿用紧邻前镜作为延续参考。
+//   已登记的白模优先固定本镜构图。场次基准镜与紧邻前镜用于延续材质、光线和动作。
 //   --work-dir 里已有 <镜号>-kf.png 时优先用它（链式重出：前一镜刚重出的首帧立即成为后一镜的参考）。
 //   chars 覆盖只影响提示词与参考图（保留该镜原有的造型绑定），不改分镜数据。
 import fs from 'node:fs';
@@ -63,6 +63,11 @@ function osTmpDir() {
 
 const mediaPrefix = `/files/drama/${values.slug}/`;
 const toFile = (url) => (typeof url === 'string' && url.startsWith(mediaPrefix) ? path.join(dir, url.slice(mediaPrefix.length)) : '');
+const projectMedia = path.resolve(dir, 'media');
+const within = (parent, file) => {
+  const relative = path.relative(parent, file);
+  return Boolean(relative && relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative));
+};
 const variantRef = (charId, variantId) => {
   const ch = characters.find((c) => c.id === charId || c.name === charId);
   const v = (ch?.variants || []).find((x) => x.id === variantId) || ch?.variants?.[0];
@@ -132,6 +137,15 @@ for (const shot of shotList.filter((s) => !only || only.has(s.id))) {
   const masterShot = run.plan && run.shots.find((item) => item.id === run.plan.anchorShotId);
   const master = masterShot && masterShot !== shot ? anchorOf(masterShot) : null;
   if (masterShot && masterShot !== shot && !master) fail(`${shot.id}: 请先生成基准镜 ${masterShot.id}（kf-chain --run ${run.firstShotId}）`);
+  let whiteModel = '';
+  if (shot.whiteModelUrl) {
+    const file = toFile(shot.whiteModelUrl);
+    if (!file || !within(projectMedia, path.resolve(file)) || !fs.statSync(file, { throwIfNoEntry: false })?.isFile()
+      || !within(fs.realpathSync(projectMedia), fs.realpathSync(file))) {
+      fail(`${shot.id}: 白模须为本项目媒体目录内存在的图片文件`);
+    }
+    whiteModel = file;
+  }
   const bindings = ov.chars === 'none'
     ? []
     : Array.isArray(ov.chars)
@@ -153,11 +167,19 @@ for (const shot of shotList.filter((s) => !only || only.has(s.id))) {
   ].filter(Boolean).join('；');
   const anchor = resolveAnchor(shot, ov, run);
   const identity = anchor ? resolveIdentityAnchor(shot, bindings, anchor, run) : null;
-  if (master) {
+  if (whiteModel) {
+    prompt += '；第一张图是本镜白模，按其机位、构图、透视、比例、遮挡及物件位置生成写实画面。';
+    if (master && master.file !== whiteModel) {
+      prompt += `第二张图是本连续场的基准镜「${master.shot.id}」，只参考材质、固定光源、色温与曝光，空间和机位以第一张为准。`;
+    }
+    if (anchor && anchor.file !== master?.file && anchor.file !== whiteModel) {
+      prompt += `${master && master.file !== whiteModel ? '第三' : '第二'}张图是紧邻前镜，用于衔接姿态、视线和道具状态。`;
+    }
+  } else if (master) {
     prompt += `；第一张图是本连续场的基准镜「${master.shot.id}」，沿用其空间地标、实际光源位置、色温和曝光；人物与机位按本镜计划`;
     if (anchor && anchor.file !== master.file) prompt += `；第二张图是紧邻前镜「${anchor.shot.id}」，用于衔接姿态、视线和道具状态。灯位和空间结构以第一张图为准`;
   }
-  if (anchor && !master) {
+  if (anchor && !master && !whiteModel) {
     const prevCast = new Set((anchor.shot?.characterIds || []).map((b) => (typeof b === 'string' ? b : b?.characterId)));
     const shared = bindings.some((b) => prevCast.has(b.characterId));
     const lighting = String(run.state?.lighting || '').trim();
@@ -170,8 +192,8 @@ for (const shot of shotList.filter((s) => !only || only.has(s.id))) {
   }
   prompt += '；只输出单幅完整电影画面，不要分格、拼贴或多画面排版';
 
-  // 延续镜次遵循连续场分组，计划中的基准镜和紧邻前镜占据最前面的参考位。
-  const groups = { master: [], anchor: [], identity: [], char: [], scene: [], prop: [], extra: [] };
+  // 白模固定本镜构图，基准镜和紧邻前镜接同场风格与动作。
+  const groups = { geometry: whiteModel ? [whiteModel] : [], master: [], anchor: [], identity: [], char: [], scene: [], prop: [], extra: [] };
   if (master) groups.master.push(master.file);
   if (anchor) groups.anchor.push(anchor.file);
   if (identity) groups.identity.push(identity.file);
@@ -191,8 +213,8 @@ for (const shot of shotList.filter((s) => !only || only.has(s.id))) {
   const refs = [];
   const seen = new Set();
   const priority = run.plan
-    ? ['master', 'anchor', 'char', 'scene', 'prop', 'identity', 'extra']
-    : ['anchor', 'identity', 'char', 'scene', 'prop', 'extra'];
+    ? ['geometry', 'master', 'anchor', 'char', 'scene', 'prop', 'identity', 'extra']
+    : ['geometry', 'anchor', 'identity', 'char', 'scene', 'prop', 'extra'];
   for (const key of priority) {
     for (const file of groups[key]) {
       if (seen.has(file)) continue;

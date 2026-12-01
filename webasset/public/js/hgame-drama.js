@@ -670,7 +670,10 @@ function renderScenesStage() {
   const generationPrompt = String(activeState.generationPrompt || '').trim();
   const lighting = String(activeState.lighting || '').trim();
   const imgUrl = String(activeState.refImageUrl || '').trim();
+  const whiteModelUrl = String(activeState.whiteModelUrl || '').trim();
+  const whiteModelPrompt = String(activeState.whiteModelPrompt || '').trim();
   const hasMultipleStates = states.length > 1;
+  const sceneLabel = `${sc.name}${hasMultipleStates ? ` · ${activeState.name}` : ''}`;
 
   stageBody.innerHTML = `
     <div class="drama-char-workbench">
@@ -704,15 +707,28 @@ function renderScenesStage() {
             <div class="drama-prompt-readonly">${esc(lighting)}</div>
           </details>
         ` : ''}
+        ${whiteModelPrompt ? `
+          <details>
+            <summary>白模说明</summary>
+            <div class="drama-prompt-readonly">${esc(whiteModelPrompt)}</div>
+          </details>
+        ` : ''}
 
         <div class="asset-ai-results">
           ${imgUrl ? `
             <article class="asset-ai-card">
-              <a class="asset-ai-image-link" href="${esc(imgUrl)}" target="_blank" rel="noopener" title="${esc(`${sc.name}${hasMultipleStates ? ` · ${activeState.name}` : ''}`)}">
-                <img src="${esc(imgUrl)}" alt="${esc(`${sc.name}${hasMultipleStates ? ` · ${activeState.name}` : ''} 场景图`)}" loading="lazy" decoding="async">
+              <a class="asset-ai-image-link" href="${esc(imgUrl)}" target="_blank" rel="noopener" title="${esc(sceneLabel)}">
+                <img src="${esc(imgUrl)}" alt="${esc(`${sceneLabel} 场景图`)}" loading="lazy" decoding="async">
               </a>
             </article>
           ` : `<div class="asset-ai-form-empty">${hasMultipleStates ? `暂无「${esc(activeState.name || '当前状态')}」场景图` : '暂无场景图'}</div>`}
+          ${whiteModelUrl ? `
+            <article class="asset-ai-card">
+              <a class="asset-ai-image-link" href="${esc(whiteModelUrl)}" target="_blank" rel="noopener" title="${esc(`${sceneLabel} 白模`)}">
+                <img src="${esc(whiteModelUrl)}" alt="${esc(`${sceneLabel} 白模`)}" loading="lazy" decoding="async">
+              </a>
+            </article>
+          ` : ''}
         </div>
       </section>
     </div>

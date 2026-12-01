@@ -156,6 +156,25 @@ test('keyframe entry points put the run master first and keep its reference ahea
   const [shot] = JSON.parse(readFileSync(out, 'utf8'));
   assert.deepEqual(shot.refs, [master, adjacent]);
   assert.match(readFileSync(shot.promptFile, 'utf8'), /起幅接点：SUV 继续朝弯道行驶/u);
+
+  const planned = board();
+  planned.shots[1].whiteModelUrl = '/files/drama/dealer/media/layout.png';
+  mkdirSync(path.join(project, 'media'));
+  writeFileSync(path.join(project, 'storyboards', '001.json'), JSON.stringify(planned));
+  const missingWhiteModel = run('kf-jobs', ['--shots', 'S01-02', '--out', out]);
+  assert.equal(missingWhiteModel.status, 1);
+  assert.match(missingWhiteModel.stderr, /S01-02.*白模/u);
+
+  const whiteModel = path.join(project, 'media', 'layout.png');
+  writeFileSync(whiteModel, 'white model');
+  const whiteModelJobs = run('kf-jobs', ['--shots', 'S01-02', '--out', out]);
+  assert.equal(whiteModelJobs.status, 0, whiteModelJobs.stderr);
+  const [plannedShot] = JSON.parse(readFileSync(out, 'utf8'));
+  assert.deepEqual(plannedShot.refs, [whiteModel, master, adjacent]);
+  const prompt = readFileSync(plannedShot.promptFile, 'utf8');
+  assert.match(prompt, /第一张图是本镜白模.*机位/u);
+  assert.match(prompt, /第二张图是本连续场的基准镜.*光/u);
+  assert.match(prompt, /第三张图是紧邻前镜.*姿态/u);
 });
 
 test('scene review samples clip middles and actual cuts and invalidates approval when a frame is replaced', (t) => {

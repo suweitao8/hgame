@@ -693,6 +693,10 @@ function normalizeSceneState(state, index) {
   const generationPrompt = String(state?.generationPrompt || '').trim();
   const generatedAt = String(state?.generatedAt || '').trim();
   const lighting = String(state?.lighting || '').trim();
+  // 基础白模（空景）：总览图、.blend 源文件与空间说明。分镜阶段在它上面摆位、设机位，出逐镜透视图登记到 shot.whiteModelUrl。
+  const whiteModelUrl = String(state?.whiteModelUrl || '').trim();
+  const whiteModelFile = String(state?.whiteModelFile || '').trim();
+  const whiteModelPrompt = String(state?.whiteModelPrompt || '').trim();
   return {
     id: String(state?.id || `s_${index + 1}`),
     name: String(state?.name || '常规').trim(),
@@ -704,6 +708,9 @@ function normalizeSceneState(state, index) {
     ...(generatedAt ? { generatedAt } : {}),
     bgm: String(state?.bgm || '').trim(),
     sfx: String(state?.sfx || '').trim(),
+    ...(whiteModelUrl ? { whiteModelUrl } : {}),
+    ...(whiteModelFile ? { whiteModelFile } : {}),
+    ...(whiteModelPrompt ? { whiteModelPrompt } : {}),
   };
 }
 

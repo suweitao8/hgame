@@ -12,6 +12,7 @@
 2. 同址变体引用已验收主图，固定结构、陈设与镜头，修改实际需要的时间、天气或物件状态。相关房间与相邻外景复用共同地标和材质。反打等换机位需求补普通透视图，复杂空间用同一白模核对。
 3. 在原尺寸核对门窗、梁柱、光照、物件数量和场景连贯性，在缩略图核对构图和辨识度。局部返修明确修改区域、可见景物及锁定的光向和几何。
 4. 使用版本化文件保存验收图，将场景与状态写回项目数据。新增状态优先保留现有 ID 和参考图，已绑定的分镜继续按本场需要选择拍摄状态。图片上传用项目 API 的 `POST /media`，读取项目下现有场景后，以完整列表提交 `PUT /scenes`。两条接口的前缀均为 `/api/drama/projects/<项目 ID>`。
+5. 每个场景状态**先建基础白模**（空景：墙体、门窗、固定陈设、地标、光源位，不含角色），再做分镜。对照验收图与 `generationPrompt` 写 `layout.json`，`white-model.mjs build` 用 Blender 无头生成 `base.blend`、总览图与俯视图并登记到场景状态（`whiteModelUrl` / `whiteModelFile` / `whiteModelPrompt`，场景页可看）。同一空间的时间、天气变体共用一份。用与验收图同机位的验证视图核对地标位置关系，`audit` 的 `scenes.missingWhiteModel` 列出缺口。格式、构件表与摆位出图见 [DRAMA-WHITE-MODEL.md](DRAMA-WHITE-MODEL.md)。
 
 ## 分镜交接
 
@@ -24,6 +25,7 @@
 有连续运动时，写 `motion: { subject, in, out }`，其中方向是成片在银幕里的方向（`left`、`right`、`away`、`toward`、`still`）。同一主体的 ID 跨镜一致。短暂刹停或插镜后仍沿用已建立的行进方向。确有剧情转身时写 `motion.turn`，拍清主体如何转向。用全景建立新方向时写 `reestablish`。镜内连续过轴还要标记 `exitSide`，首帧沿用起始机位侧。剧情光线变化写 `lightChange`，并以 `lightChangeAt: 'shot'` 标记镜内变化，或以 `'cut'` 标记切点变化。检查时沿用原有场景材质、光位与曝光，也要确认这些变化接剧情。
 
 1. 跑 `check-continuity` 检查整章计划。出图走 `kf-chain --run <场首镜ID>`，先出基准镜，再按镜序出本场。每镜继承同一张空间和灯位基准图，紧邻前镜用于接动作、视线与道具。
+   - 摆位分两步：场景的基础白模只放固定陈设（见上文第 5 步）；到分镜阶段再为每个连续场写 `staging.json`，在 `base.blend` 上放角色替身、道具和每镜机位（可带镜内运动、门的开合）。以人物视线或行进方向定轴，`white-model.mjs stage` 出各镜实际机位的透视图并在 `camera-check.json` 里核对机位相对轴线的位置与进出画方向，同场机位须在同一侧。看过图后 `--register` 把透视图登记到 `shot.whiteModelUrl`。首帧生成使用它作为首张构图参考，写实基准镜负责材质和灯光，紧邻前镜负责接动作与道具。基础白模重建后，`white-model.mjs status` 会把哈希对不上的透视图列为 `staleShots`，需要重新摆位。
 2. 用 `review-continuity --stage keyframes --work-dir <出图暂存目录>` 拼图。逐切对照人物的银幕左右、角色朝向、光源、脸侧受光和地标。修完的镜头放回整场复核。按素材原文件登记后，用同一命令移除 `--work-dir` 生成登记版对照。审看当前版本后加 `--approve` 记录通过。调整计划或更换首帧后重新审看。
 3. Flow 素材模式为有计划的场次检查整场首帧通过记录，继承同一机位与接点，并记录实际提交的首帧版本。成片入库后，用 `review-continuity --stage video` 查看每镜入点、四分点、中央和末帧，并按镜序播放。重点看镜内有无车辆倒行、人物突然掉头，以及剪辑点有无视线翻转或亮度跳变。平均亮度和色温用于定位，画面复核后才加 `--approve`。正式场景合片会检查对应版本的成片审看结果，场景与章节预览可播放待修镜头。
 
@@ -32,6 +34,7 @@ node .agents/skills/drama-production/scripts/drama-ops.mjs check-continuity --sl
 node .agents/skills/drama-production/scripts/kf-chain.mjs --slug <slug> --chapter <n> --run <firstShotId> --work-dir <dir> --dry-run
 node .agents/skills/drama-production/scripts/drama-ops.mjs review-continuity --slug <slug> --chapter <n> --run <firstShotId> --stage keyframes
 node .agents/skills/drama-production/scripts/drama-ops.mjs review-continuity --slug <slug> --chapter <n> --run <firstShotId> --stage video
+node .agents/skills/drama-production/scripts/white-model.mjs stage --slug <slug> --chapter <n> --staging <staging.json> [--register]
 ```
 
 ### 素材交接
