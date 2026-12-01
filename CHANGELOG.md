@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Hold each shot of a drama voice draft (「配音速览」) long enough to read: `render-preview.py` paces a shot as its speech plus 0.35 s before the first word and 0.5 s after the last, lifts it to a minimum stay by shot size (5 s for 全景 / 远景 / 大远景, 4 s for 中景, 3.5 s for 近景 / 特写), and adds one more second to the last shot of each scene (chapter 1 grows from 231.5 s to 267.5 s). `shotType` joins the published-preview fingerprint in `drama-voice-preview.mjs`, `publish-preview.mjs`, and `render-preview.py`, so a wider or tighter cut marks the draft as stale, and the AAC checks accept a decoded length within one 1024-sample frame of the timeline, which is where real exports land. `render.md` asks reviewers to check every static keyframe against the line it accompanies.
+
 - Add 1×–2× playback speed to the shared WebAsset drama video player for voice drafts, finished previews, scene clips, and individual shots. Keep the selected speed when switching videos in the same page.
 
 - Plan drama shots by continuous scene, with a shared spatial and lighting reference, camera sides, screen direction, and a cut match point. The keyframe chain renders the scene reference first. Flow submission and registered scene assembly check the current media against the corresponding scene review. Review sheets show shot openings, three points inside each clip, and its last frame.

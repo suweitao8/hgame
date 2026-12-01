@@ -43,7 +43,7 @@ async function publish({ project, chapter, input }) {
     read(projectDir, 'scenes.json').catch(error => { if (error.code === 'ENOENT') return []; throw error; }),
   ]);
   const source = await voicePreviewSource({ projectDir, slug, project: meta, characters, storyboard });
-  if (!source.shots.length || source.shots.some(row => !row[8])
+  if (!source.shots.length || source.shots.some(row => !row[9])
       || JSON.stringify(source) !== JSON.stringify(evidence.source)) {
     throw new Error('Preview is missing input evidence or its storyboard changed. Render the current chapter first.');
   }

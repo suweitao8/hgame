@@ -18,6 +18,11 @@ FPS = 24
 FRAME_SAMPLES = RATE // FPS
 TARGET = -19.0
 CEILING = -2.5
+LEAD = 0.35
+TAIL = 0.50
+SCENE_END_EXTRA = 1.0
+MIN_SHOT_SEC = {"全景": 5.0, "远景": 5.0, "大远景": 5.0, "中景": 4.0, "近景": 3.5, "特写": 3.5}
+DEFAULT_MIN_SHOT_SEC = 3.5
 
 
 def ffmpeg(*args, **kwargs):
@@ -169,7 +174,8 @@ def combine(work, name, items, video, total_frames):
         raise ValueError(f"{name}: audio and video durations disagree")
     result = ffmpeg("-v","error","-i",partial,"-vn","-f","f32le","pipe:1",stdout=subprocess.PIPE)
     decoded = np.frombuffer(result.stdout,dtype="<f4")
-    if not len(audio) <= len(decoded) < len(audio) + 1024:
+    # AAC 以 1024 采样为一帧，解码长度只会落在时间线前后一帧之内（实测会略短）；相差一帧以上才是音画错位
+    if abs(len(decoded) - len(audio)) >= 1024:
         raise ValueError(f"{name}: decoded sample count disagrees with the storyboard")
     _, peak = levels(decoded) if any(r["voice"] for r in items) else (None, None)
     if peak is not None and (not math.isfinite(peak) or peak > -1.0):
@@ -193,7 +199,7 @@ def decode_loudness(video, tracks):
         else:
             track.update(encodedLUFS=None, encodedTruePeak=None)
         cursor = end
-    if not cursor <= len(pcm) < cursor + 1024:
+    if abs(len(pcm) - cursor) >= 1024:
         raise ValueError("Encoded audio does not match the storyboard timeline")
     with ThreadPoolExecutor(max_workers=4) as pool:
         for (track, _), (loudness, peak) in zip(pieces, pool.map(levels, (samples for _, samples in pieces))):
@@ -300,7 +306,7 @@ def render(project, chapter, scene_id, segments, export, work):
         return [image.st_size, image.st_mtime_ns // 1_000_000]
 
     source = {"scenes": list(groups), "shots": [
-        [shot["id"], shot["sceneId"], shot.get("camera"), shot["audioType"], shot.get("speaker"),
+        [shot["id"], shot["sceneId"], shot.get("camera"), shot.get("shotType"), shot["audioType"], shot.get("speaker"),
          shot["dialogue"], job["voice"], shot["keyframeUrl"], source_image(shot["id"])]
         + ([shot["durationSec"]] if not job["requiresSpeech"] else [])
         for shot, job in zip(shots, jobs)
@@ -312,10 +318,10 @@ def render(project, chapter, scene_id, segments, export, work):
         entry = replacements.get(shot_id)
         if entry:
             performance = retain_performance(*spans[shot_id])
-            lead = round(0.16 * RATE)
-            tail = 0.50 if shot_id in scene_ends else 0.36
-            minimum = lead + len(performance) + round(tail * RATE)
-            frames = math.ceil(max(minimum, 1.65 * RATE) / FRAME_SAMPLES)
+            lead = round(LEAD * RATE)
+            tail = TAIL + (SCENE_END_EXTRA if shot_id in scene_ends else 0)
+            spoken = lead + len(performance) + round(tail * RATE)
+            frames = math.ceil(max(spoken, MIN_SHOT_SEC.get(shot.get("shotType"), DEFAULT_MIN_SHOT_SEC) * RATE) / FRAME_SAMPLES)
             pcm = np.pad(performance, (lead, frames * FRAME_SAMPLES - lead - len(performance)))
             pcm = level_clip(pcm)
         else:
@@ -340,7 +346,7 @@ def render(project, chapter, scene_id, segments, export, work):
     main_output = chapter_output or scene_outputs[scene_id]
     decode_loudness(work / main_output["file"], tracks)
 
-    if any(row[8] != source_image(row[0]) for row in source["shots"]):
+    if any(row[9] != source_image(row[0]) for row in source["shots"]):
         raise ValueError("Storyboard image changed while rendering")
     evidence = {"renderer": "remotion", "source": source, "scenes": scene_outputs, "chapter": chapter_output, "tracks": [
         {key: value for key, value in track.items() if key not in ("pcm", "startFrame")} for track in tracks

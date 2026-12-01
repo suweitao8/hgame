@@ -23,11 +23,13 @@ $speech = (Get-Content -Raw -LiteralPath '.hgame.local.json' | ConvertFrom-Json)
 & $speech.pythonExe .agents/skills/aistudio-drama-tts/scripts/render-preview.py --project "$project" --chapter 1 --segments "$segments" --out "$output"
 ```
 
-项目目录包含 `project.json`、`characters.json`、`storyboards/` 和首帧文件。输出用漫剧项目数据目录之外、尚未创建的路径。脚本核对单镜覆盖、原文和绑定音色，校验通过后一起发布各场 MP4、整章 MP4 和 `mix-evidence.json`。视频按原分镜顺序，镜长随念白，字幕使用原文。响度校准按镜执行，整章 AAC 解码后重新切镜测量并记录。
+项目目录包含 `project.json`、`characters.json`、`storyboards/` 和首帧文件。输出用漫剧项目数据目录之外、尚未创建的路径。脚本核对单镜覆盖、原文和绑定音色，校验通过后一起发布各场 MP4、整章 MP4 和 `mix-evidence.json`。视频按原分镜顺序，字幕使用原文。镜长 = 念白 + 开口前 0.35 秒 + 收声后 0.5 秒，再按景别补到最短停留（全景 / 远景 / 大远景 5 秒、中景 4 秒、近景 / 特写 3.5 秒），每个场景的最后一镜多留 1 秒。改台词、音色、首帧或景别都会让已发布的速览标记为待更新。响度校准按镜执行，整章 AAC 解码后重新切镜测量并记录。
 
 `--plan` 可省略 `--segments` 以列出全新任务。提供已有语音清单时，每镜返回 `ready` 和待处理原因。`requiresSpeech: false` 表示镜头使用分镜时长和静音音轨，无需配音。单场可使用整章清单，只核对所选镜头，输出保留原场次编号的 MP4 和验收记录。
 
 Remotion 按分镜顺序渲染画面和字幕。固定机位保持原图。缓推、缓拉和横移使用按帧缓动，首尾平缓起停。字幕保持固定位置。FFmpeg 负责分场剪切、合入已校准的语音和校验导出文件。
+
+速览是静态首帧加配音：审看时逐镜核对首帧画的是不是这句台词讲的事。旁白讲的事件画面里没有、或画面画的是相邻那句台词的内容时，按 `drama-production` 的「静态首帧要画本镜台词讲的事」改画面描述后重出首帧，再重新导出。
 
 确认整章导出后，用现成的文件发布到本地 WebAsset 分镜页。发布前会比对分镜顺序、台词、音色和首帧版本。发布后重新打开分镜页，点击「配音速览」播放，输入改动后会标记「速览待更新」。
 

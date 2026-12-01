@@ -15,7 +15,7 @@ test('storyboard exposes the current published TTS preview while legacy speech f
   await mkdir(storyboardDir, { recursive: true });
   await writeFile(path.join(dramaRoot, 'sample', 'project.json'), JSON.stringify({ defaultNarratorVoice: 'Charon' }));
   await writeFile(path.join(dramaRoot, 'sample', 'chapters.json'), JSON.stringify([{ chapter_id: 1 }]));
-  const shot = { id: 'S01-01', sceneId: 'SC01', camera: '固定', dialogue: '原文。', audioType: 'narration',
+  const shot = { id: 'S01-01', sceneId: 'SC01', shotType: '中景', camera: '固定', dialogue: '原文。', audioType: 'narration',
     speaker: '旁白', keyframeUrl: '/files/drama/sample/media/frame.png' };
   const storyboardFile = path.join(storyboardDir, '001.json');
   const saveStoryboard = () => writeFile(storyboardFile, JSON.stringify({ scenes: [{ id: 'SC01' }], shots: [shot] }));
@@ -47,7 +47,7 @@ test('storyboard exposes the current published TTS preview while legacy speech f
   const tts = path.join(media, 'tts-preview', '001');
   await mkdir(path.join(tts, 'aabbccdd'), { recursive: true });
   const image = await stat(path.join(media, 'frame.png'), { bigint: true });
-  const matchingSource = { scenes: ['SC01'], shots: [['S01-01', 'SC01', '固定', 'narration', '旁白', '原文。', 'Charon', shot.keyframeUrl,
+  const matchingSource = { scenes: ['SC01'], shots: [['S01-01', 'SC01', '固定', '中景', 'narration', '旁白', '原文。', 'Charon', shot.keyframeUrl,
     [Number(image.size), Number(image.mtimeNs / 1000000n)]]] };
   await writeFile(path.join(tts, 'current.json'), JSON.stringify({ revision: 'aabbccdd', source: matchingSource, durationSec: 2 }));
   await writeFile(path.join(tts, 'aabbccdd', 'chapter-001-full.mp4'), 'published TTS render');
@@ -72,6 +72,10 @@ test('storyboard exposes the current published TTS preview while legacy speech f
   shot.dialogue = '改过的台词。';
   await saveStoryboard();
   assert.equal((await board()).voicePreview?.upToDate, false);
+  shot.dialogue = '原文。';
+  shot.shotType = '全景';
+  await saveStoryboard();
+  assert.equal((await board()).voicePreview?.upToDate, false, 'a wider shot changes the minimum hold');
 });
 
 test('scene row voice preview uses the exact contiguous group, including groups inside a narrative scene', () => {

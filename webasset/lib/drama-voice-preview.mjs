@@ -34,7 +34,7 @@ export async function voicePreviewSource({ projectDir, slug, project, characters
     const character = (speaker && characters.find(item => item.name === speaker || item.aliases?.includes(speaker)))
       || cast.get(typeof first === 'string' ? first : first?.characterId);
     const voice = shot.audioType === 'narration' ? project.defaultNarratorVoice : character?.voiceId;
-    const entry = [shot.id, shot.sceneId, shot.camera ?? null, shot.audioType, shot.speaker ?? null,
+    const entry = [shot.id, shot.sceneId, shot.camera ?? null, shot.shotType ?? null, shot.audioType, shot.speaker ?? null,
       shot.dialogue, silent ? null : String(voice ?? '').trim() || null, url,
       image?.isFile() ? [Number(image.size), Number(image.mtimeNs / 1000000n)] : null];
     if (silent) entry.push(shot.durationSec);
