@@ -1096,7 +1096,7 @@ export function createEffectPlayer({
         tp.tintG = tintG;
         tp.tintB = tintB;
         tp.hasCollision = Boolean(collision);
-        tp.groundY = collision?.groundY ?? 0;
+        tp.groundY = collision?.groundY === null ? null : (collision?.groundY ?? 0);
         tp.bounce = collision?.bounce ?? 0.45;
         tp.dampen = collision?.dampen ?? 0.2;
         tp.minSpeed = collision?.minSpeed ?? 0.15;
@@ -2773,7 +2773,7 @@ export function createEffectPlayer({
           const evy = tp.vy * colVScale + scratchRadVel3[1];
           const evz = tp.vz * colVScale + scratchRadVel3[2];
           const col = collisionResolver ? collisionResolver(tp.x, tp.y, tp.z, evx, evy, evz) : null;
-          const hitGround = !col && tp.y <= tp.groundY && evy < 0;
+          const hitGround = !col && tp.groundY !== null && tp.y <= tp.groundY && evy < 0;
           if ((col && col.hit) || hitGround) {
             const nx = col?.nx ?? 0;
             const ny = col?.ny ?? 1;

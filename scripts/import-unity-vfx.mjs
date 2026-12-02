@@ -2570,7 +2570,8 @@ export function convertUnityPrefab({ unityRoot, prefabPath, id, meshManifest = n
         const lifeLoss = readMinMaxScalar(colMod, 'm_EnergyLossOnCollision', 0);
         const lifeLossVal = Array.isArray(lifeLoss) ? lifeLoss[1] : lifeLoss;
         layer.collision = {
-          groundY: 0,
+          // Unity World mode uses colliders supplied by the host scene.
+          groundY: colType === 1 ? null : 0,
           bounce: typeof bounce === 'number' ? bounce : bounce[1],
           dampen: typeof dampen === 'number' ? dampen : dampen[1],
           maxBounces: 3,

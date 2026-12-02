@@ -2855,6 +2855,47 @@ test('mesh layer aspectY and aspectZ propagate into non-uniform mesh instance sc
   }
 });
 
+test('collision plus velocity limiting keeps the atlas pose in the correct render space', () => {
+  const scene = new THREE.Scene();
+  const vfx = createVfxSystem({ mode: '3d', sceneOrAdapter: scene, THREE, maxAtlasParticles: 32 });
+  try {
+    const yaw = Math.PI / 2;
+    const orientation = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
+    const position = new THREE.Vector3(6, 0.1, -5);
+    const recipe = { schemaVersion: 1, id: 'atlas_collision_pose', duration: 1, layers: [{
+      name: 'smoke', kind: 'particle', renderMode: 'billboard', space: 'local', life: 1,
+      speed: 0, velocity: { linear: [1, -2, 0] },
+      collision: { groundY: null, bounce: 0.5, dampen: 0 },
+      clampVelocity: { magnitude: 0, dampen: 0.2 },
+      bursts: [{ time: 0, count: 1 }],
+    }] };
+    const options = { x: position.x, y: position.y, z: position.z, yaw };
+    const play = () => {
+      vfx.playEffect(recipe, options);
+      for (let frame = 0; frame < 6; frame++) vfx.update(1 / 60);
+    };
+    vfx.setCollisionResolver((_x, y, _z, _vx, vy) => (y <= 0 && vy < 0 ? { hit: true, y: 0 } : null));
+    play();
+    const batch = scene.children.find(child => child.visible && child.geometry?.getAttribute('aAtlasP0'));
+    assert.ok(batch);
+    const rendered = new THREE.Vector3().fromBufferAttribute(batch.geometry.getAttribute('aAtlasP0'), 0);
+    rendered.applyQuaternion(orientation).add(position);
+    const velocity = new THREE.Vector3().fromBufferAttribute(batch.geometry.getAttribute('aAtlasP1'), 0);
+    velocity.applyQuaternion(orientation);
+    assert.ok(rendered.y >= -1e-6, 'particle center remains above the ground');
+    assert.ok(Math.abs(rendered.x - position.x) < 1 && Math.abs(rendered.z - position.z) < 1, 'emitter transform applies once');
+    assert.ok(velocity.y > 0, 'rendered velocity includes the bounce');
+
+    vfx.reset();
+    vfx.setCollisionResolver(null);
+    play();
+    rendered.fromBufferAttribute(batch.geometry.getAttribute('aAtlasP0'), 0).applyQuaternion(orientation).add(position);
+    assert.ok(rendered.y < 0, 'World collision adds no geometry when the host has no colliders');
+  } finally {
+    vfx.dispose();
+  }
+});
+
 test('convertUnityPrefab preserves non-uniform parent scale on mesh, ignores null CollisionModule planes, and skips burstless sub-emitters', () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'unity-deathice-guards-'));
   try {
@@ -2909,6 +2950,10 @@ test('convertUnityPrefab preserves non-uniform parent scale on mesh, ignores nul
       `preserves non-uniform scale (size=${layer.size}, aspectY=${layer.aspectY})`);
     assert.equal(layer.collision, undefined, 'skips CollisionModule type=0 with only {fileID: 0} planes');
     assert.equal(layer.subEmitters, undefined, 'skips sub-emitter that has only rateOverTime and no bursts');
+
+    fs.writeFileSync(pPath, prefabYaml.replace('type: 0\n    m_Planes:', 'type: 1\n    m_Planes:'));
+    const worldRecipe = convertUnityPrefab({ unityRoot: tmpDir, prefabPath: pPath, id: 'world_collision_test' }).recipe;
+    assert.equal(worldRecipe.layers[0].collision.groundY, null, 'World collision must not add an implicit plane');
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

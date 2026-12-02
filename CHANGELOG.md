@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Keep atlas particle positions and velocities authoritative after recipe collision handling, including when the layer also limits particle velocity. Convert collision poses to the emitter’s local render coordinates when needed. Imported Unity World collision uses the host collision resolver without an implicit ground plane.
+
 - Rework Unity-imported ribbon trails (`trail.mode = 'ribbon'`) to follow Unity's Trails module: one ribbon per particle system through the particles it emitted, in order, instead of a trail per particle, so a sub-emitter ribbon (Plexus, CigaretteSmoke) is a single shared polyline across every parent particle's instance. Each vertex takes width over trail × particle size and colour over trail × colour over lifetime × inherited particle colour; chains longer than one trail are drawn as overlapping chunks with the over-trail curves mapped onto each chunk; prewarm emits oldest first so an order-dependent chain reads the same as after a live cycle. Rules checked against a synthetic oracle on Unity 6000.6.9f1.
 
 - Fix the Unity VFX importer reading `moveWithTransform` as "is local": it is Unity's `SimulationSpace` (World = 1 or omitted, Local = 0, Custom = 2), so systems that serialized the field were played in the opposite space. A shape-emitted start speed is now scaled by the shape's transform scale (Hierarchy / Local scaling modes) as Unity does, and trail width is the `widthOverTrail` curve times its own scalar instead of having the curve's mean folded in a second time (CigaretteSmoke 0.2 → 0.05). `score-vfx-fidelity.mjs` reads the same field; the Epic Toon FX pack was re-exported with the corrected importer.

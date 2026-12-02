@@ -2695,7 +2695,7 @@ export function createAtlasParticlePool({
     const flipVBit = (opts.flipY ?? 1) < 0 ? 8 : 0;
     const materialFlags = (opts.softParticles === false ? 1 : 0) + (opts.useTexture === false ? 2 : 0) + flipUBit + flipVBit;
 
-    const clampVelCfg = hasClampVelocity(opts.clampVelocity) ? opts.clampVelocity : null;
+    const clampVelCfg = !opts.staticPos && hasClampVelocity(opts.clampVelocity) ? opts.clampVelocity : null;
     const rotSpeedCfg = opts.rotationBySpeed && opts.rotationBySpeed.enabled ? opts.rotationBySpeed : null;
     const useCpuMotion = Boolean(clampVelCfg);
 
@@ -2881,8 +2881,7 @@ export function createAtlasParticlePool({
         ch.p1[i4 + 2] = d.vz;
       }
       if (d.rotBySpeed && dt > 0) {
-        const vx = d.clampVel ? d.vx : d.vx;
-        const spd = Math.hypot(vx, d.vy, d.vz);
+        const spd = Math.hypot(ch.p1[i4], ch.p1[i4 + 1], ch.p1[i4 + 2]);
         const minS = Number(d.rotBySpeed.minSpeed ?? 0);
         const maxS = Math.max(minS + 1e-4, Number(d.rotBySpeed.maxSpeed ?? 10));
         const rFrac = Math.max(0, Math.min(1, (spd - minS) / (maxS - minS)));
@@ -2933,6 +2932,22 @@ export function createAtlasParticlePool({
     const ch = resolveChannelArg(blendOrState);
     if (!ch || idx < 0 || idx >= ch.slotCount) return;
     const i4 = idx * 4;
+    // The simulation supplies a world-space pose. The shader applies the local anchor.
+    const slotIdx = (ch.p5[i4 + 3] >>> 8) & 31;
+    if (slotIdx > 0) {
+      const db = slotIdx * 3;
+      const qb = slotIdx * 4;
+      x -= effectDeltas[db];
+      y -= effectDeltas[db + 1];
+      z -= effectDeltas[db + 2];
+      if (!is2D) {
+        const qx = effectQuats[qb], qy = effectQuats[qb + 1], qz = effectQuats[qb + 2], qw = effectQuats[qb + 3];
+        rotateVecByConjQuat(qx, qy, qz, qw, x, y, z, scratchRotOut3);
+        [x, y, z] = scratchRotOut3;
+        rotateVecByConjQuat(qx, qy, qz, qw, vx, vy, vz, scratchRotOut3);
+        [vx, vy, vz] = scratchRotOut3;
+      }
+    }
     ch.p0[i4] = x;
     ch.p0[i4 + 1] = y;
     ch.p0[i4 + 2] = z;
