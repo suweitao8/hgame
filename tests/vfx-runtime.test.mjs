@@ -2896,6 +2896,44 @@ test('collision plus velocity limiting keeps the atlas pose in the correct rende
   }
 });
 
+test('atlas particles advance their rendered lifetime once when they bounce', () => {
+  const scene = new THREE.Scene();
+  const vfx = createVfxSystem({ mode: '3d', sceneOrAdapter: scene, THREE, maxAtlasParticles: 32 });
+  try {
+    vfx.playEffect({ schemaVersion: 1, id: 'atlas_collision_lifetime', duration: 1, layers: [{
+      name: 'smoke', kind: 'particle', renderMode: 'billboard', life: 1,
+      speed: 0, velocity: { linear: [0, -2, 0] },
+      collision: { groundY: 0, bounce: 0.5, dampen: 0, lifetimeLoss: 0.3 },
+      bursts: [{ time: 0, count: 1 }],
+    }] }, { x: 0, y: 0.15, z: 0 });
+
+    const step = (frames) => {
+      for (let i = 0; i < frames; i++) vfx.update(1 / 60);
+    };
+    step(3);
+    const batch = scene.children.find(child => child.visible && child.geometry?.getAttribute('aAtlasP0'));
+    assert.ok(batch);
+    const pose = batch.geometry.getAttribute('aAtlasP0');
+    const motion = batch.geometry.getAttribute('aAtlasP1');
+    const birthTime = pose.getW(0);
+    assert.ok(motion.getY(0) < 0);
+
+    step(3);
+    assert.ok(motion.getY(0) > 0, 'the particle has bounced');
+    assert.ok(Math.abs(pose.getW(0) - (birthTime - 0.3)) < 1e-6, 'render age advances by 30% of the original lifetime');
+    assert.equal(motion.getW(0), 1, 'lifetime curves still use the original duration');
+
+    step(35);
+    assert.ok(Math.abs(pose.getW(0) - (birthTime - 0.3)) < 1e-6, 'normal frames do not deduct the loss again');
+    assert.equal(batch.visible, true);
+    step(2);
+    assert.equal(batch.visible, false, 'the shortened lifetime retires the batch');
+    assert.equal(batch.geometry.instanceCount, 0);
+  } finally {
+    vfx.dispose();
+  }
+});
+
 test('convertUnityPrefab preserves non-uniform parent scale on mesh, ignores null CollisionModule planes, and skips burstless sub-emitters', () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'unity-deathice-guards-'));
   try {

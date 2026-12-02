@@ -2790,7 +2790,6 @@ export function createAtlasParticlePool({
       ch.dynamicSlots.push({
         idx,
         gen,
-        spawnTime,
         dur: storedDur,
         isPersistent: persistent,
         compiledCustom: hasDynamicCustomCurve(compiledCustom) ? compiledCustom : null,
@@ -2847,7 +2846,8 @@ export function createAtlasParticlePool({
         list.pop();
         continue;
       }
-      const age = simTime - d.spawnTime;
+      const i4 = d.idx * 4;
+      const age = simTime - ch.p0[i4 + 3];
       if (!d.isPersistent && age >= d.dur) {
         list[s] = list[list.length - 1];
         list.pop();
@@ -2856,7 +2856,6 @@ export function createAtlasParticlePool({
       const t = d.dur > 0
         ? (d.isPersistent ? (((age / d.dur) % 1 + 1) % 1) : Math.max(0, Math.min(1, age / d.dur)))
         : 0;
-      const i4 = d.idx * 4;
       if (d.compiledCustom) {
         evaluateCustomDataChannel(d.compiledCustom.custom1, t, d.randSeed, ch.custom1, i4);
         evaluateCustomDataChannel(d.compiledCustom.custom2, t, d.randSeed, ch.custom2, i4);
@@ -2928,7 +2927,7 @@ export function createAtlasParticlePool({
     return blendOrAdditive ? additivePool : normalPool;
   }
 
-  function updateSlot(blendOrState, idx, x, y, z, vx, vy, vz) {
+  function updateSlot(blendOrState, idx, x, y, z, vx, vy, vz, ageAdvance = 0) {
     const ch = resolveChannelArg(blendOrState);
     if (!ch || idx < 0 || idx >= ch.slotCount) return;
     const i4 = idx * 4;
@@ -2954,6 +2953,11 @@ export function createAtlasParticlePool({
     ch.p1[i4] = vx;
     ch.p1[i4 + 1] = vy;
     ch.p1[i4 + 2] = vz;
+    if (ageAdvance > 0) {
+      if (atlasSlotDeath(ch, i4) === ch.latestDeath) ch.rescanDeath = true;
+      // Shift the shader's age without reshaping its lifetime curves.
+      ch.p0[i4 + 3] -= ageAdvance;
+    }
     markSlotDirty(ch, idx);
   }
 

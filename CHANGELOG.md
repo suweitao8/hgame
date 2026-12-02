@@ -4,6 +4,8 @@
 
 - Stop repeating drama white-model rocks as an equal-spaced lattice. A `rock` with `repeat` used to clone the same jittered ellipsoid at fixed intervals, so the mountain road of chapter 1 showed rows of identical faceted spheres and would hand that regularity to the keyframe model. Every copy is now regenerated with its own jitter seed, per-axis scale, tilt and drift along the step (`"vary": false` keeps exact copies for deliberate markers); the ten layouts that repeat rocks are rebuilt and the two road shots re-staged.
 
+- Apply Unity collision lifetime loss to the rendered atlas particles, including lifetime curves and early retirement. The collision tracker and atlas renderer now use the same age after a bounce.
+
 - Keep atlas particle positions and velocities authoritative after recipe collision handling, including when the layer also limits particle velocity. Convert collision poses to the emitter’s local render coordinates when needed. Imported Unity World collision uses the host collision resolver without an implicit ground plane.
 
 - Rework Unity-imported ribbon trails (`trail.mode = 'ribbon'`) to follow Unity's Trails module: one ribbon per particle system through the particles it emitted, in order, instead of a trail per particle, so a sub-emitter ribbon (Plexus, CigaretteSmoke) is a single shared polyline across every parent particle's instance. Each vertex takes width over trail × particle size and colour over trail × colour over lifetime × inherited particle colour; chains longer than one trail are drawn as overlapping chunks with the over-trail curves mapped onto each chunk; prewarm emits oldest first so an order-dependent chain reads the same as after a live cycle. Rules checked against a synthetic oracle on Unity 6000.6.9f1.

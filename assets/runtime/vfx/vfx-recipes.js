@@ -2701,6 +2701,7 @@ export function createEffectPlayer({
         const evalAge = isDying ? tp.duration : tp.age;
       if (stepDt > 0) {
         let colVScale = 1.0;
+        let collisionAgeAdvance = 0;
         const useAtlasLut = tp.atlasSlot >= 0
           && !tp.hasCollision
           && !tp.clampVelocity
@@ -2804,7 +2805,8 @@ export function createEffectPlayer({
               fireSubEmitters(tp.subEmitters, 'collision', tp.x, tp.y, tp.z, tp.subDepth, evx, evy, evz, tp.tintR, tp.tintG, tp.tintB, null, tp.rootX, tp.rootY, tp.rootZ, tp.rootYaw, tp.rootScale);
             }
             if (tp.lifetimeLoss > 0) {
-              tp.age += tp.duration * tp.lifetimeLoss;
+              collisionAgeAdvance = tp.duration * tp.lifetimeLoss;
+              tp.age += collisionAgeAdvance;
               if (tp.age >= tp.duration) {
                 if (tp.atlasSlot >= 0 && tp.atlasState) {
                   atlasParticles?.killSlot?.(tp.atlasState, tp.atlasSlot);
@@ -2828,7 +2830,7 @@ export function createEffectPlayer({
           }
         }
         if (!isDying && tp.hasCollision && atlasParticles && tp.atlasSlot >= 0) {
-          atlasParticles.updateSlot(tp.atlasState, tp.atlasSlot, tp.x, tp.y, tp.z, tp.vx, tp.vy, tp.vz);
+          atlasParticles.updateSlot(tp.atlasState, tp.atlasSlot, tp.x, tp.y, tp.z, tp.vx, tp.vy, tp.vz, collisionAgeAdvance);
         }
         if (!isDying && tp.hasCollision && meshVfx && tp.meshSlot >= 0) {
           meshVfx.updateSlot(tp.meshSlot, tp.x, tp.y, tp.z, tp.vx, tp.vy, tp.vz);
