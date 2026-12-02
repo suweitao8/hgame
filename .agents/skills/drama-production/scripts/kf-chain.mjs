@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// 连续场先出计划内基准镜，再按剪辑顺序逐镜执行 kf-jobs → imagegen-batch。
-// 用法：node kf-chain.mjs --slug <slug> --chapter <n> --run <首镜 ID> --work-dir <dir> [--shots <ids>] [--overrides <json>] [--dry-run]
+// 连续场先出计划内基准镜，再按剪辑顺序逐镜执行 kf-jobs → 出图后端（默认 Codex imagegen；--backend flow 用 Flow 的 Nano Banana）。
+// 用法：node kf-chain.mjs --slug <slug> --chapter <n> --run <首镜 ID> --work-dir <dir> [--shots <ids>] [--overrides <json>] [--dry-run] [--backend codex|flow]
 //   产物落在 <dir>/<镜号>-kf.png，质检后再 register-shot --keyframe 入库；任一镜出图失败立即停止。
 import fs from 'node:fs';
 import path from 'node:path';
@@ -22,6 +22,7 @@ const { values } = parseArgs({
     shots: { type: 'string' },
     'work-dir': { type: 'string' },
     overrides: { type: 'string' },
+    backend: { type: 'string', default: 'codex' },
   },
 });
 if (!values.slug || !values.chapter || !(values.run || values.scene && values.shots) || !values['work-dir']) {
@@ -49,16 +50,21 @@ if (values['dry-run']) {
 }
 fs.mkdirSync(workDir, { recursive: true });
 const started = Date.now();
+const timings = [];
 for (const shot of shots) {
   const jobsFile = path.join(workDir, `.${shot}-jobs.json`);
+  const generate = values.backend === 'flow'
+    ? [path.join(SCRIPT_DIR, 'flow-image.mjs'), [jobsFile]]
+    : [path.join(SCRIPT_DIR, 'imagegen-batch.mjs'), [jobsFile, '1']];
   const steps = [
     [path.join(SCRIPT_DIR, 'kf-jobs.mjs'), ['--slug', values.slug, '--chapter', values.chapter,
       ...(values.run ? ['--run', values.run] : ['--scene', values.scene]),
       '--shots', shot, '--work-dir', workDir, '--out', jobsFile,
       ...(values['data-root'] ? ['--data-root', values['data-root']] : []),
       ...(values.overrides ? ['--overrides', values.overrides] : [])]],
-    [path.join(SCRIPT_DIR, 'imagegen-batch.mjs'), [jobsFile, '1']],
+    generate,
   ];
+  const shotStarted = Date.now();
   for (const [script, args] of steps) {
     const run = spawnSync(process.execPath, [script, ...args], { stdio: 'inherit' });
     if (run.status !== 0) {
@@ -67,5 +73,6 @@ for (const shot of shots) {
     }
   }
   fs.unlinkSync(jobsFile);
+  timings.push({ shot, seconds: Math.round((Date.now() - shotStarted) / 1000) });
 }
-console.log(JSON.stringify({ ok: true, shots, workDir, seconds: Math.round((Date.now() - started) / 1000) }, null, 2));
+console.log(JSON.stringify({ ok: true, shots, workDir, timings, seconds: Math.round((Date.now() - started) / 1000) }, null, 2));

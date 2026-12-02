@@ -192,7 +192,7 @@ async function getStartFrameSlotInfo(page) {
     let bar = tb;
     for (let i = 0; i < 6 && bar?.parentElement; i++) bar = bar.parentElement;
     if (!bar) return { hasStartImg: false, hasCancelBtn: false };
-    const imgs = [...bar.querySelectorAll('img')].filter((i) => i.getBoundingClientRect().width > 20);
+    const imgs = [...bar.querySelectorAll('img')].filter((i) => i.getBoundingClientRect().width > 20 && (i.classList.contains('chip-image') || !i.closest('button')));
     const cancelBtns = [...bar.querySelectorAll('button')].filter((b) => (b.innerText || '').trim() === 'cancel');
     return { hasStartImg: imgs.length > 0, hasCancelBtn: cancelBtns.length > 0 };
   });
@@ -399,7 +399,7 @@ async function uploadFrame(page, kfPath) {
     for (let i = 0; i < 6 && bar?.parentElement; i++) bar = bar.parentElement;
     if (!bar) return { ok: false, txt: '', chipSrcs: [] };
     const txt = (bar.innerText || '').replace(/\s+/g, ' ').trim();
-    const imgs = [...bar.querySelectorAll('img')].filter((i) => i.getBoundingClientRect().width > 20);
+    const imgs = [...bar.querySelectorAll('img')].filter((i) => i.getBoundingClientRect().width > 20 && (i.classList.contains('chip-image') || !i.closest('button')));
     const hasCancel = [...bar.querySelectorAll('button')].some((b) => (b.innerText || '').trim() === 'cancel');
     return { ok: imgs.length > 0 || hasCancel || !txt.startsWith('开始 '), txt, chipSrcs: imgs.map((i) => i.currentSrc || i.src || '') };
   });
@@ -426,7 +426,7 @@ async function readChipGrays(page) {
     let bar = tb;
     for (let i = 0; i < 6 && bar?.parentElement; i++) bar = bar.parentElement;
     if (!bar) return [];
-    const imgs = [...bar.querySelectorAll('img')].filter((i) => i.getBoundingClientRect().width > 20);
+    const imgs = [...bar.querySelectorAll('img')].filter((i) => i.getBoundingClientRect().width > 20 && (i.classList.contains('chip-image') || !i.closest('button')));
     return imgs.map((img) => {
       const src = img.currentSrc || img.src || '';
       try {

@@ -85,43 +85,66 @@ node .agents/skills/drama-production/scripts/white-model.mjs export --slug <slug
 6. 棚灯下近掠射角的远山会发黑并透出白缝，朝向灯的大平面会发白：远景山、雾层只在验证视图里可见（`hide: ["overview", "plan"]`）或干脆不建，洞腔、岩肩这类大平面的明暗交给首帧。
 7. `overview.at` 硬写机位时别低于地面或水面（镜头钻到面片下面，整屏是它的背面）；大地形外景优先用 `overview.size` + `target` 取景。
 
-## 分镜摆位（staging.json）
+## 分镜摆位（staging）
 
-基础白模建好后，每个连续场（`continuityRuns`）写一份 staging：打开 `base.blend`，按分镜摆替身、道具、机位，核对轴线，出逐镜透视图。
+基础白模建好后，每个连续场写一份摆位文件，约定放在 `<项目>/staging/<章三位>/<首镜 ID>.json`：打开 `base.blend`，按分镜摆替身、道具、机位，核对轴线与入画遮挡，出逐镜透视图。
 
 ```jsonc
 {
   "sceneId": "LOC_12", "stateId": "s_default",
   "name": "s01",                                  // 可选，输出目录名；缺省用首镜镜号
+  "side": "B",                                    // 缺省轴线侧（自动选机位方向时用）
   "actors": { "CHAR_01": { "label": "徐恩贤（暮年）", "height": 1.62 } },
   "allowCross": ["S03-04B"],                      // 允许跳轴的镜号
+  // 命名锚点：坐标 [x,y,z]、{"on": "构件 id"}（基础白模该构件包围盒的顶面中心）、{"mark": "名"}，都可再加 offset [dx,dy,dz]
+  "marks": { "pillow": { "on": "pillow" }, "bed-head": { "on": "mattress", "offset": [-0.45, 0, 0] }, "door-inner": [3.3, 1.83, 0] },
+  // 场次级默认摆位：每镜只写变化的条目（按 actor / 道具 id 整体替换），without 列出不出现的
+  "cast": [ { "actor": "CHAR_01", "at": [2.3, 2.6, 0.68], "pose": "lying", "yaw": 180 } ],
+  "props": [ { "id": "PROP_04", "at": "stool", "size": [0.38, 0.28, 0.2], "yaw": 0 } ],
+  "doors": { "inner-door": { "angle": 0 } },
   "shots": [
     {
-      "id": "S01-01",                             // 分镜镜号；frames 缺省按时长 × 24
-      "camera": { "at": [1.62, -0.7, 1.49], "look": [1.9, 2.6, 0.8], "lens": 19.5,
-                  "move": { "to": [1.8, 0.2, 1.45], "lookTo": [2.0, 2.6, 0.8] } },   // move = 镜内终点（线性关键帧）
-      "axis": [[0.82, 2.6, 0.79], [2.99, 2.04, 1.19]],                               // 可选，缺省取前两名替身头部连线
-      "cast": [
-        { "actor": "CHAR_01", "at": [2.3, 2.6, 0.68], "pose": "lying", "yaw": 180, "move": { "to": [2.3, 2.6, 0.72], "yawTo": 180 },
-          "appearAt": 0, "leaveAt": 60 }
-      ],
-      "props": [ { "id": "PROP_01", "at": [0, -10, 0], "size": [4.7, 1.9, 1.7], "yaw": 0, "anchor": "bottom" } ],
-      "doors": { "inner-door": { "angle": 0, "to": 90 } },                         // 门开启角（度，正负看俯视）
-      "hide": ["courtyard fence"]                                                 // 本镜隐藏的布景构件 id
+      "id": "S01-03",                             // 分镜镜号；frames 缺省按时长 × 24
+      "frame": {                                  // 语义化取景 → 自动解算机位（camera 显式写的 at / look / lens 优先）
+        "subjects": ["CHAR_01", "CHAR_26"],       // 要收进画面的替身 / 道具（缺省 = 本镜全部）
+        "size": 2.7,                              // wide 3.4 / full 2.0 / medium 1.1 / close 0.7 / insert 0.45，或直接写主体处的画幅高度（米）
+        "lens": 21.5,                             // 缺省按景别
+        "from": -12,                              // 机位相对主体的方位角（度）：0 = 主体正南朝北看，90 = 正东朝西看；缺省按轴线垂线自动选
+        "height": 1.45,                           // 机位高（米）
+        "lookHeight": 1.0,                        // 全景时注视点至少抬到这个高度
+        "offset": -0.35                           // 主体落在画面横向的位置：-1 左缘 … 0 居中 … 1 右缘
+      },
+      "cast": [ { "actor": "CHAR_01", "at": "bed-head", "pose": "sitting", "yaw": -25 }, { "actor": "CHAR_26", "at": "door-inner", "yaw": 162 } ],
+      "props": [ { "id": "PROP_04", "at": [3.0, 1.93, 0.72], "size": [0.38, 0.28, 0.2], "yaw": 162 } ],
+      "doors": { "inner-door": { "angle": -90 } },                         // 门开启角（度，铰链旋转，正负看俯视）
+      "hide": ["courtyard fence"],                                         // 本镜隐藏的布景构件 id
+      "without": ["CHAR_26"]                                               // 本镜不出现的场次级默认替身 / 道具
+    },
+    {
+      "id": "S01-06",
+      "camera": { "at": [1.62, -0.39, 1.49], "look": [1.9, 2.6, 0.8], "lens": 22,
+                  "move": { "to": [1.62, -0.72, 1.49], "lookTo": [1.9, 2.6, 0.85] } },   // move = 镜内终点（线性关键帧）
+      "axis": [[0.82, 2.6, 0.79], [2.99, 2.04, 1.19]]                        // 可选，缺省取前两名替身头部连线
     }
   ]
 }
 ```
 
-替身姿势锚点：`standing` 的 `at` 是脚下；`sitting` 是坐面；`lying` 是脚（头朝 `yaw`，面朝上）。`move` 是镜内终点，`appearAt` / `leaveAt` 是入画 / 出画的帧（相对镜首）。
+替身姿势锚点：`standing` 的 `at` 是脚下；`sitting` 是坐面；`lying` 是脚（头朝 `yaw`，面朝上）。`move` 是镜内终点，`appearAt` / `leaveAt` 是入画 / 出画的帧（相对镜首）。每镜的替身和道具只在自己的帧段可见，不会叠进别的镜头。
+
+机位两种写法：`frame` 只说「拍谁、多大、从哪个方向」，距离由画幅高度和焦距反推（`画幅高 = 距离 × 传感器高 / 焦距`），没有 `from` 时在轴线指定一侧按垂线方向挑视线不被布景挡住的方向；房间小、`wide` 把机位推出墙外时，改小 `size` 或 `lens`（核对会报「被某面墙挡住」）。全景这类以房间为主体的镜头直接写 `camera` 更稳，3D 预览里飞好的机位用「复制机位」粘进来。
 
 ```bash
-# 出图到 media/white-model/<章三位>/<name>/（已存在则自动 -v2、-v3），不动分镜
-node .agents/skills/drama-production/scripts/white-model.mjs stage --slug <slug> --chapter 1 --staging <staging.json>
+# 摆位文件在约定位置时不用 --staging；出图到 media/white-model/<章三位>/<name>/（已存在则自动 -v2、-v3），不动分镜
+node .agents/skills/drama-production/scripts/white-model.mjs stage --slug <slug> --chapter 1 --run S01-01
+node .agents/skills/drama-production/scripts/white-model.mjs stage --slug <slug> --chapter 1 --staging <staging.json> [--shots a,b]
+node .agents/skills/drama-production/scripts/white-model.mjs stage --slug <slug> --chapter 1 --all          # 本章全部摆位文件
 # 看过 camera-check.json 与逐镜图后登记：写每镜 whiteModelUrl（先备份分镜），并列出首帧需重出的镜号（不自动重出）
-node .agents/skills/drama-production/scripts/white-model.mjs stage --slug <slug> --chapter 1 --staging <staging.json> --register
+node .agents/skills/drama-production/scripts/white-model.mjs stage --slug <slug> --chapter 1 --run S01-01 --register
 ```
 
-产物：`<镜号>.png`（镜首帧的透视图，1280×720）、`staged.blend`（整场可回放的摆位动画）、`camera-check.json`（每镜机位、焦距、轴线侧别、离视线轴 / 动作轴的最近距离、镜内是否跨轴，以及全场机位是否分布在轴线两侧的告警）。轴线侧别：`A` = 机位在前两名替身连线的左侧，`B` = 右侧，`ON` = 轴上。
+产物：`<镜号>.png`（镜首帧的透视图，1280×720）、`staged.blend`（整场可回放的摆位动画）、`camera-check.json`（每镜解算出的 `at` / `look` / 焦距、轴线侧别、离视线轴 / 动作轴的最近距离、镜内是否跨轴；逐主体的入画位置 `x`（0–1）、是否在画内、视线被哪个构件或替身挡住）。轴线侧别：`A` = 机位在前两名替身连线的左侧，`B` = 右侧，`ON` = 轴上。
 
-登记后 `kf-jobs.mjs` / `kf-chain.mjs` 把 `shot.whiteModelUrl` 固定为第一张参考图（构图、透视、比例、遮挡按它），基准镜只参考材质与灯光，紧邻前镜衔接姿态与道具。基础白模重建后，`status` 会把哈希对不上的逐镜透视图列为 `staleShots`，需要重新摆位。
+`--register` 遇到告警（机位分布在轴线两侧、镜内跨轴、点名主体画外或被挡）默认不登记，确认机位无误后加 `--force`；被拦下的那次也会出图，落在同名的输出目录里供核对。
+
+登记后 `kf-jobs.mjs` / `kf-chain.mjs` 把 `shot.whiteModelUrl` 固定为第一张参考图（构图、透视、比例、遮挡按它），基准镜只参考材质与灯光，紧邻前镜衔接姿态与道具。出图后端默认是 Codex `image_gen`；Codex 额度用尽时 `kf-chain.mjs … --backend flow` 改走 Flow 的 Nano Banana（`flow-image.mjs`，见 `drama-production` skill）。基础白模重建后，`status` 会把哈希对不上的逐镜透视图列为 `staleShots`，需要重新摆位。

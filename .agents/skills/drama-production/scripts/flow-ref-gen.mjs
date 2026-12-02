@@ -133,7 +133,7 @@ const barInfo = () => page.evaluate(() => {
   const tb = document.querySelector('[role="textbox"]');
   let bar = tb;
   for (let k = 0; k < 7 && bar?.parentElement; k++) { bar = bar.parentElement; if ([...bar.querySelectorAll('button')].length >= 3) break; }
-  const imgs = [...bar.querySelectorAll('img')].filter((i) => i.getBoundingClientRect().width > 20);
+  const imgs = [...bar.querySelectorAll('img')].filter((i) => i.getBoundingClientRect().width > 20 && (i.classList.contains('chip-image') || !i.closest('button')));
   const buttons = [...bar.querySelectorAll('button')].map((b) => `${clean(b.innerText) || b.getAttribute('aria-label') || '(icon)'}`).filter((t) => t !== '(icon)');
   return { chips: imgs.map((i) => i.currentSrc || i.src || ''), buttons, text: clean(bar.innerText).slice(0, 200) };
 });
@@ -276,7 +276,7 @@ const addIngredient = async (file) => {
       const tb = document.querySelector('[role="textbox"]');
       let bar = tb;
       for (let k = 0; k < 6 && bar?.parentElement; k++) bar = bar.parentElement;
-      const img = [...bar.querySelectorAll('img')].filter((i) => i.getBoundingClientRect().width > 20).pop();
+      const img = [...bar.querySelectorAll('img')].filter((i) => i.getBoundingClientRect().width > 20 && (i.classList.contains('chip-image') || !i.closest('button'))).pop();
       if (!img || !img.complete || !img.naturalWidth) return null;
       try {
         const canvas = document.createElement('canvas'); canvas.width = 128; canvas.height = 72;

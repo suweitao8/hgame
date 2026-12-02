@@ -4,6 +4,24 @@
 
 用有对应 Google 登录态的浏览器，按宿主的正常浏览器工具操作。打开 [Generate speech](https://aistudio.google.com/generate-speech)，创建对话并核对当前模型和 API key 状态。通过音色选择器搜索项目绑定名称，选择后以说话人上实际显示的音色名为准。每个 Speech block 必须有文本。Run 变灰时检查是否出现空白 block。Style 中写表演说明，Speech block text 只放剧本台词和 [官方支持的句内语音标签](https://aistudio.google.com/docs/speech-generation#prompting-guide)。
 
+### 脚本自动采集
+
+整批配音可用 [aistudio-tts.mjs](../scripts/aistudio-tts.mjs)（验证状态见下，没跑通的环节仍按本页手工流程）：
+
+```powershell
+node .agents/skills/aistudio-drama-tts/scripts/aistudio-tts.mjs --slug <slug> --chapter <n> --batch <批次> [--shots S01-01,S01-02] [--styles styles.json] [--force] [--dry-run]
+```
+
+- 读分镜的 `dialogue` 与音色绑定：旁白用 `project.defaultNarratorVoice` + `narratorVoiceStyle`，对白用说话者的 `voiceId` + `voiceStyle`；`--styles {"CHAR_01": "…"}` 按角色覆盖 Style（如垂暮形态）。
+- 在本机 CDP Chrome（9222，与 Flow 共用）新开**后台标签页**操作，不抢前台焦点：每条台词一个新对话 → Speaker 面板搜索并点音色卡 → Style 写基线 + 角色 Style → Speech block 写台词 → Run → 等播放器出现 `data:audio/wav` → 直接解码落盘（读不到 data: 才退回页面 Download）。
+- 落盘 `<项目>/media/speech/<章三位>/<批次>/voices/<镜号>.wav`，并在同目录 `segments.json` 里写每镜 `{id, file, start:0, end, voice, expected, engine, style, batch}`，供 `render-preview.py` / `voice-consistency.py` 直接使用。已有同名 WAV 的镜头跳过，`--force` 重出；单镜失败不中止整批。
+- **状态（2026-12-02）：已实测打通到「生成完成、页面出现音频」，最后的落盘一步与整批运行尚未跑通验证**，第一次用先拿 `--shots` 单镜试。下面几条是踩过的坑，改脚本前先看：
+  - **后台标签页里 CDP 的鼠标 / 按键事件靠不住**：`Input.dispatchMouseEvent` 点「Create new dialog」只触发埋点、路由不跳，坐标偏了还会点到编辑器自己的遮罩把编辑器整个关掉。脚本全部用页面内 `el.click()`。
+  - 自定义 Style 的输入框在「Style」芯片弹出的下拉里（和预设项同一块面板），**要在输入框上派发 `blur` 才提交**，否则收起下拉就丢；收下拉用页面内点它的遮罩，Esc 不管用。写了自定义风格后芯片文案会变成风格内容，要按 `aria-label` 找它。
+  - 短台词生成很快，`Stop` 只闪现一两秒，别拿它当「已开始」的唯一信号；后台标签页里 `audio` 不加载元数据（`duration` 一直是 null），时长要落盘后用 ffprobe 算。
+  - 落地页加载 3 秒到 7 分钟不等（到 Google 的网络时好时坏，机器被别的任务占满时更慢），编辑器的模型列表也是另一次请求。脚本按镜重新导航最多重试 5 次；`Browser.setDownloadBehavior` 不要在刚开标签页时就设，那会让页面卡住不加载。
+  - 探查用的临时脚本也要 `try/finally` 关标签页：留过十几个 AI Studio 标签页，把机器拖到 100% CPU。
+
 一次 Run 后先观察本次的 `Stop` 生成状态，待 Run 恢复时继续等播放器。**Run 恢复和 Download 启用都可能早于完整音轨**，曾出现 0.01 至 0.08 秒的下载。已验证的就绪条件是成品播放器显示 `Play`，音频已暂停或播完，浏览器媒体时长是有限正数且符合该句预期，Download 可用。可用 Playwright 读取页面的 `audio.duration`、`readyState` 和 `paused` 验证状态。等生成中的同一条结果，发现明确失败或限额后再决定是否补录。
 
 以下片段用于确认当前结果已生成，控件名称以当前页面可见结构为准。时长阈值由当前台词或音效确定。

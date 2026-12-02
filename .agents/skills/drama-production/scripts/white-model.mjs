@@ -7,8 +7,9 @@
 //          把已建好的白模目录登记到场景状态（批量建白模时只建不登记，最后统一登记）
 //   export  --slug <slug> [--scene <LOC>] [--states a,b]
 //          给已建好的白模补导出 base.glb（场景页 3D 预览用）；不带 --scene 时补齐全部
-//   stage  --slug <slug> --chapter <n> --staging <json> [--out <dir>] [--register] [--shots a,b]
-//          在基础白模上按分镜摆替身 / 道具 / 机位、查轴线、出逐镜透视图；--register 把每镜 whiteModelUrl 写回分镜（先备份）
+//   stage  --slug <slug> --chapter <n> (--run <首镜 ID> | --staging <json> | --all) [--out <dir>] [--register] [--shots a,b] [--force]
+//          在基础白模上按分镜摆替身 / 道具 / 机位、查轴线与入画遮挡、出逐镜透视图；摆位文件约定在 <项目>/staging/<章三位>/<首镜 ID>.json。
+//          机位可以写 frame（主体 + 景别 + 方位 → 自动解算），--register 把每镜 whiteModelUrl 写回分镜（先备份；有告警需 --force）
 //   status --slug <slug> [--chapter <n>] [--json]
 //          列出各场景状态的基础白模、本章各镜的透视图是否齐全 / 是否过期（基础白模重建后）
 //   sheet   --slug <slug> [--scenes a,b] [--cols 5] [--out <png>]
@@ -201,11 +202,26 @@ function padChapter(n) {
   return String(Number(n) || 1).padStart(3, '0');
 }
 
-async function cmdStage(flags) {
-  if (!flags.chapter || !flags.staging) fail('Usage: stage --slug <slug> --chapter <n> --staging <staging.json> [--out <dir>] [--register]');
+// 摆位文件约定放在 <项目>/staging/<章三位>/<首镜 ID>.json；--staging 可以另指文件，--all 跑本章全部摆位
+function stagingFiles(flags) {
+  if (flags.staging) return [path.resolve(flags.staging)];
+  if (!flags.chapter) fail('Usage: stage --slug <slug> --chapter <n> (--run <首镜 ID> | --staging <json> | --all) [--register] [--shots a,b] [--force]');
+  const folder = path.join(projectDir(flags.slug), 'staging', padChapter(flags.chapter));
+  if (!flags.all) {
+    if (!flags.run) fail('Usage: stage --slug <slug> --chapter <n> (--run <首镜 ID> | --staging <json> | --all) [--register] [--shots a,b] [--force]');
+    return [path.join(folder, `${flags.run}.json`)];
+  }
+  const list = fs.existsSync(folder) ? fs.readdirSync(folder).filter((f) => f.endsWith('.json')).sort().map((f) => path.join(folder, f)) : [];
+  if (!list.length) fail(`本章没有摆位文件：${folder}`);
+  return list;
+}
+
+// 一份摆位：在基础白模上摆替身 / 道具 / 机位、查轴线与入画遮挡、出逐镜透视图；--register 把每镜 whiteModelUrl 写回分镜
+async function stageOne(flags, stagingPath) {
+  const started = Date.now();
   const dir = projectDir(flags.slug);
-  if (!fs.existsSync(flags.staging)) fail(`Staging not found: ${flags.staging}`);
-  const staging = readJson(flags.staging);
+  if (!fs.existsSync(stagingPath)) fail(`Staging not found: ${stagingPath}`);
+  const staging = readJson(stagingPath);
   const scenes = readJson(path.join(dir, 'scenes.json'));
   const { scene, state } = findState(scenes, staging.sceneId, staging.stateId);
   if (!state.whiteModelFile) fail(`${scene.id}:${state.id} 还没有基础白模，先跑 build`);
@@ -232,19 +248,28 @@ async function cmdStage(flags) {
   let outDir = flags.out ? path.resolve(flags.out) : path.join(dir, 'media', 'white-model', chapter, name);
   for (let v = 2; !flags.out && fs.existsSync(outDir); v += 1) outDir = path.join(dir, 'media', 'white-model', chapter, `${name}-v${v}`);
   fs.mkdirSync(outDir, { recursive: true });
-  const stagingPath = path.join(outDir, 'staging.json');
-  writeJson(stagingPath, { ...staging, shots });
+  const stagingCopy = path.join(outDir, 'staging.json');
+  writeJson(stagingCopy, { ...staging, shots });
 
-  const result = runBlender(resolveBlender(flags), 'stage', ['--base', baseBlend, '--staging', stagingPath, '--out', outDir], { blend: baseBlend });
+  const result = runBlender(resolveBlender(flags), 'stage', ['--base', baseBlend, '--staging', stagingCopy, '--out', outDir], { blend: baseBlend });
   const check = readJson(path.join(outDir, 'camera-check.json'));
   const summary = {
-    ok: true, ...result, sceneId: scene.id, stateId: state.id, chapter, dir: outDir,
-    shots: check.shots.map((s) => ({ id: s.id, frames: s.frames, lens: s.lens, side: s.side ?? 'n/a', sight: s.minSightlineDistance ?? null, action: s.minActionLineDistance ?? null, crossesAxis: s.crossesAxis || false })),
+    ok: true, ...result, sceneId: scene.id, stateId: state.id, chapter, dir: outDir, staging: path.relative(dir, stagingPath).split(path.sep).join('/'),
+    seconds: Math.round((Date.now() - started) / 1000),
+    shots: check.shots.map((s) => ({
+      id: s.id, frames: s.frames, lens: s.lens, side: s.side ?? 'n/a', sight: s.minSightlineDistance ?? null, action: s.minActionLineDistance ?? null,
+      crossesAxis: s.crossesAxis || false, size: s.size ?? null, at: s.at, look: s.look,
+      cast: (s.subjects || []).map((x) => `${x.id}${x.inFrame ? '' : '(画外)'}${x.occludedBy ? `(被${x.occludedBy}挡)` : ''}@${x.x}`),
+    })),
     warnings: check.warnings,
   };
   if (!flags.register) {
     console.log(JSON.stringify(summary, null, 2));
-    return;
+    return summary;
+  }
+  // 有告警（跳轴 / 主体画外 / 被挡）默认不登记，人工看过图确认无误再 --force
+  if (check.warnings?.length && !flags.force) {
+    fail(`${stagingPath} 有告警，未登记（确认机位无误后加 --force）：\n${check.warnings.join('\n')}`);
   }
 
   // 写回分镜：先备份，只改这些镜头的 whiteModelUrl，其余字段原样保留
@@ -270,7 +295,16 @@ async function cmdStage(flags) {
   // 白模换了，挂在旧白模上的首帧 / 成片就不再对应：只列清单，不自动重出
   const stale = fresh.shots.filter((s) => changed.includes(s.id) && s.keyframeUrl).map((s) => s.id);
   const http = await verifyHttp(readJson(boardPath).shots.find((s) => s.id === check.shots[0].id).whiteModelUrl);
-  console.log(JSON.stringify({ ...summary, registered: check.shots.map((s) => s.id), changed, staleKeyframes: stale, backup, http }, null, 2));
+  const registered = { ...summary, registered: check.shots.map((s) => s.id), changed, staleKeyframes: stale, backup, http };
+  console.log(JSON.stringify(registered, null, 2));
+  return registered;
+}
+
+async function cmdStage(flags) {
+  const list = stagingFiles(flags);
+  const results = [];
+  for (const file of list) results.push(await stageOne(flags, file));
+  if (list.length > 1) console.log(JSON.stringify({ ok: true, staged: results.length, results }, null, 2));
 }
 
 function cmdStatus(flags) {
@@ -387,6 +421,7 @@ const { values, positionals } = parseArgs({
     slug: { type: 'string' }, scene: { type: 'string' }, state: { type: 'string' }, states: { type: 'string' }, layout: { type: 'string' },
     'no-register': { type: 'boolean' }, chapter: { type: 'string' }, staging: { type: 'string' }, out: { type: 'string' }, register: { type: 'boolean' },
     shots: { type: 'string' }, json: { type: 'boolean' }, blender: { type: 'string' }, 'data-root': { type: 'string' },
+    run: { type: 'string' }, all: { type: 'boolean' }, force: { type: 'boolean' },
     scenes: { type: 'string' }, cols: { type: 'string' }, exclude: { type: 'string' }, pad: { type: 'string' }, target: { type: 'string' }, size: { type: 'string' }, el: { type: 'string' },
   },
   allowPositionals: true,

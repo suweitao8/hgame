@@ -38,10 +38,14 @@ if (args[0] === 'build') {
 } else if (args[0] === 'stage') {
   const staging = JSON.parse(fs.readFileSync(opt.staging, 'utf8'));
   const base = JSON.parse(fs.readFileSync(path.join(path.dirname(opt.base), 'objects.json'), 'utf8'));
-  const shots = staging.shots.map((s) => ({ id: s.id, frames: s.frames, start: 1, end: s.frames, lens: s.camera.lens, position: s.camera.at, side: null, crossesAxis: false }));
+  // frame 语义化取景由真 Blender 解算；冒充版给一个固定机位，并把 staging 里写的 issues 当成核对告警
+  const cameraOf = (s) => s.camera || { at: [1, 2, 1.5], look: [0, 0, 1], lens: 40 };
+  const shots = staging.shots.map((s) => ({ id: s.id, frames: s.frames, start: 1, end: s.frames, lens: cameraOf(s).lens, position: cameraOf(s).at, at: cameraOf(s).at, look: cameraOf(s).look,
+    size: (s.frame || {}).size || null, subjects: [], issues: s.issues || [], side: null, crossesAxis: false }));
+  const warnings = shots.flatMap((s) => s.issues.map((issue) => s.id + ': ' + issue));
   for (const s of shots) fs.writeFileSync(path.join(opt.out, s.id + '.png'), 'fake');
-  fs.writeFileSync(path.join(opt.out, 'camera-check.json'), JSON.stringify({ baseHash: base.layoutHash, shots, warnings: [] }));
-  console.log('WHITE_MODEL_OK ' + JSON.stringify({ mode: 'stage', shots: shots.length, warnings: [] }));
+  fs.writeFileSync(path.join(opt.out, 'camera-check.json'), JSON.stringify({ baseHash: base.layoutHash, shots, warnings }));
+  console.log('WHITE_MODEL_OK ' + JSON.stringify({ mode: 'stage', shots: shots.length, warnings }));
 } else if (args[0] === 'export') {
   fs.writeFileSync(opt.out, 'fake-glb');
   console.log('WHITE_MODEL_OK ' + JSON.stringify({ mode: 'export', bytes: 8 }));
@@ -128,6 +132,32 @@ test('scene white models build, register, feed staging and survive the scenes AP
     '/files/drama/dealer/media/white-model/001/staged/S01-02.png',
   ]);
   assert.ok(readdirSync(path.join(project, '.backups')).some((name) => name.includes('-white-model.json')));
+
+  // 摆位文件按约定放在 <项目>/staging/<章三位>/<首镜 ID>.json，--run 直接找到；frame 语义化取景由 Blender 解算出机位
+  const stagingDir = path.join(project, 'staging', '001');
+  mkdirSync(stagingDir, { recursive: true });
+  writeFileSync(path.join(stagingDir, 'S01-02.json'), JSON.stringify({ sceneId: 'LOC_01', stateId: 's_default', shots: [
+    { id: 'S01-02', frame: { subjects: ['CHAR_01'], size: 'close' }, cast: [{ actor: 'CHAR_01', at: [0, 0, 0] }] },
+  ] }));
+  const byRun = run('stage', ['--chapter', '1', '--run', 'S01-02', '--register']);
+  assert.equal(byRun.status, 0, byRun.stderr);
+  assert.equal(byRun.json.staging, 'staging/001/S01-02.json');
+  assert.deepEqual([byRun.json.shots[0].size, byRun.json.shots[0].at, typeof byRun.json.seconds], ['close', [1, 2, 1.5], 'number']);
+  assert.equal(readJson(boardPath).shots[1].whiteModelUrl, '/files/drama/dealer/media/white-model/001/s01-02/S01-02.png');
+
+  // 核对有告警（主体画外 / 被挡 / 跳轴）时不登记，确认机位无误后 --force 才写回
+  writeFileSync(path.join(stagingDir, 'S01-01.json'), JSON.stringify({ sceneId: 'LOC_01', stateId: 's_default', shots: [
+    { id: 'S01-01', camera: { at: [3, -3, 1.5], look: [0, 0, 1], lens: 35 }, cast: [], issues: ['CHAR_01 不在画内'] },
+  ] }));
+  const blocked = run('stage', ['--chapter', '1', '--run', 'S01-01', '--register']);
+  assert.equal(blocked.status, 1);
+  assert.match(blocked.stderr, /有告警，未登记/u);
+  assert.equal(readJson(boardPath).shots[0].whiteModelUrl, '/files/drama/dealer/media/white-model/001/staged/S01-01.png');
+  const forced = run('stage', ['--chapter', '1', '--run', 'S01-01', '--register', '--force']);
+  assert.equal(forced.status, 0, forced.stderr);
+  assert.deepEqual(forced.json.warnings, ['S01-01: CHAR_01 不在画内']);
+  // 被拦下的那次也会出图供人核对（落在 s01-01/），--force 重出一份再登记
+  assert.equal(readJson(boardPath).shots[0].whiteModelUrl, '/files/drama/dealer/media/white-model/001/s01-01-v2/S01-01.png');
 
   const status = run('status', ['--chapter', '1', '--json']);
   assert.equal(status.status, 0, status.stderr);

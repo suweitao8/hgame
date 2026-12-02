@@ -924,64 +924,283 @@ def side_of(a, b, p):
     return 'A' if cross > 0 else 'B'
 
 
-def stage_camera(shot, start, end, ctx, prefs):
-    """每镜一台相机：camera 写起始机位，move.to / move.lookTo 写镜内终点（线性关键帧）。"""
-    spec = shot['camera']
-    cam = make_camera(shot['id'], spec['at'], spec['look'], float(spec.get('lens', 35.0)), ctx=ctx)
+def resolve_point(value, marks, index, where, depth=0):
+    """摆位坐标：[x,y,z]；staging.marks 里的命名锚点；{"on": "构件 id"} = 基础白模该构件包围盒的顶面中心；
+    都可以再加 offset [dx,dy,dz]。替身站到床上、篮子放到凳上都不用手量高度。"""
+    if depth > 8:
+        fail(f'{where}: 锚点循环引用')
+    offset = [0.0, 0.0, 0.0]
+    if isinstance(value, dict):
+        raw = value.get('offset')
+        offset = [float(v) for v in raw] if raw else [0.0, 0.0, 0.0]
+        if len(offset) == 2:
+            offset.append(0.0)
+        if len(offset) != 3:
+            fail(f'{where}: offset 需要 [dx,dy,dz]')
+        if 'on' in value:
+            entry = index.get(value['on'])
+            if entry is None:
+                fail(f"{where}: 基础白模里没有构件 {value['on']!r}")
+            lo, hi = entry['bounds']['min'], entry['bounds']['max']
+            value = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, hi[2]]
+        else:
+            value = value.get('mark', value.get('at'))
+    if isinstance(value, (list, tuple)):
+        if len(value) != 3:
+            fail(f'{where}: 坐标需要 [x,y,z]')
+        point = [float(v) for v in value]
+    elif isinstance(value, str):
+        if value not in marks:
+            fail(f"{where}: 没有命名锚点 {value!r}（可用：{', '.join(sorted(marks)) or '无'}）")
+        point = resolve_point(marks[value], marks, index, f'{where} → {value}', depth + 1)
+    else:
+        fail(f'{where}: 位置需要 [x,y,z]、锚点名或 {{"on": "构件 id"}} / {{"mark": "锚点"}}')
+    return [point[i] + offset[i] for i in range(3)]
+
+
+def merge_members(defaults, overrides, key):
+    """场次级默认摆位 + 本镜改写：按 key（actor / 道具 id）合并，本镜条目整体替换同名默认条目，其余沿用。"""
+    merged = {member[key]: dict(member) for member in defaults}
+    for member in overrides:
+        merged[member[key]] = dict(member)
+    return list(merged.values())
+
+
+# 景别 → (主体处的画幅高度（米）, 缺省焦距 mm)；size 也可以直接写数字（米）
+SHOT_SIZES = {'wide': (3.4, 20.0), 'full': (2.0, 32.0), 'medium': (1.1, 40.0), 'close': (0.7, 50.0), 'insert': (0.45, 50.0)}
+
+
+def head_of(root):
+    return root.matrix_world @ Vector(list(root['wm_head']))
+
+
+def azimuth_of(direction):
+    """方向向量 → 方位角（度）：0 = 机位在主体正南朝北看，90 = 正东朝西看。"""
+    return math.degrees(math.atan2(direction.x, -direction.y))
+
+
+def rotate_z(vector, degrees):
+    rad = math.radians(degrees)
+    return Vector((vector.x * math.cos(rad) - vector.y * math.sin(rad), vector.x * math.sin(rad) + vector.y * math.cos(rad), 0.0))
+
+
+def solve_camera(shot, roots, props, scene, marks, index, default_side):
+    """语义化取景 → 机位。frame = { subjects, size, lens, from, height, offset, side, lookHeight }：
+    subjects 是要收进画面的替身 / 道具（缺省 = 本镜全部），size 定画幅，from 定机位方向（缺省按轴线垂线偏 30° 自动选，
+    落在 side 一侧，优先视线不被挡的方向），height 定机位高，offset 是主体落在画面横向的位置（-1 左缘 … 1 右缘）。
+    camera 里显式写的 at / look / lens 仍然优先；move 原样保留。"""
+    frame = shot.get('frame') or {}
+    spec = dict(shot.get('camera') or {})
+    points = {}
+    for root, member in roots:
+        points[member['actor']] = head_of(root)
+    for root, prop in props:
+        points[prop['id']] = root.matrix_world @ Vector((0.0, 0.0, float(prop['size'][2]) * (0.5 if prop.get('anchor') == 'center' else 1.0)))
+    subjects = frame.get('subjects') or list(points)
+    missing = [s for s in subjects if s not in points]
+    if missing:
+        fail(f"{shot['id']}: frame.subjects 里有本镜没有的主体 {missing}")
+    focus = sum((points[s] for s in subjects), Vector()) / len(subjects)
+    size = frame.get('size', 'medium')
+    if isinstance(size, (int, float)) and not isinstance(size, bool):
+        frame_h, lens = float(size), float(frame.get('lens', 40.0))
+    else:
+        if size not in SHOT_SIZES:
+            fail(f"{shot['id']}: 未知景别 {size!r}（可用：{', '.join(SHOT_SIZES)}，或直接写画幅高度米数）")
+        frame_h, lens = SHOT_SIZES[size]
+        lens = float(frame.get('lens', lens))
+    height = float(frame.get('height', 1.5 if size == 'wide' else 1.3 if size in ('full', 'medium') else focus.z + 0.2))
+    look = Vector(focus)
+    if size == 'wide':
+        look.z = max(look.z, float(frame.get('lookHeight', 0.9)))
+    # offset：主体落在画面横向的位置（-1 左缘 … 1 右缘）= 注视点沿机位右方反向横移；写了 camera.look 就以它为准
+    offset = float(frame.get('offset', 0.0))
+    if offset and not spec.get('look'):
+        # 先按 focus 定机位朝向，再横移注视点（机位随注视点一起平移，距离不变）
+        az0 = math.radians(float(frame.get('from', auto_azimuth(frame, shot, roots, points, default_side))))
+        forward0 = Vector((-math.sin(az0), math.cos(az0), 0.0))
+        right0 = Vector((forward0.y, -forward0.x, 0.0))
+        look = look - right0 * offset * (frame_h * ASPECT / 2)
+    if spec.get('look'):
+        look = Vector(resolve_point(spec['look'], marks, index, f"{shot['id']} camera.look"))
+    if frame.get('shoulder'):
+        # 越肩：机位放在该替身肩后（头后 0.9 米、略低），看着 subjects
+        behind = points.get(frame['shoulder'])
+        if behind is None:
+            fail(f"{shot['id']}: frame.shoulder {frame['shoulder']!r} 不在本镜")
+        back = behind - look
+        back.z = 0.0
+        at = behind + back.normalized() * float(frame.get('distance', 0.9)) if back.length > 1e-3 else behind
+        at.z = behind.z - 0.1
+        side = rotate_z(back.normalized(), -90.0 if (frame.get('side') or default_side) == 'A' else 90.0) * 0.3
+        at = at + side
+    else:
+        # 画幅高度 → 距离：frame_h = 距离 × 传感器高 / 焦距
+        distance = frame_h * lens / (SENSOR / ASPECT)
+        if 'from' in frame:
+            az = float(frame['from'])
+        else:
+            az = auto_azimuth(frame, shot, roots, points, default_side)
+        rad = math.radians(az)
+        at = Vector((look.x + distance * math.sin(rad), look.y - distance * math.cos(rad), height))
+    return {
+        'at': spec.get('at') or [round(v, 3) for v in at],
+        'look': spec.get('look') or [round(v, 3) for v in look],
+        'lens': spec.get('lens', lens),
+        **({'move': spec['move']} if spec.get('move') else {}),
+    }
+
+
+def auto_azimuth(frame, shot, roots, points, default_side):
+    """没写 from 时的机位方向：双人（或给了 axis）取轴线垂线方向偏 30° / 0°，单人取面向偏 30°；
+    落在 frame.side（缺省场次 side，再缺省 A）一侧，按视线是否被布景挡住排序。"""
+    want = frame.get('side') or default_side or 'A'
+    given = shot.get('axis')
+    if given:
+        a, b = (Vector(v[:2]) for v in given)
+    elif len(roots) >= 2:
+        a, b = head_of(roots[0][0]).xy, head_of(roots[1][0]).xy
+    else:
+        a = b = None
+    candidates = []
+    if a is not None:
+        normal = Vector((-(b - a).y, (b - a).x, 0.0)).normalized()  # 轴线左侧（A 侧）方向
+        base = normal if want == 'A' else -normal
+        candidates = [rotate_z(base, -30.0), base, rotate_z(base, 30.0)]
+    elif roots:
+        yaw = math.radians(float(roots[0][1].get('yaw', 0.0)))
+        facing = Vector((math.cos(yaw), math.sin(yaw), 0.0))
+        candidates = [rotate_z(facing, 30.0), rotate_z(facing, -30.0), facing]
+    if not candidates:
+        return float(frame.get('from', 225.0))
+    focus = sum(points.values(), Vector()) / len(points)
+    bpy.context.view_layer.update()
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    ignore = {root for root, _ in roots}
+    scored = []
+    for direction in candidates:
+        probe = focus + direction * 1.2
+        scored.append((ray_hit(bpy.context.scene, depsgraph, probe, focus, ignore) is not None, azimuth_of(direction)))
+    scored.sort(key=lambda item: item[0])
+    return scored[0][1]
+
+
+def ray_hit(scene, depsgraph, origin, target, ignore):
+    """从 origin 看向 target 的视线被谁挡住：跳过本镜隐藏的布景、比例网格和 ignore 里的替身（连同其部件）；畅通返回 None。"""
+    direction = target - origin
+    length = direction.length
+    if length < 1e-3:
+        return None
+    unit = direction.normalized()
+    pos = origin.copy()
+    for _ in range(10):
+        hit, loc, normal, index, ob, matrix = scene.ray_cast(depsgraph, pos, unit, distance=length)
+        if not hit:
+            return None
+        owned = ob in ignore or (ob.parent in ignore if ob.parent else False)
+        if ob.hide_render or ob.name.startswith('_grid') or owned:
+            step = (loc - pos).length + 0.01
+            if step >= length:
+                return None
+            length -= step
+            pos = loc + unit * 0.01
+            continue
+        return ob
+    return None
+
+
+def label_of(ob):
+    return ob.get('wm_id') or ob.get('wm_actor') or ob.name.split(' ')[0] if ob else None
+
+
+def check_visibility(shot, cam, roots, props, scene, depsgraph):
+    """逐主体核对：注视点是否在画内、落在画面横向的位置、视线被谁挡住；再看机位到注视中心的视线是否被布景挡住。
+    frame.subjects 点名了主体就只查点名的（故意留在画外的人不报警）。"""
+    from bpy_extras.object_utils import world_to_camera_view
+    origin = cam.matrix_world.translation
+    rows, issues = [], []
+    targets = [(member['actor'], root, head_of(root)) for root, member in roots]
+    targets += [(prop['id'], root, root.matrix_world @ Vector((0.0, 0.0, float(prop['size'][2]) * (0.5 if prop.get('anchor') == 'center' else 1.0)))) for root, prop in props]
+    named = (shot.get('frame') or {}).get('subjects')
+    for name, root, point in targets:
+        blocker = ray_hit(scene, depsgraph, origin, point, {root})
+        uv = world_to_camera_view(scene, cam, point)
+        in_frame = 0.0 <= uv.x <= 1.0 and 0.0 <= uv.y <= 1.0 and uv.z > 0
+        rows.append({'id': name, 'x': round(uv.x, 2), 'y': round(uv.y, 2), 'inFrame': in_frame, 'occludedBy': label_of(blocker)})
+        if named and name not in named:
+            continue
+        if not in_frame:
+            issues.append(f'{name} 不在画内')
+        elif blocker:
+            issues.append(f'{name} 被 {label_of(blocker)} 挡住')
+    return rows, issues
+
+
+def stage_camera(shot, spec, at, look, start, end, ctx, prefs, marks, index):
+    """每镜一台相机：at / look 写起始机位，move.to / move.lookTo 写镜内终点（线性关键帧）。"""
+    cam = make_camera(shot['id'], at, look, float(spec.get('lens', 35.0)), ctx=ctx)
     move = spec.get('move')
     if move:
         prefs.keyframe_new_interpolation_type = 'LINEAR'
         cam.keyframe_insert('location', frame=start)
         cam.keyframe_insert('rotation_euler', frame=start)
-        cam.location = move['to']
-        cam.rotation_euler = (Vector(move.get('lookTo', spec['look'])) - Vector(move['to'])).to_track_quat('-Z', 'Y').to_euler()
+        to = Vector(resolve_point(move['to'], marks, index, f"{shot['id']} camera.move.to"))
+        cam.location = to
+        cam.rotation_euler = (Vector(resolve_point(move.get('lookTo', spec['look']), marks, index, f"{shot['id']} camera.move.lookTo")) - to).to_track_quat('-Z', 'Y').to_euler()
         cam.keyframe_insert('location', frame=end)
         cam.keyframe_insert('rotation_euler', frame=end)
     return cam
 
 
-def stage_cast(shot, actors, start, end, ctx, prefs):
+def key_visibility(objs, prefs, start, end, appear_at=None, leave_at=None):
+    """本镜的替身 / 道具只在自己的帧段可见（CONSTANT 关键帧），不会叠进别的镜头；
+    appearAt / leaveAt 是镜内入画 / 出画的帧（相对镜首）。"""
+    prefs.keyframe_new_interpolation_type = 'CONSTANT'
+    keys = ([(start - 1, True)] if start > 1 else []) + [(start, appear_at is not None), (end + 1, True)]
+    if appear_at is not None:
+        keys.append((start + int(appear_at), False))
+    if leave_at is not None:
+        keys.append((start + int(leave_at), True))
+    for ob in objs:
+        for frame, hidden in sorted(keys):
+            ob.hide_render = hidden
+            ob.keyframe_insert('hide_render', frame=frame)
+
+
+def stage_cast(shot, cast, actors, start, end, ctx, prefs, marks, index):
     """按 cast 摆替身：move.to / move.yawTo 是镜内终点；appearAt / leaveAt 是入画 / 出画的帧（相对镜首）。"""
     roots = []
-    for member in shot.get('cast', []):
+    for member in cast:
         actor = member['actor']
         spec = actors.get(actor, {})
         pose = member.get('pose', 'standing')
         if pose not in ('standing', 'sitting', 'lying'):
             fail(f"{shot['id']}: 未知姿势 {pose!r}")
-        root, objs = mannequin(actor, spec, member['at'], pose, member.get('yaw', 0.0), ctx, shot['id'])
+        at = Vector(resolve_point(member['at'], marks, index, f"{shot['id']} {actor} at"))
+        root, objs = mannequin(actor, spec, at, pose, member.get('yaw', 0.0), ctx, shot['id'])
         move = member.get('move')
         if move:
             prefs.keyframe_new_interpolation_type = 'LINEAR'
             root.keyframe_insert('location', frame=start)
             root.keyframe_insert('rotation_euler', frame=start)
             if 'to' in move:
-                root.location = move['to']
+                root.location = resolve_point(move['to'], marks, index, f"{shot['id']} {actor} move.to")
                 root.keyframe_insert('location', frame=end)
             if 'yawTo' in move:
                 root.rotation_euler = (0, 0, math.radians(float(move['yawTo'])))
                 root.keyframe_insert('rotation_euler', frame=end)
-        if 'appearAt' in member or 'leaveAt' in member:
-            prefs.keyframe_new_interpolation_type = 'CONSTANT'
-            for ob in objs:
-                ob.hide_render = 'appearAt' in member
-                ob.keyframe_insert('hide_render', frame=start)
-                if 'appearAt' in member:
-                    ob.hide_render = False
-                    ob.keyframe_insert('hide_render', frame=start + int(member['appearAt']))
-                if 'leaveAt' in member:
-                    ob.hide_render = True
-                    ob.keyframe_insert('hide_render', frame=start + int(member['leaveAt']))
+        key_visibility(objs, prefs, start, end, member.get('appearAt'), member.get('leaveAt'))
         roots.append((root, member))
     return roots
 
 
-def stage_props(shot, ctx, prefs, start, end):
+def stage_props(shot, props, ctx, prefs, start, end, marks, index):
     """道具占位：长方体，at 为底面中心（anchor=center 时为几何中心），可带 move.to / yawTo。"""
-    for prop in shot.get('props', []):
+    placed = []
+    for prop in props:
         root = bpy.data.objects.new(f"{prop['id']} {shot['id']}", None)
         root.empty_display_type = 'PLAIN_AXES'
-        root.location = prop['at']
+        root.location = resolve_point(prop['at'], marks, index, f"{shot['id']} {prop['id']} at")
         root.rotation_euler = (0, 0, math.radians(float(prop.get('yaw', 0.0))))
         ctx.props.objects.link(root)
         body = box(f"{prop['id']} {shot['id']} body", (0, 0, 0), prop['size'], material(prop.get('mat', 'prop')), ctx.props,
@@ -993,17 +1212,20 @@ def stage_props(shot, ctx, prefs, start, end):
             root.keyframe_insert('location', frame=start)
             root.keyframe_insert('rotation_euler', frame=start)
             if 'to' in move:
-                root.location = move['to']
+                root.location = resolve_point(move['to'], marks, index, f"{shot['id']} {prop['id']} move.to")
                 root.keyframe_insert('location', frame=end)
             if 'yawTo' in move:
                 root.rotation_euler = (0, 0, math.radians(float(move['yawTo'])))
                 root.keyframe_insert('rotation_euler', frame=end)
+        key_visibility([body], prefs, start, end)
+        placed.append((root, prop))
+    return placed
 
 
-def stage_set_state(shot, base, scene, start, end, prefs):
+def stage_set_state(shot, doors, base, scene, start, end, prefs):
     """门的开启角（度，铰链旋转；正负看俯视）与本镜隐藏的布景构件（按构件 id）。"""
     opened = {}
-    for door_id, state in (shot.get('doors') or {}).items():
+    for door_id, state in (doors or {}).items():
         door = base['doors'].get(door_id)
         hinge = bpy.data.objects.get(door['hinge']) if door else None
         if hinge is None:
@@ -1088,22 +1310,41 @@ def cmd_stage(args):
     ctx, prefs, report, cursor = Ctx(), bpy.context.preferences.edit, [], 1
     scene.frame_start = 1
     actors = staging.get('actors', {})
+    index = {entry['id']: entry for entry in base.get('objects', [])}
+    # 场次级：命名锚点、默认摆位（cast / props / doors）、缺省轴线侧
+    marks = {}
+    for name, value in (staging.get('marks') or {}).items():
+        marks[name] = resolve_point(value, marks, index, f'marks.{name}')
+    default_side = staging.get('side', 'A')
+    default_cast, default_props = staging.get('cast', []), staging.get('props', [])
+    default_doors = staging.get('doors') or {}
     for shot in shots:
         frames = max(1, int(shot.get('frames', 48)))
         start, end = cursor, cursor + frames - 1
         cursor = end + 1
-        if 'camera' not in shot or 'at' not in shot['camera'] or 'look' not in shot['camera']:
-            fail(f"{shot.get('id')}: camera 需要 at 与 look")
-        cam = stage_camera(shot, start, end, ctx, prefs)
-        roots = stage_cast(shot, actors, start, end, ctx, prefs)
-        stage_props(shot, ctx, prefs, start, end)
-        opened = stage_set_state(shot, base, scene, start, end, prefs)
+        if 'camera' not in shot and 'frame' not in shot:
+            fail(f"{shot['id']}: 需要 camera（at / look）或 frame（语义化取景）")
+        without = set(shot.get('without', []))
+        cast = [m for m in merge_members(default_cast, shot.get('cast', []), 'actor') if m['actor'] not in without]
+        props = [p for p in merge_members(default_props, shot.get('props', []), 'id') if p['id'] not in without]
+        doors = {**default_doors, **(shot.get('doors') or {})}
+        roots = stage_cast(shot, cast, actors, start, end, ctx, prefs, marks, index)
+        placed = stage_props(shot, props, ctx, prefs, start, end, marks, index)
+        opened = stage_set_state(shot, doors, base, scene, start, end, prefs)
+        scene.frame_set(start)
+        spec = solve_camera(shot, roots, placed, scene, marks, index, default_side)
+        at = Vector(resolve_point(spec['at'], marks, index, f"{shot['id']} camera.at"))
+        look = Vector(resolve_point(spec['look'], marks, index, f"{shot['id']} camera.look"))
+        cam = stage_camera(shot, spec, at, look, start, end, ctx, prefs, marks, index)
         axis = check_axis(shot, cam, roots, start, end, scene)
         scene.frame_set(start)
-        report.append({'id': shot['id'], 'frames': frames, 'start': start, 'end': end, 'lens': float(shot['camera'].get('lens', 35.0)),
-                       'position': [round(v, 3) for v in cam.matrix_world.translation], 'look': list(shot['camera']['look']),
-                       'moving': bool(shot['camera'].get('move')), 'cast': [m['actor'] for m in shot.get('cast', [])],
-                       'props': [p['id'] for p in shot.get('props', [])], 'doors': opened, **(axis or {})})
+        bpy.context.view_layer.update()
+        rows, issues = check_visibility(shot, cam, roots, placed, scene, bpy.context.evaluated_depsgraph_get())
+        report.append({'id': shot['id'], 'frames': frames, 'start': start, 'end': end, 'lens': float(spec.get('lens', 35.0)),
+                       'position': [round(v, 3) for v in cam.matrix_world.translation], 'look': [round(v, 3) for v in look], 'at': [round(v, 3) for v in at],
+                       'size': (shot.get('frame') or {}).get('size'), 'moving': bool(spec.get('move')),
+                       'cast': [m['actor'] for m in cast], 'props': [p['id'] for p in props], 'doors': opened,
+                       'subjects': rows, 'issues': issues, **(axis or {})})
     scene.frame_end = cursor - 1
     scene.frame_set(1)
     bpy.ops.wm.save_as_mainfile(filepath=os.path.join(out, 'staged.blend'))
@@ -1120,9 +1361,10 @@ def cmd_stage(args):
     for entry in report:
         if entry.get('crossesAxis'):
             warnings.append(f"{entry['id']} 镜内机位跨过轴线")
+        warnings += [f"{entry['id']}: {issue}" for issue in entry['issues']]
     dump_json(os.path.join(out, 'camera-check.json'), {
-        'schemaVersion': 1, 'sceneId': base.get('sceneId'), 'stateId': base.get('stateId'), 'baseHash': base.get('layoutHash'), 'fps': FPS,
-        'actors': actors, 'doors': base.get('doors', {}), 'shots': report, 'warnings': warnings,
+        'schemaVersion': 2, 'sceneId': base.get('sceneId'), 'stateId': base.get('stateId'), 'baseHash': base.get('layoutHash'), 'fps': FPS,
+        'actors': actors, 'marks': marks, 'doors': base.get('doors', {}), 'shots': report, 'warnings': warnings,
     })
     print('WHITE_MODEL_OK ' + json.dumps({'mode': 'stage', 'shots': len(report), 'warnings': warnings}, ensure_ascii=False))
 

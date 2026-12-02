@@ -97,6 +97,10 @@ node .agents/skills/drama-production/scripts/imagegen-batch.mjs kf-sc02-jobs.jso
 ```bash
 # 链式重出：按顺序逐镜「带延续参考出首帧」，前一镜刚出的图立即成为后一镜的参考；产物先放暂存目录，质检后再入库
 node .agents/skills/drama-production/scripts/kf-chain.mjs --slug huigui-xiuxian --chapter 1 --scene SC05 --shots S05-03,S05-04,S05-04-C2 --work-dir "$TEMP/kf-fix" --overrides overrides.json
+# Codex 额度用尽时换 Flow 的 Nano Banana 出首帧（jobs.json 同格式）：需要已登录的 Flow 项目标签页（CDP 9222），图片生成 0 点数，提交后约 40 秒一张；
+# 同一张参考图只上传一次。串行链式时每镜约 1.5–2.5 分钟（新透视图 / 前镜首帧各要上传一次）
+node .agents/skills/drama-production/scripts/kf-chain.mjs --slug huigui-xiuxian --chapter 1 --run S01-01 --work-dir "$TEMP/kf-nb" --backend flow
+node .agents/skills/drama-production/scripts/flow-image.mjs kf-jobs.json --dry-run      # 只走到挂好素材、填好提示词，不提交
 # 全章观感告警：相邻同场景状态镜头的中心区域曝光/色温跳变（LOOK 行只是提示人工看一眼）
 node .agents/skills/drama-production/scripts/drama-ops.mjs check-frames --slug huigui-xiuxian --chapter 1
 ```
@@ -241,9 +245,10 @@ node .agents/skills/drama-production/scripts/white-model.mjs build --slug huigui
 node .agents/skills/drama-production/scripts/white-model.mjs register --slug huigui-xiuxian --scene LOC_12 --states s_default,s_exterior
 #     3D 预览：场景页点白模缩略图打开放大层（飞行 / 轨道相机、机位 / 焦距切换、复制机位直接粘进 staging.json）；缺 base.glb 的旧目录用 export 补
 node .agents/skills/drama-production/scripts/white-model.mjs export --slug huigui-xiuxian --scene LOC_12
-#     stage：在基础白模上按 staging.json 摆替身 / 道具 / 机位，出逐镜透视图 <镜号>.png + camera-check.json（轴线核对）；
-#            不带 --register 只出图；看过后 --register 写回 shot.whiteModelUrl（先备份分镜，列出首帧需重出的镜号，不自动重出）
-node .agents/skills/drama-production/scripts/white-model.mjs stage --slug huigui-xiuxian --chapter 1 --staging <staging.json> [--out <dir>] [--register]
+#     stage：在基础白模上按摆位文件摆替身 / 道具 / 机位，出逐镜透视图 <镜号>.png + camera-check.json（轴线 + 入画 / 遮挡核对）；
+#            摆位文件约定在 <项目>/staging/<章三位>/<首镜 ID>.json，--run 直接取，--all 跑本章全部；机位写 frame（主体 + 景别 + 方位）自动解算，camera 显式写的优先；
+#            不带 --register 只出图；--register 写回 shot.whiteModelUrl（先备份分镜，列出首帧需重出的镜号，不自动重出），核对有告警要 --force
+node .agents/skills/drama-production/scripts/white-model.mjs stage --slug huigui-xiuxian --chapter 1 --run S01-01 [--shots a,b] [--out <dir>] [--register] [--force]
 #     status：各场景状态有无基础白模；本章各镜有无透视图、是否过期（基础白模重建后哈希对不上 = staleShots）
 node .agents/skills/drama-production/scripts/white-model.mjs status --slug huigui-xiuxian --chapter 1
 #     sheet / reframe：批量建完先看总览联络表，主体布景缩成一角的（大地形上的建筑群）按人工布景包围盒收紧取景后重建

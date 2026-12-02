@@ -1,0 +1,279 @@
+#!/usr/bin/env node
+// AI Studio 网页 TTS 逐镜合成（Gemini 3.8 Flash TTS，模型固定）：读分镜的台词 / 音色 / Style，在后台标签页里
+// 「新建对话 → 选音色 → 填 Style 与台词 → Run → 等播放器就绪 → 页面 Download」，WAV 落到
+// <项目>/media/speech/<章三位>/<batch>/voices/<镜号>.wav，并写 segments.json（供 render-preview.py / voice-consistency.py）。
+// 用法：node aistudio-tts.mjs --slug <slug> --chapter <n> --batch <批次名> [--shots S01-01,S01-02] [--styles <json>] [--force] [--dry-run]
+//   前置：本机 CDP Chrome（9222）已登录 AI Studio（与 Flow 共用），全程在后台标签页操作，不抢前台标签页焦点。
+//   Style：旁白用 project.narratorVoiceStyle，角色用 characters.json 的 voiceStyle（整场同一条基线，不逐句改写）；
+//   --styles {"CHAR_01": "…"} 按角色覆盖。已有同名 WAV 的镜头跳过（--force 重出）。网页免密钥额度用尽时 Run 会报错，原样抛出。
+import fs from 'node:fs';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
+import { openTab } from './cdp-tab.mjs';
+
+const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
+const REPO_ROOT = path.resolve(SCRIPT_DIR, '../../../..');
+const { values } = parseArgs({
+  args: process.argv.slice(2),
+  options: {
+    slug: { type: 'string' }, chapter: { type: 'string' }, batch: { type: 'string' }, shots: { type: 'string' },
+    styles: { type: 'string' }, 'data-root': { type: 'string' }, port: { type: 'string' }, force: { type: 'boolean' }, 'dry-run': { type: 'boolean' },
+  },
+});
+if (!values.slug || !values.chapter || !values.batch) {
+  console.error('Usage: node aistudio-tts.mjs --slug <slug> --chapter <n> --batch <batch> [--shots S01-01,S01-02] [--styles <json>] [--force] [--dry-run]');
+  process.exit(1);
+}
+const chPad = String(Number(values.chapter)).padStart(3, '0');
+const dir = path.join(values['data-root'] || path.join(REPO_ROOT, 'webasset/data/drama'), values.slug);
+const readJson = (file, fallback) => (fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : fallback);
+const storyboard = readJson(path.join(dir, 'storyboards', `${chPad}.json`));
+if (!storyboard) throw new Error(`分镜不存在：${path.join(dir, 'storyboards', `${chPad}.json`)}`);
+const project = readJson(path.join(dir, 'project.json'), {});
+const characters = readJson(path.join(dir, 'characters.json'), []);
+const styleOverrides = values.styles ? JSON.parse(fs.readFileSync(values.styles, 'utf8')) : {};
+const only = values.shots ? new Set(values.shots.split(',').map((s) => s.trim()).filter(Boolean)) : null;
+const MODEL = 'gemini-3.8-flash-tts';
+const STYLE_BASELINE = '用普通话念出下面的台词，语气自然、像真人说话，不要加多余的语气词';
+const voiceOf = (shot) => {
+  if (shot.audioType === 'narration' || shot.speaker === '旁白') return { voice: project.defaultNarratorVoice, style: project.narratorVoiceStyle || '' };
+  const character = characters.find((c) => c.id === shot.speaker || c.name === shot.speaker);
+  return { voice: character?.voiceId, style: styleOverrides[character?.id] || character?.voiceStyle || '' };
+};
+
+const batchDir = path.join(dir, 'media', 'speech', chPad, values.batch);
+const voicesDir = path.join(batchDir, 'voices');
+fs.mkdirSync(voicesDir, { recursive: true });
+const segmentsFile = path.join(batchDir, 'segments.json');
+const segments = readJson(segmentsFile, []);
+const durationOf = (file) => Number(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file]).toString().trim());
+
+const lines = storyboard.shots
+  .filter((shot) => !only || only.has(shot.id))
+  .map((shot) => {
+    const { voice, style } = voiceOf(shot);
+    const text = String(shot.dialogue || '').trim();
+    const out = path.join(voicesDir, `${shot.id}.wav`);
+    return { id: shot.id, text, voice, style, type: shot.audioType, out, skip: fs.existsSync(out) && !values.force };
+  })
+  .filter((line) => line.text);
+for (const line of lines) if (!line.voice) throw new Error(`${line.id}: 没有绑定音色（旁白取 defaultNarratorVoice，对白取说话者的 voiceId）`);
+if (values['dry-run']) {
+  console.log(JSON.stringify({ ok: true, dryRun: true, batchDir, lines: lines.map(({ id, text, voice, style, skip }) => ({ id, text, voice, style, skip })) }, null, 2));
+  process.exit(0);
+}
+
+const T0 = Date.now();
+const log = (...parts) => console.log(`${String(Math.round((Date.now() - T0) / 1000)).padStart(4)}s`, ...parts);
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const escapeRe = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+// 页面内助手：每次导航后注入；页面函数里一律用 window.__h.*
+const HELPERS = () => {
+  const clean = (t) => String(t || '').replace(/\s+/g, ' ').trim();
+  const h = window.__h = {
+    visible: (el) => Boolean(el) && el.getBoundingClientRect().width > 0 && el.getBoundingClientRect().height > 0,
+    byText: (re, selector = 'button, [role="button"]') => [...document.querySelectorAll(selector)].find((el) => h.visible(el) && re.test(clean(el.innerText || ''))),
+    // 按 aria-label 找（Run 这类按钮的可见文字随状态变，aria-label 不变）
+    byLabel: (re, selector = 'button, [role="button"], [aria-label]') => [...document.querySelectorAll(selector)].find((el) => h.visible(el) && re.test(clean(el.getAttribute('aria-label') || ''))),
+    // 打开着的菜单里的条目（Style 预设菜单等）
+    menuItem: (re) => [...document.querySelectorAll('.cdk-overlay-pane button.mat-mdc-menu-item, button.mat-mdc-menu-item, [role="menuitem"]')].find((el) => h.visible(el) && re.test(clean(el.innerText || el.getAttribute('aria-label') || ''))),
+    // 诊断：当前可见控件一览（标签 | 文案 | aria-label），排查看不到 / 点不动的控件
+    controls: () => [...document.querySelectorAll('button, [role="button"], textarea, input, [aria-label]')].filter((el) => h.visible(el)).map((el) => el.tagName.toLowerCase() + (typeof el.className === 'string' && el.className ? '.' + el.className.split(' ').slice(0, 2).join('.') : '') + ' | ' + clean(el.innerText || el.value || '').slice(0, 40) + ' | ' + clean(el.getAttribute('aria-label') || '') + (el.disabled ? ' | disabled' : '')).slice(0, 80),
+    // 面板里的条目（音色搜索结果、关闭按钮）
+    inPanel: (re) => [...document.querySelectorAll('.cdk-overlay-pane button, .cdk-overlay-pane [role="option"], [role="dialog"] button')].find((el) => re.test(clean(el.innerText || '') || clean(el.getAttribute('aria-label') || '')) && h.visible(el)),
+    // 音色面板自己的关闭按钮：在搜索框所在的那个浮层里找，别误点「Close run settings panel」
+    closeVoicePanel: () => { const pane = h.search()?.closest('.cdk-overlay-pane'); return pane ? [...pane.querySelectorAll('button')].find((b) => /^close$/i.test(clean(b.innerText)) || /关闭面板|close panel/i.test(b.getAttribute('aria-label') || '')) : null; },
+    // 音色搜索结果里的那一张卡（aria-label 就是音色名）；没渲染出来再退回按文案找
+    voiceOption: (name, src) => (name ? document.querySelector(`.cdk-overlay-pane button.voice-card-content[aria-label="${name}"]`) : null) || h.inPanel(new RegExp(src)),
+    speakerName: () => clean(h.speakerBtn()?.innerText || '').replace(/^Speaker 1 - /, ''),
+    search: () => [...document.querySelectorAll('input')].find((i) => /Search/i.test(i.placeholder || '') && h.visible(i)),
+    speakerBtn: () => h.byText(/^Speaker 1\b/),
+    // 「Style」芯片（class attribute-chip、aria-label Style）：写了自定义风格后文案会变成风格内容，所以按 aria-label 找
+    styleChip: () => [...document.querySelectorAll('button.attribute-chip')].find((b) => h.visible(b) && /style/i.test(clean(b.getAttribute('aria-label') || ''))) || null,
+    speechBox: () => [...document.querySelectorAll('textarea')].find((t) => h.visible(t) && /Type '<' for tags/.test(t.placeholder || '')),
+    styleBox: () => [...document.querySelectorAll('textarea')].find((t) => h.visible(t) && /Describe the voice style/.test(t.placeholder || '')),
+    runBtn: () => h.byText(/^Run\b/) || h.byLabel(/^Run\b/) || document.querySelector('button[data-testid*="run" i]'),
+    // 最新一段音频的 data: WAV（后台标签页里 audio 不加载元数据，拿不到 duration，时长落盘后用 ffprobe 算）
+    wavData: () => { const list = document.querySelectorAll('audio'); const src = list[list.length - 1]?.currentSrc || list[list.length - 1]?.src || ''; return src.startsWith('data:audio/wav') ? src : null; },
+    // Download 按钮文案前有图标（download Download）
+    downloadBtn: () => h.byText(/download$/i) || h.byLabel(/^download$/i),
+  };
+  return true;
+};
+
+const SPEECH_URL = 'https://aistudio.google.com/generate-speech';
+const tab = await openTab(SPEECH_URL, { port: Number(values.port) || 9222 });
+// 点一个控件并确认它起了作用。只用页面内的 el.click()：后台标签页里 CDP 鼠标事件的坐标不可靠，点偏到遮罩上会把编辑器整个关掉。
+// effect 是「起了作用」的页面判断（已经成立就不点）；wait 是机器满载时等页面反应的时间；没反应就报错并附上可见控件
+const took = (effect, wait = 6000) => tab.waitFor(effect, { timeout: wait, interval: 500 }).then(() => true, () => false);
+const activate = async (label, effect, wait, finder, ...args) => {
+  if (await took(effect, wait)) return;
+  try { await tab.jsClick(finder, ...args); } catch (error) { log('click', label, 'failed:', error.message.split('\n')[0]); }
+  if (await took(effect, wait)) return;
+  const controls = await tab.evaluate(() => window.__h.controls()).catch(() => ['(页面不可达)']);
+  throw new Error(`点「${label}」后没有反应 | 可见控件：${controls.join(' ; ').slice(0, 1200)}`);
+};
+// 收掉 Style 下拉（下拉开着时 Run 点不动）：CDP 的按键 / 鼠标事件在后台标签页里送不到页面，Esc 不管用，
+// 所以在页面内点下拉自己的遮罩（最后一个 .cdk-overlay-backdrop）。编辑器自己也有遮罩，所以只在菜单条目可见时才点
+const menuOpen = () => tab.evaluate(() => Boolean(window.__h.menuItem(/./))).catch(() => false);
+const dismissMenu = async () => {
+  for (let i = 0; i < 2 && (await menuOpen()); i++) {
+    await tab.jsClick(() => [...document.querySelectorAll('.cdk-overlay-backdrop')].pop()).catch(() => {});
+    await sleep(1200);
+  }
+};
+// 下载落到批次的 download 目录（结束恢复浏览器默认行为）
+const downloadDir = path.join(batchDir, 'download');
+fs.mkdirSync(downloadDir, { recursive: true });
+const listDownloads = () => new Set(fs.readdirSync(downloadDir));
+
+const OPEN_ATTEMPTS = 5;
+const OPEN_RETRY_PAUSE = 20000;
+const hasCreate = () => [...document.querySelectorAll('[role="button"]')].some((b) => /Create new dialog/.test(b.innerText || '') && b.getBoundingClientRect().width > 0);
+const results = [];
+let freshTab = true;
+let downloadsDirected = false;
+try {
+  for (const line of lines) {
+    if (line.skip) { log(line.id, 'exists, skipping'); results.push({ id: line.id, ok: true, skipped: true }); continue; }
+    // 单镜失败不中止整批：记下来继续下一条，末尾汇总（已有 WAV 的镜头下次自动跳过）
+    try {
+      const started = Date.now();
+      // 每条台词一个新对话：状态干净，播放器与 Download 只对应这一条。
+      // 落地页的引导和编辑器的懒加载分片都靠网络：到 Google 的网络不稳时落地页要几分钟才出来，点「新建对话」还会落到 /520 错误页。
+      // 所以以 Speaker 按钮出现为准，没出现就重新导航整镜重试。
+      let opened = false;
+      for (let attempt = 0; attempt < OPEN_ATTEMPTS && !opened; attempt++) {
+        if (attempt > 0) { log(line.id, `编辑器没打开，${OPEN_RETRY_PAUSE / 1000} 秒后重新加载（第 ${attempt + 1}/${OPEN_ATTEMPTS} 次）`); await sleep(OPEN_RETRY_PAUSE); }
+        // 刚打开的标签页已经在这一页，不用再导航一次
+        if (!freshTab) await tab.call('Page.navigate', { url: SPEECH_URL });
+        freshTab = false;
+        await sleep(2500);
+        const lastAttempt = attempt === OPEN_ATTEMPTS - 1;
+        const ready = await tab.waitFor(hasCreate, { timeout: 240000, interval: 2000, label: 'Create new dialog' }).then(() => true, () => false);
+        if (!ready) {
+          log(line.id, 'landing not ready, at', await tab.evaluate(() => location.pathname).catch(() => 'unreachable'));
+          if (lastAttempt) throw new Error(`重试 ${OPEN_ATTEMPTS} 次，落地页都没有就绪`);
+          continue;
+        }
+        log(line.id, 'page ready', Math.round((Date.now() - started) / 1000) + 's');
+        await tab.evaluate(HELPERS);
+        // 这张卡收不到 CDP 鼠标事件（埋点会触发、路由不跳），只认页面内 el.click()
+        await tab.jsClick(() => document.querySelector('[data-testid="create-new-dialog-card"]') || window.__h.byText(/Create new dialog/)).catch((error) => log(line.id, 'click failed', error.message));
+        opened = await tab.waitFor(() => Boolean(window.__h.speakerBtn()), { timeout: 90000, interval: 1000, label: 'Speaker 1' }).then(() => true, async () => {
+          log(line.id, 'editor not open, now at', await tab.evaluate(() => location.pathname).catch(() => 'unreachable'));
+          return false;
+        });
+      }
+      if (!opened) throw new Error(`重试 ${OPEN_ATTEMPTS} 次，编辑器都没有打开`);
+      await tab.evaluate(HELPERS);
+      // 运行设置面板里的模型列表也要等一次请求（实测编辑器打开后 3 秒还没有、13 秒才出现），网络慢时更久；用 textContent 核对模型
+      await tab.waitFor(() => document.documentElement.textContent.includes('gemini-3.8-flash-tts'), { timeout: 180000, interval: 1000, label: 'Gemini 3.8 Flash TTS' });
+
+      // 音色：打开 Speaker 面板 → 搜索 → 等列表停稳 → 点那张卡；以 Speaker 按钮文案为准，没变就再点一次（最多三次）
+      // 页面函数拿不到 Node 侧的变量：正则一律以 source 字符串传进去
+      const voiceRe = new RegExp(`^${escapeRe(line.voice)}\\b`);
+      const speakerSet = (src) => new RegExp(src).test(window.__h.speakerName());
+      const optionReady = (name, src) => Boolean(window.__h.voiceOption(name, src));
+      const voiceArgs = [line.voice, voiceRe.source];
+      let picked = await tab.evaluate(speakerSet, voiceRe.source);
+      for (let attempt = 0; attempt < 3 && !picked; attempt++) {
+        await tab.evaluate(HELPERS);
+        await activate('Speaker 面板', () => Boolean(window.__h.search()), 10000, () => window.__h.speakerBtn());
+        await tab.setValue(() => window.__h.search(), line.voice);
+        await tab.waitFor(optionReady, { timeout: 30000, label: `voice ${line.voice}`, args: voiceArgs });
+        await sleep(2500);
+        await tab.evaluate((src) => { window.__h.voiceSrc = src; }, voiceRe.source);
+        // 选中后 Speaker 按钮文案立刻变成音色名；面板会留着显示「Current voice」
+        await activate(`音色 ${line.voice}`, () => new RegExp(window.__h.voiceSrc).test(window.__h.speakerName()), 10000, (name, src) => window.__h.voiceOption(name, src), ...voiceArgs);
+        picked = await tab.evaluate(speakerSet, voiceRe.source);
+      }
+      await tab.evaluate(HELPERS);
+      if (await tab.evaluate(() => Boolean(window.__h.search()))) { await tab.jsClick(() => window.__h.closeVoicePanel()).catch(() => {}); await sleep(800); }
+      log(line.id, 'speaker', JSON.stringify(await tab.evaluate(() => window.__h.speakerBtn()?.innerText)));
+
+      // Style：自定义 Style 的输入框在「Style」芯片弹出的下拉里（和预设项同一块面板），收起下拉就不可见。
+      // 写入后要在输入框上派发 blur 才提交（不提交的话收起就丢）；点遮罩收起（下拉开着时 Run 点不动），再点开核对值还在
+      const style = [STYLE_BASELINE, line.style].filter(Boolean).join('；');
+      const styleReady = () => Boolean(window.__h.styleBox());
+      await activate('Style 下拉', styleReady, 10000, () => window.__h.styleChip());
+      await tab.setValue(() => window.__h.styleBox(), style);
+      await tab.evaluate(() => window.__h.styleBox().dispatchEvent(new Event('blur', { bubbles: true })));
+      await sleep(1000);
+      await dismissMenu();
+      await activate('Style 下拉', styleReady, 10000, () => window.__h.styleChip());
+      const kept = await tab.evaluate(() => window.__h.styleBox().value);
+      await dismissMenu();
+      if (kept !== style) throw new Error(`Style 没有保留下来的：${JSON.stringify(kept).slice(0, 80)}`);
+      log(line.id, 'style chip:', JSON.stringify(await tab.evaluate(() => window.__h.styleChip()?.innerText)));
+      await tab.waitFor(() => Boolean(window.__h.speechBox()), { timeout: 30000, label: 'speech textarea' });
+      await tab.setValue(() => window.__h.speechBox(), line.text);
+      await tab.evaluate(() => window.__h.speechBox().dispatchEvent(new Event('blur', { bubbles: true })));
+      await sleep(500);
+      const written = await tab.evaluate(() => window.__h.speechBox().value);
+      if (written.trim() !== line.text) throw new Error(`台词没有写进输入框：${JSON.stringify(written)}`);
+      log(line.id, 'voice', line.voice, '| chars', line.text.length, '| style chars', style.length);
+
+      // Run → 等播放器有完整时长。短台词的 Stop 只闪现一两秒，不拿它当唯一信号：
+      // 点完看 10 秒内有没有 Stop / 音频 / Download，都没有再在页面内发一次 Ctrl+Enter
+      const before = listDownloads();
+      await dismissMenu();
+      await tab.evaluate(HELPERS);
+      const signs = () => Boolean(window.__h.byText(/\bstop\b/i)) || Boolean(window.__h.byLabel(/\bstop\b/i)) || document.querySelectorAll('audio').length > 0 || Boolean(window.__h.downloadBtn());
+      await tab.jsClick(() => window.__h.runBtn());
+      if (!(await took(signs, 10000))) {
+        log(line.id, 'Run 没反应，改用 Ctrl+Enter');
+        await tab.evaluate(() => window.__h.speechBox().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, ctrlKey: true, bubbles: true })));
+        if (!(await took(signs, 10000))) {
+          const controls = await tab.evaluate(() => window.__h.controls()).catch(() => ['(页面不可达)']);
+          throw new Error(`按钮与 Ctrl+Enter 都没有开始生成 | 可见控件：${controls.join(' ; ').slice(0, 800)}`);
+        }
+      }
+      // 等生成结束：Stop 消失且播放器的 data: WAV 连续两次轮询不变（音频在页面里是整段一次写入的，保险起见确认稳定）
+      const stopping = () => Boolean(window.__h.byText(/\bstop\b/i)) || Boolean(window.__h.byLabel(/\bstop\b/i));
+      await tab.waitFor(() => (stopping() ? null : window.__h.wavData()), { timeout: 180000, interval: 1000, label: 'finished player' });
+      await sleep(2000);
+      // 落盘：直接把播放器 src 里的 data:audio/wav 写成 <镜号>.wav（不依赖浏览器的下载行为，也就不用提前设下载目录）。
+      // 读不到 data: 时才退回页面 Download（下载目录在点之前才指定：过早设置会让刚打开的后台标签页卡住不加载）
+      const dataUrl = await tab.evaluate(() => window.__h.wavData());
+      let saved = null;
+      if (dataUrl) {
+        fs.writeFileSync(line.out, Buffer.from(dataUrl.slice(dataUrl.indexOf(',') + 1), 'base64'));
+      } else {
+        if (!downloadsDirected) { await tab.call('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: downloadDir, eventsEnabled: true }); downloadsDirected = true; }
+        await tab.waitFor(() => Boolean(window.__h.downloadBtn()), { timeout: 30000, label: 'Download' });
+        await tab.jsClick(() => window.__h.downloadBtn());
+        for (const deadline = Date.now() + 60000; Date.now() < deadline && !saved;) {
+          await sleep(1000);
+          const fresh = [...listDownloads()].filter((name) => !before.has(name) && !/\.crdownload$/i.test(name));
+          const wav = fresh.find((name) => /\.wav$/i.test(name) && fs.statSync(path.join(downloadDir, name)).size > 10000);
+          if (wav) saved = path.join(downloadDir, wav);
+        }
+        if (!saved) throw new Error('Download 后 60 秒内没有看到新的 WAV');
+        fs.copyFileSync(saved, line.out);
+        try { fs.unlinkSync(saved); } catch { /* keep */ }
+      }
+      const seconds = durationOf(line.out);
+      if (seconds < Math.min(0.8, line.text.length * 0.08)) throw new Error(`音频时长可疑：${seconds.toFixed(2)} 秒`);
+      const existing = segments.findIndex((s) => s.id === line.id);
+      const entry = { id: line.id, file: `voices/${line.id}.wav`, start: 0, end: Number(seconds.toFixed(2)), voice: line.voice, expected: line.text, engine: MODEL, style, batch: values.batch, generatedAt: new Date().toISOString() };
+      if (existing >= 0) segments[existing] = entry; else segments.push(entry);
+      fs.writeFileSync(segmentsFile, JSON.stringify(segments, null, 2) + '\n');
+      results.push({ id: line.id, ok: true, file: entry.file, seconds: Number(seconds.toFixed(2)), voice: line.voice, wall: Math.round((Date.now() - started) / 1000) });
+      log(line.id, 'SAVED', path.basename(line.out), '|', seconds.toFixed(2), 's | wall', Math.round((Date.now() - started) / 1000) + 's');
+    } catch (error) {
+      const message = String(error?.message || error).slice(0, 500);
+      results.push({ id: line.id, ok: false, error: message });
+      log('FAILED', line.id, message);
+      await sleep(OPEN_RETRY_PAUSE);
+    }
+  }
+} finally {
+  await tab.call('Browser.setDownloadBehavior', { behavior: 'default' }).catch(() => {});
+  await tab.close();
+}
+console.log(JSON.stringify({ ok: results.every((r) => r.ok), batch: values.batch, segments: path.relative(dir, segmentsFile).split(path.sep).join('/'), results }, null, 2));
+if (results.some((r) => !r.ok)) process.exitCode = 2;
