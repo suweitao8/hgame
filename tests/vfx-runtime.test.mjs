@@ -2068,6 +2068,52 @@ test('convertUnityPrefab extracts 2-space startDelay and rotates local VelocityM
   }
 });
 
+test('convertUnityPrefab maps Unity SimulationSpace (moveWithTransform) to layer.space: World=1/omitted, Local=0, Custom=2', () => {
+  const buildPrefab = (moveLine) => [
+    '%YAML 1.1',
+    '--- !u!1 &100',
+    'GameObject:\n  m_Name: Root\n  m_IsActive: 1',
+    '--- !u!4 &101',
+    'Transform:\n  m_GameObject: {fileID: 100}\n  m_LocalPosition: {x: 0, y: 0, z: 0}\n  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}\n  m_LocalScale: {x: 1, y: 1, z: 1}\n  m_Father: {fileID: 0}',
+    '--- !u!198 &102',
+    `ParticleSystem:\n  m_GameObject: {fileID: 100}\n  lengthInSec: 1\n  looping: 0\n${moveLine}\n  InitialModule:\n    startLifetime:\n      minMaxState: 0\n      scalar: 1\n    startSpeed:\n      minMaxState: 0\n      scalar: 0\n    startSize:\n      minMaxState: 0\n      scalar: 1\n  EmissionModule:\n    enabled: 1\n    rateOverTime:\n      minMaxState: 0\n      scalar: 1\n  ShapeModule:\n    enabled: 0`,
+    '--- !u!199 &103',
+    'ParticleSystemRenderer:\n  m_GameObject: {fileID: 100}\n  m_Enabled: 1\n  m_RenderMode: 1\n  m_Materials:\n  - {fileID: 2100000, guid: eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee, type: 2}',
+  ].join('\n');
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'unity-simspace-'));
+  try {
+    fs.writeFileSync(path.join(tmpDir, 'tex.png'), '');
+    fs.writeFileSync(path.join(tmpDir, 'tex.png.meta'), 'fileFormatVersion: 2\nguid: dddddddddddddddddddddddddddddddd\n');
+    fs.writeFileSync(path.join(tmpDir, 'Test.mat'), [
+      '%YAML 1.1',
+      '--- !u!21 &2100000',
+      'Material:',
+      '  m_Name: TestMat',
+      '  m_Shader: {fileID: 4800000, guid: 7f11fe28133f1a74594785107b98f2fe, type: 3}',
+      '  m_SavedProperties:',
+      '    m_TexEnvs:',
+      '    - _MainTex:',
+      '        m_Texture: {fileID: 2800000, guid: dddddddddddddddddddddddddddddddd, type: 3}',
+    ].join('\n'));
+    fs.writeFileSync(path.join(tmpDir, 'Test.mat.meta'), 'fileFormatVersion: 2\nguid: eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\n');
+    const cases = [
+      ['  moveWithTransform: 0', 'local'],   // Unity Local (e.g. Epic Toon FX explosions, portals, rain)
+      ['  moveWithTransform: 1', undefined], // Unity World default (e.g. Epic Toon FX missiles / trails)
+      ['', undefined],                       // omitted => World
+      ['  moveWithTransform: 2', 'local'],   // Custom space follows its transform
+    ];
+    for (const [moveLine, expected] of cases) {
+      const pPath = path.join(tmpDir, `simspace_${moveLine.trim().replace(/\W+/g, '_') || 'omit'}.prefab`);
+      fs.writeFileSync(pPath, buildPrefab(moveLine));
+      const { recipe } = convertUnityPrefab({ unityRoot: tmpDir, prefabPath: pPath, id: 'simspace_test' });
+      assert.equal(validateVfxRecipe(recipe).ok, true);
+      assert.equal(recipe.layers[0].space, expected, `moveWithTransform "${moveLine.trim()}" -> layer.space`);
+    }
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
 test('high aspectY (17.5), static flipbook startFrame, and sortingOrder batching do not overflow or collide', () => {
   const scene = new THREE.Scene();
   const vfx = createVfxSystem({ mode: '3d', sceneOrAdapter: scene, THREE, maxAtlasParticles: 64, maxMeshVfx: 32 });
@@ -5849,7 +5895,113 @@ test('vfx-recipes: trail.ratio gates particle trail allocation to configured fra
   }
 });
 
+test('vfx-recipes: sub-emitter ribbon joins particles from every parent into one shared chain with packed colour', () => {
+  for (const inheritColor of [false, true]) {
+    const alive = new Map();
+    let nextId = 1;
+    const trailsStub = {
+      allocTrail(opts) {
+        const id = nextId++;
+        alive.set(id, { opts, n: 0 });
+        return id;
+      },
+      freeTrail(id) { alive.delete(id); },
+      getTime() { return 0; },
+      pushTrailPoint(id) { alive.get(id).n += 1; },
+      updateTrailHead() {},
+      setTrailWidthScale() {},
+      setTrailLifeMod() {},
+      update() {},
+    };
+    const atlas = createAtlasParticlePool({ mode: 'headless', maxParticles: 64 });
+    const recipe = {
+      schemaVersion: 1,
+      id: 'ribbon_shared_test',
+      duration: 1,
+      layers: [{
+        kind: 'particle',
+        rate: 0,
+        bursts: [{ time: 0, count: 3 }],
+        life: 2.0,
+        speed: 0,
+        size: 0.1,
+        blend: 'additive',
+        subEmitters: [{
+          trigger: 'birth',
+          inheritColor,
+          effect: {
+            schemaVersion: 1,
+            id: 'ribbon_shared_test__sub',
+            loop: false,
+            duration: 1,
+            space: 'local',
+            layers: [{
+              kind: 'particle',
+              rate: 0,
+              bursts: [{ time: 0, count: 2 }],
+              life: 2.0,
+              speed: 1.0,
+              size: 0.1,
+              blend: 'additive',
+              trail: {
+                mode: 'ribbon',
+                lifetime: 1,
+                lifetimeMode: 'seconds',
+                width: 0.2,
+                endWidth: 0,
+                widthCurve: [[0, 0], [0.5, 1], [1, 0]],
+                colorCurve: [[0, [1, 1, 1, 1]], [1, [1, 1, 1, 0]]],
+                inheritColor,
+              },
+            }],
+          },
+        }],
+      }],
+    };
+    const player = createEffectPlayer({ atlasParticles: atlas, trails: trailsStub });
+    try {
+      player.playEffect(recipe);
+      player.update(1 / 60);
+      player.update(1 / 60);
+      // Unity keeps one ribbon per sub-emitter system, whichever parent particle emitted each point.
+      assert.equal(alive.size, 1, `inheritColor=${inheritColor}: expected one shared trail, got ${alive.size}`);
+      const [trail] = alive.values();
+      assert.equal(trail.n, 6, `inheritColor=${inheritColor}: expected all 6 particles on the chain, got ${trail.n}`);
+      assert.ok(trail.opts.color > 0 && trail.opts.endColor > 0, `inheritColor=${inheritColor}: ribbon colour must be a packed int, got ${trail.opts.color}/${trail.opts.endColor}`);
+    } finally {
+      player.dispose();
+      atlas.dispose();
+    }
+  }
+});
 
-
-
+test('convertUnityPrefab keeps trail width as widthOverTrail curve times its own scalar', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'unity-trail-width-'));
+  try {
+    const prefabPath = path.join(tmpDir, 'trail_width.prefab');
+    fs.writeFileSync(
+      prefabPath,
+      [
+        '%YAML 1.1',
+        '--- !u!1 &100',
+        'GameObject:\n  m_Name: TrailWidth\n  m_IsActive: 1',
+        '--- !u!4 &101',
+        'Transform:\n  m_GameObject: {fileID: 100}\n  m_LocalPosition: {x: 0, y: 0, z: 0}\n  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}\n  m_LocalScale: {x: 1, y: 1, z: 1}\n  m_Father: {fileID: 0}',
+        '--- !u!198 &102',
+        'ParticleSystem:\n  m_GameObject: {fileID: 100}\n  lengthInSec: 1\n  InitialModule:\n    startLifetime:\n      minMaxState: 0\n      scalar: 1\n    startSpeed:\n      minMaxState: 0\n      scalar: 1\n    startSize:\n      minMaxState: 0\n      scalar: 0.5\n  EmissionModule:\n    enabled: 1\n    m_BurstCount: 1\n    m_Bursts:\n    - serializedVersion: 2\n      time: 0\n      countCurve:\n        scalar: 1\n  TrailModule:\n    enabled: 1\n    mode: 1\n    ratio: 1\n    lifetime:\n      serializedVersion: 2\n      minMaxState: 0\n      scalar: 1\n      minScalar: 1\n    worldSpace: 0\n    dieWithParticles: 1\n    sizeAffectsWidth: 0\n    widthOverTrail:\n      minMaxState: 1\n      scalar: 0.2\n      minScalar: 1\n      maxCurve:\n        m_Curve:\n        - serializedVersion: 3\n          time: 0\n          value: 1\n        - serializedVersion: 3\n          time: 1\n          value: 0\n      minCurve:\n        m_Curve:\n        - serializedVersion: 3\n          time: 0\n          value: 1\n        - serializedVersion: 3\n          time: 1\n          value: 1\n    colorOverTrail:\n      serializedVersion: 2\n      minMaxState: 1\n      maxGradient:\n        key0:\n          serializedVersion: 2\n          time: 0\n          color: {r: 1, g: 1, b: 1, a: 1}\n        key1:\n          serializedVersion: 2\n          time: 1\n          color: {r: 1, g: 1, b: 1, a: 1}\n      minGradient:\n        key0:\n          serializedVersion: 2\n          time: 0\n          color: {r: 1, g: 1, b: 1, a: 1}\n        key1:\n          serializedVersion: 2\n          time: 1\n          color: {r: 1, g: 1, b: 1, a: 1}\n    inheritParticleColor: 0\n    colorOverLifetime:\n      serializedVersion: 2\n      minMaxState: 1\n      maxGradient:\n        key0:\n          serializedVersion: 2\n          time: 0\n          color: {r: 1, g: 1, b: 1, a: 1}\n        key1:\n          serializedVersion: 2\n          time: 1\n          color: {r: 1, g: 1, b: 1, a: 1}\n      minGradient:\n        key0:\n          serializedVersion: 2\n          time: 0\n          color: {r: 1, g: 1, b: 1, a: 1}\n        key1:\n          serializedVersion: 2\n          time: 1\n          color: {r: 1, g: 1, b: 1, a: 1}',
+        '--- !u!199 &103',
+        'ParticleSystemRenderer:\n  m_GameObject: {fileID: 100}\n  m_Enabled: 1\n  m_RenderMode: 0',
+      ].join('\n'),
+      'utf8',
+    );
+    const { recipe } = convertUnityPrefab({ unityRoot: tmpDir, prefabPath, id: 'trail_width_test' });
+    assert.equal(recipe.layers[0].trail.mode, 'ribbon');
+    // The curve peaks at its scalar (0.2); folding the curve's mean in again would shrink it to ~0.1.
+    assert.equal(recipe.layers[0].trail.width, 0.2);
+    assert.equal(recipe.layers[0].trail.widthOverTrail, 0.2);
+    assert.deepEqual(recipe.layers[0].trail.widthCurve, [[0, 1], [1, 0]]);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
 

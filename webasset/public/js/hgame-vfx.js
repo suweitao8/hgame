@@ -254,6 +254,35 @@ let benchStudioDir = null;
 let benchStageActive = false;
 let benchPostPipeline = null;
 let benchSimDt = 0.016;
+// Travel-distance emitters (missiles, smoke trails) stay blank while the root stands still, so the
+// bench moves them along X. The Unity reference capture mirrors this path (scripts/capture-vfx-unity-frames.mjs).
+const BENCH_MOTION = Object.freeze({ fromX: 1.8, speed: 2.0 });
+let benchMotion = null;
+let benchMotionTime = 0;
+let benchPlayY = 1.15;
+let benchPostOverride = null;
+
+      function computeBenchMotion(recipe) {
+        const layers = Array.isArray(recipe?.layers) ? recipe.layers : [];
+        // Any layer that only emits while travelling (Unity rateOverDistance) is invisible on a static root.
+        return layers.some((l) => {
+          if (!l || l.renderMode === 'none') return false;
+          const perDistance = Array.isArray(l.rateOverDistance) ? Number(l.rateOverDistance[1] ?? 0) : Number(l.rateOverDistance ?? 0);
+          return perDistance > 0;
+        }) ? BENCH_MOTION : null;
+      }
+
+// Triangular sweep +fromX -> -fromX -> +fromX so the effect stays in frame; mirrored by the Unity capture.
+function benchMotionX(elapsed, motion = BENCH_MOTION) {
+  const leg = motion.fromX * 2;
+  const phase = ((elapsed * motion.speed) % (leg * 2) + leg * 2) % (leg * 2);
+  return phase < leg ? motion.fromX - phase : -motion.fromX + (phase - leg);
+}
+
+function applyBenchMotion(elapsed, playY = benchPlayY) {
+  if (!benchMotion || !activeBenchHandle) return;
+  activeBenchHandle.setTransform(benchMotionX(elapsed), playY, 0);
+}
 
 const VFX_ARPG_THEME_LABELS = {
   paladin: ['圣光', 1],
@@ -1241,18 +1270,20 @@ function renderBenchScene(vp) {
   if (pipe?.supported) {
     vp.renderer.toneMapping = THREE.NoToneMapping;
     pipe.setState({
-      toneMapping: 'ueFilmic',
+      toneMapping: benchPostOverride?.toneMapping ?? 'ueFilmic',
       exposure: 1.0,
       saturation: 1.0,
-      bloom: bloomToggle ? bloomToggle.checked : true,
-      bloomStrength: qTier === 'high' ? 0.25 : 0.16,
+      bloom: benchPostOverride ? benchPostOverride.bloom !== false : (bloomToggle ? bloomToggle.checked : true),
+      bloomStrength: benchPostOverride?.bloom === false ? 0 : (qTier === 'high' ? 0.25 : 0.16),
       bloomThreshold: 1.0,
       bloomSoftKnee: 0.5,
       fxaa: qTier === 'high',
     });
     pipe.render(vp.scene, vp.camera, { dt: benchSimDt, extraPasses: benchExtraPasses });
   } else {
-    vp.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    vp.renderer.toneMapping = benchPostOverride?.toneMapping === 'none'
+      ? THREE.NoToneMapping
+      : THREE.ACESFilmicToneMapping;
     if (hgameVfx?.renderWithDistortion) {
       hgameVfx.renderWithDistortion(vp.renderer, vp.scene, vp.camera);
     } else {
@@ -2258,8 +2289,12 @@ function replayActiveVfx() {
     hgameVfx.reset();
     benchReplayCooldown = 0;
     const playY = computeBenchPlayY(activeBenchRecipe, activeVar.effectId || activeVar.id);
+    benchMotionTime = 0;
+    benchPlayY = playY;
+    benchPostOverride = null;
     activeBenchHandle = hgameVfx.playEffect(activeBenchRecipe.id, { x: 0, y: playY, z: 0, scale: 1 });
     if (viewport?.camera) hgameVfx.setCamera?.(viewport.camera);
+    applyBenchMotion(0);
     hgameVfx.update(0.016);
     const st = hgameVfx.getStats();
     const totals = getBenchTelemetryTotals(st);
@@ -2358,6 +2393,10 @@ function tickVfx(dt) {
     const simDt = dt * speedMul;
     benchSimDt = simDt;
     if (viewport?.camera) hgameVfx.setCamera?.(viewport.camera);
+    if (benchMotion) {
+      benchMotionTime += simDt;
+      applyBenchMotion(benchMotionTime);
+    }
     hgameVfx.update(simDt);
     if (!activeBenchRecipe?.loop && activeBenchRecipe) {
       benchReplayCooldown += simDt;
@@ -2549,8 +2588,13 @@ async function loadCurrentVfx() {
 
       const effectId = activeVar.effectId || recipe.id;
       const playY = computeBenchPlayY(recipe, effectId);
+      benchMotion = computeBenchMotion(recipe);
+      benchMotionTime = 0;
+      benchPlayY = playY;
+      benchPostOverride = null;
       activeBenchHandle = hgameVfx.playEffect(recipe.id, { x: 0, y: playY, z: 0, scale: 1 });
       if (viewport?.camera) hgameVfx.setCamera?.(viewport.camera);
+      applyBenchMotion(0);
     hgameVfx.update(0.016);
 
       vp.setRenderOverride(() => renderBenchScene(vp));
@@ -3092,18 +3136,17 @@ window.__WEBASSET_VFX_TEST__ = {
   },
   async select(id) {
     const all = getAllItems();
-    let match = all.find(it => it.id === id || it.effectId === id);
-    if (!match) {
-      for (const it of all) {
-        const mv = it.variants?.find(v => v.id === id || v.effectId === id);
-        if (mv) {
-          match = it;
-          activeVariantByBaseId.set(it.id, mv.id);
-          break;
-        }
-      }
-    }
+    const matchesId = (v) => Boolean(v) && (v.id === id || v.effectId === id);
+    let match = all.find(it => matchesId(it) || it.variants?.some(matchesId));
     if (!match) return false;
+    // Resolve the requested id to a concrete variant so a collapsed card never keeps
+    // showing whichever variant was active before (e.g. red head variant after blue).
+    const wanted = match.variants?.find(matchesId)
+      || (match.id === id ? (match.variants?.find(v => v.id === match.id) || null) : null);
+    if (Array.isArray(match.variants) && match.variants.length > 1) {
+      if (wanted) activeVariantByBaseId.set(match.id, wanted.id);
+      else activeVariantByBaseId.delete(match.id);
+    }
     const matchBundle = match.bundleId || 'piloto_studio';
     if (activeBundleId && matchBundle !== activeBundleId && vfxBundles.some(b => b.id === matchBundle)) {
       activeBundleId = matchBundle;
@@ -3124,6 +3167,10 @@ window.__WEBASSET_VFX_TEST__ = {
       const speedMul = Math.max(0.1, Number(speedSelect?.value || 1.0));
       const simDt = dt * speedMul;
       benchSimDt = simDt;
+      if (benchMotion) {
+        benchMotionTime += simDt;
+        applyBenchMotion(benchMotionTime);
+      }
       hgameVfx.update(simDt);
       if (doRender) renderBenchScene(vp);
       const st = hgameVfx.getStats();
@@ -3153,6 +3200,7 @@ window.__WEBASSET_VFX_TEST__ = {
       duration: activeBenchRecipe?.duration ?? 0,
       loop: Boolean(activeBenchRecipe?.loop),
       layerCount: activeBenchRecipe?.layers?.length ?? 0,
+      motion: benchMotion ? { ...benchMotion } : null,
     };
   },
   resetAndStepTo: (targetT, opts = {}) => {
@@ -3164,6 +3212,11 @@ window.__WEBASSET_VFX_TEST__ = {
       fov = 42,
       hideGrid = true,
       bgHex = '#282c34',
+      // `post` swaps the bench look for one capture (e.g. `{ toneMapping: 'none', bloom: false }` for
+      // tone-neutral parity checks against the Unity reference); playback falls back to the default look.
+      post = undefined,
+      // `motion` overrides the auto-detected travel path (`null` pins the root, `{fromX,speed}` moves it).
+      motion = undefined,
     } = opts;
     isPlaying = false;
     if (playBtn) playBtn.textContent = '播放';
@@ -3182,6 +3235,8 @@ window.__WEBASSET_VFX_TEST__ = {
     const activeVar = getActiveVariant(activeBenchItem) || activeBenchItem;
     const eid = activeVar.effectId || activeBenchRecipe.id;
     const playY = computeBenchPlayY(activeBenchRecipe, eid);
+    const motionCfg = motion === undefined ? benchMotion : motion;
+    benchPlayY = playY;
     hgameVfx.reset();
     if (vp.camera) hgameVfx.setCamera?.(vp.camera);
     activeBenchHandle = hgameVfx.playEffect(activeBenchRecipe.id, { x: 0, y: playY, z: 0, scale: 1 });
@@ -3189,11 +3244,17 @@ window.__WEBASSET_VFX_TEST__ = {
     const steps = Math.max(1, Math.round(targetT / stepDt));
     for (let s = 0; s < steps; s++) {
       benchSimDt = stepDt;
+      if (motionCfg && activeBenchHandle) {
+        activeBenchHandle.setTransform(benchMotionX((s + 1) * stepDt, motionCfg), playY, 0);
+      }
       hgameVfx.update(stepDt);
     }
+    // The override stays until the next call: the bench repaints between this render and the caller's
+    // screenshot, and that repaint must keep the requested look.
+    benchPostOverride = post ?? null;
     renderBenchScene(vp);
     const totals = getBenchTelemetryTotals(hgameVfx.getStats());
-    return { id: activeBenchItem.id, effectId: activeBenchRecipe.id, playY, targetT, steps, ...totals };
+    return { id: activeBenchItem.id, effectId: activeBenchRecipe.id, playY, targetT, steps, motion: motionCfg ? { ...motionCfg } : null, ...totals };
   },
   getTelemetry: () => (hgameVfx ? {
     id: activeBenchItem?.id || activeSelection.id,
@@ -3202,6 +3263,27 @@ window.__WEBASSET_VFX_TEST__ = {
     drawCalls: benchLastDrawCalls,
     hasDistortion: Boolean(hgameVfx.hasActiveDistortion?.()),
   } : null),
+  // Raw per-system stats for parity audits (atlas/shuriken/mesh/trail breakdown).
+  getRawStats: () => (hgameVfx ? JSON.parse(JSON.stringify(hgameVfx.getStats())) : null),
+  // Live ribbon segments (Unity-style ribbon parity audits): the segments both ribbon meshes draw now.
+  dumpRibbons: () => {
+    const out = [];
+    const scene = ensureViewport().scene;
+    scene.traverse((obj) => {
+      if (!obj.isMesh || !/^HGameVfxRibbonTrails/.test(obj.name) || !obj.visible) return;
+      const g = obj.geometry;
+      const A = g.getAttribute('aSegA'), B = g.getAttribute('aSegB'), M = g.getAttribute('aSegMeta'), X = g.getAttribute('aSegExtra');
+      if (!A || !B || !M || !X) return;
+      const segs = [];
+      for (let i = 0; i < M.array.length / 4; i++) {
+        const i4 = i * 4;
+        if (!(M.array[i4 + 2] > 0) && !(M.array[i4 + 3] > 0)) continue;
+        segs.push({ a: [A.array[i4], A.array[i4 + 1], A.array[i4 + 2]], b: [B.array[i4], B.array[i4 + 1], B.array[i4 + 2]], w: M.array[i4 + 1], rgb: M.array[i4], a0: M.array[i4 + 2], a1: M.array[i4 + 3], ws0: X.array[i4 + 1], ws1: X.array[i4 + 2] });
+      }
+      out.push({ name: obj.name, segments: segs });
+    });
+    return out;
+  },
 };
 
 window.addEventListener('webasset:workspace-change', event => {

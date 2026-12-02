@@ -1336,7 +1336,10 @@ export function convertUnityPrefab({ unityRoot, prefabPath, id, meshManifest = n
     const isPrewarm = /^\s*prewarm:\s*1\b/m.test(ps);
     const dur = Number((ps.match(/^\s*lengthInSec:\s*([-\d.eE+]+)/m) || [])[1] ?? 2);
     const simSpeed = Number((ps.match(/^\s*simulationSpeed:\s*([-\d.eE+]+)/m) || [])[1] ?? 1);
-    const isLocalSpace = /^\s*moveWithTransform:\s*1\b/m.test(ps);
+    // Unity serializes SimulationSpace as `moveWithTransform`: World = 1 (default, often omitted),
+    // Local = 0, Custom = 2 (verified against ParticleSystem.main.simulationSpace in 6000.6.9f1).
+    const rawSimSpace = Number((ps.match(/^\s*moveWithTransform:\s*(\d+)/m) || [])[1] ?? 1);
+    const isLocalSpace = rawSimSpace !== 1;
     const rawDelay = readMinMaxScalar(ps, 'startDelay', 0);
     const delay = Array.isArray(rawDelay) ? Number(((rawDelay[0] + rawDelay[1]) * 0.5).toFixed(4)) : Number(rawDelay || 0);
     const maxDelay = Array.isArray(rawDelay) ? rawDelay[1] : delay;
@@ -1350,7 +1353,7 @@ export function convertUnityPrefab({ unityRoot, prefabPath, id, meshManifest = n
     const hasInfiniteLife = Array.isArray(rawLife) ? (isInf(rawLife[0]) || isInf(rawLife[1])) : isInf(rawLife);
     const fixInf = (v) => (isInf(v) ? dur : v);
     const life = Array.isArray(rawLife) ? [fixInf(rawLife[0]), fixInf(rawLife[1])] : fixInf(rawLife);
-    const speed = readMinMaxScalar(initMod, 'startSpeed', 0);
+    const speedRaw = readMinMaxScalar(initMod, 'startSpeed', 0);
     const size = readMinMaxScalar(initMod, 'startSize', 1);
     const sizeY = size3D ? readMinMaxScalar(initMod, 'startSizeY', 1) : size;
     const sizeZ = size3D ? readMinMaxScalar(initMod, 'startSizeZ', 1) : size;
@@ -1560,6 +1563,21 @@ export function convertUnityPrefab({ unityRoot, prefabPath, id, meshManifest = n
       if (Math.abs(s - 1) <= 0.005) return v;
       return Array.isArray(v) ? [Number((v[0] * s).toFixed(4)), Number((v[1] * s).toFixed(4))] : Number((v * s).toFixed(4));
     };
+    // Unity multiplies a shape-emitted start velocity by the shape's transform scale (Hierarchy: lossy,
+    // Local: own, Shape: none) while point emission and gravity stay in world units (synthetic oracle on
+    // 6000.6.9f1). Local-space systems simulate unscaled and render through the transform, so baking the
+    // render scale into speed keeps their world-equivalent motion. Sub-emitter systems live under the same
+    // hierarchy, so they use their own chain scale.
+    const velScaleVec = isSubChild
+      ? (psScalingMode === 1 ? subTr?.ownScale : subTr?.scale)
+      : null;
+    const velChainScale = velScaleVec
+      ? Number((((Math.abs(velScaleVec[0] ?? 1) + Math.abs(velScaleVec[1] ?? 1) + Math.abs(velScaleVec[2] ?? 1)) / 3).toFixed(4)))
+      : 1;
+    const velShapeScale = velScaleVec ? velChainScale : shScaleScalar;
+    const velRenderScale = velScaleVec ? velChainScale : trScaleScalar;
+    const hasEnabledShapeForSpeed = /^\s*enabled:\s*1\b/m.test(extractSection(ps, 'ShapeModule'));
+    const speed = scaleRangeBy(speedRaw, isLocalSpace ? velRenderScale : (hasEnabledShapeForSpeed ? velShapeScale : 1));
     const splitMeshScale = hasNonUniformTrScale && renderMode === 'mesh';
     const scaledSize = scaleRangeBy(size, splitMeshScale ? trSx : trScaleScalar);
     const layer = {
@@ -2453,6 +2471,9 @@ export function convertUnityPrefab({ unityRoot, prefabPath, id, meshManifest = n
       const wBlock = trailMod.match(/widthOverTrail:[\s\S]*?(?=colorOverTrail:|$)/)?.[0] || '';
       const wCurve = parseCurveKeys(wBlock);
       const endWidthScale = wCurve ? Number(wCurve[wCurve.length - 1][1].toFixed(3)) : 0;
+      // Unity multiplies the curve by the field's own scalar. readMinMaxScalar folds a curve into its
+      // mean, which here would scale the width by the mean a second time (CigaretteSmoke 0.2 -> 0.0498).
+      const wScalarRaw = Number((wBlock.match(/\bscalar:\s*(Infinity|-Infinity|[-\d.eE+]+)/) || [])[1]);
 
       const cotBlock = trailMod.match(/colorOverTrail:[\s\S]*$/)?.[0] || '';
       const cotMode = Number((cotBlock.match(/minMaxState:\s*(\d+)/) || [])[1] ?? 1);
@@ -2496,7 +2517,9 @@ export function convertUnityPrefab({ unityRoot, prefabPath, id, meshManifest = n
           endRgb = keyCols[keyCols.length - 1];
         }
       }
-      const wMax = typeof wScalar === 'number' ? wScalar : wScalar[1];
+      const wMax = wCurve
+        ? (Number.isFinite(wScalarRaw) ? wScalarRaw : 1)
+        : (typeof wScalar === 'number' ? wScalar : wScalar[1]);
       const baseSizeMax = typeof size === 'number' ? size : size[1];
       const texScaleM = trailMod.match(/textureScale:\s*\{x:\s*([-\d.eE+]+),\s*y:\s*([-\d.eE+]+)\}/);
       const texScaleX = texScaleM ? Number(texScaleM[1]) : 1;
@@ -2518,7 +2541,7 @@ export function convertUnityPrefab({ unityRoot, prefabPath, id, meshManifest = n
             : 1;
           return {
             width: Number(((sizeAffW ? baseSizeMax : 1) * wMax * trailWScale).toFixed(3)),
-            widthOverTrail: scaleRangeBy(wScalar, trailWScale),
+            widthOverTrail: scaleRangeBy(wCurve ? wMax : wScalar, trailWScale),
           };
         })(),
         sizeAffectsWidth: sizeAffW,

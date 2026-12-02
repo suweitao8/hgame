@@ -1122,8 +1122,10 @@ void main() {
       float lsSigned = (stretchScales.x <= 0.0001 && abs(stretchScales.y) < 0.05)
         ? (stretchScales.y < 0.0 ? -0.05 : 0.05)
         : stretchScales.y;
+      // Unity stretched billboard: length = size * lengthScale + speed * speedScale (no size-relative cap,
+      // matching vfx-shader-chunks stretched mode; a cap truncates thin fast streaks such as rain).
       float major = (stretchScales.x > 0.0001 || abs(stretchScales.y) > 0.0001)
-        ? (lenBase * lsSigned + min(spd * stretchScales.x, lenBase * 8.0))
+        ? (lenBase * lsSigned + min(spd * stretchScales.x, 4096.0))
         : (lenBase * (1.0 + scaleYPair.x * min(spd * 0.08, 4.5)));
       float billH = curSize;
       float majorSign = major < 0.0 ? -1.0 : 1.0;
@@ -1164,6 +1166,7 @@ uniform sampler2D uMaterialLut;
 uniform sampler2D uSoftDepthTex;
 uniform float uTime;
 uniform float uHasAtlas;
+uniform float uAtlasSrgb;
 uniform float uFlipV;
 uniform float uHasSoftDepth;
 uniform float uSoftFade;
@@ -1354,6 +1357,13 @@ void main() {
     float r = length(vUv * 2.0 - 1.0);
     if (r > 1.0) discard;
     texCol.a = exp(-3.6 * r * r);
+  }
+
+  // Atlas PNGs are sRGB-encoded but uploaded without GPU decoding (NoColorSpace), so a draw into a
+  // linear render target must decode here, as the uber and shuriken paths do; a straight-to-canvas
+  // draw keeps the raw texels (uAtlasSrgb = 0) because nothing re-encodes that output.
+  if (uAtlasSrgb > 0.5) {
+    texCol.rgb = pow(max(texCol.rgb, vec3(0.0)), vec3(2.2));
   }
 
   float alpha = texCol.a * curveCol.a;
@@ -2189,6 +2199,12 @@ export function createAtlasParticlePool({
     return row;
   }
 
+  function isAtlasSrgb() {
+    if (!activeAtlasTex || !THREE) return false;
+    // SRGBColorSpace textures are decoded by the GPU on sampling; anything else is sampled raw.
+    return !activeAtlasTex.colorSpace || activeAtlasTex.colorSpace === THREE.NoColorSpace;
+  }
+
   function updateThreeAtlasUniforms(ch) {
     if (!ch.threeMat) return;
     ch.threeMat.uniforms.uAtlasTex.value = activeAtlasTex;
@@ -2235,6 +2251,7 @@ export function createAtlasParticlePool({
       uMaterialLut: { value: uberLut ? uberLut.texture : null },
       uAtlasTex: { value: activeAtlasTex },
       uHasAtlas: { value: activeAtlasTex ? 1.0 : 0.0 },
+      uAtlasSrgb: { value: 0.0 },
       uFlipV: {
         value: atlasFlipVOverride !== null
           ? (atlasFlipVOverride ? 1.0 : 0.0)
@@ -2275,6 +2292,10 @@ export function createAtlasParticlePool({
       ...(opaque ? { blending: THREE.NoBlending, defines: { HGAME_OPAQUE_PARTICLE: 1 } } : blendCfg),
     });
     applyVfxDepthState(mat, THREE, depthTest, depthWrite);
+    // Decode sRGB atlas texels only for offscreen (linear) targets; see uAtlasSrgb in the fragment shader.
+    mat.onBeforeRender = (renderer) => {
+      uniforms.uAtlasSrgb.value = renderer?.getRenderTarget?.() && isAtlasSrgb() ? 1.0 : 0.0;
+    };
 
     const mesh = new THREE.Mesh(geo, mat);
     mesh.frustumCulled = false;

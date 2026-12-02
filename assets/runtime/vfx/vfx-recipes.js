@@ -173,6 +173,8 @@ export function createEffectPlayer({
   let activeTrackedCount = 0;
   let activeFollowerCount = 0;
   let disposed = false;
+  let ribbonFrameStamp = 0;
+  const liveRibbonGroups = new Set();
 
   const scratchPos = new Float32Array(3);
   const scratchEmitCenter = new Float32Array(3);
@@ -334,10 +336,152 @@ export function createEffectPlayer({
       activeEndTimes: new Float64Array(64),
       activeEndCursor: 0,
       triggeredOnce: false,
-      ribbonTrailId: -1,
-      ribbonOpts: null,
-      ribbonPts: [],
+      // Ribbon layers spawned by a sub-emitter draw into one shared polyline (see createRibbonGroup).
+      ribbonShared: null,
     };
+  }
+
+  // Unity keeps one ribbon per sub-emitter system: every particle that system emits, from whichever
+  // parent particle, joins the same polyline in emission order (Trails module, Split Sub Emitter Ribbons
+  // off). Each parent particle gets its own effect slot here, so they share this state instead.
+  function createRibbonGroup() {
+    return { ribbonTrailIds: [], ribbonOpts: null, ribbonPts: [], stamp: -1, host: null };
+  }
+
+  function releaseRibbonGroupTrails(grp) {
+    if (!grp) return;
+    for (let i = 0; i < grp.ribbonTrailIds.length; i++) trails?.freeTrail?.(grp.ribbonTrailIds[i]);
+    grp.ribbonTrailIds.length = 0;
+  }
+
+  // Ribbon look for one system. Unity sizes and colours each ribbon vertex by its particle: width over
+  // trail x the particle's size, and colour over trail x colour over lifetime x the inherited particle
+  // colour. A chain is ordered by particle age, so all of them fold into curves over the trail.
+  function buildRibbonOpts(layer, trailTint, trailCustom1) {
+    const tr = layer.trail;
+    const isCurve = (c, n) => Array.isArray(c) && c.length >= n;
+    const toPacked = (r, g, b) => packRgb24(
+      Math.round(Math.max(0, Math.min(1, r)) * 255),
+      Math.round(Math.max(0, Math.min(1, g)) * 255),
+      Math.round(Math.max(0, Math.min(1, b)) * 255),
+    );
+    const baseColor = tr.inheritColor
+      ? toPacked(trailTint[0], trailTint[1], trailTint[2])
+      : parseColorNumber(tr.color, 0xffffff);
+    const endColor = tr.inheritColor ? baseColor : parseColorNumber(tr.endColor, baseColor);
+    const SAMPLES = 24;
+    const useSize = tr.sizeAffectsWidth !== false && isCurve(layer.sizeCurve, 2);
+    const useWidth = isCurve(tr.widthCurve, 2);
+    const useTrailColor = isCurve(tr.colorCurve, 2);
+    const useLifeColor = isCurve(tr.lifeColorCurve, 2);
+    const useParticleColor = Boolean(tr.inheritColor) && isCurve(layer.colorCurve, 2);
+    let widthCurve = useWidth ? tr.widthCurve : null;
+    let colorCurve = useTrailColor ? tr.colorCurve : null;
+    if (useSize || useLifeColor || useParticleColor) {
+      const WHITE = [[0, [1, 1, 1, 1]], [1, [1, 1, 1, 1]]];
+      widthCurve = [];
+      colorCurve = (useTrailColor || useLifeColor || useParticleColor) ? [] : null;
+      for (let k = 0; k < SAMPLES; k++) {
+        const g = k / (SAMPLES - 1);
+        widthCurve.push([Number(g.toFixed(4)), Number(((useWidth ? evaluateSizeCurve(tr.widthCurve, g) : 1) * (useSize ? evaluateSizeCurve(layer.sizeCurve, g) : 1)).toFixed(4))]);
+        if (colorCurve) {
+          evaluateColorCurve(useTrailColor ? tr.colorCurve : WHITE, g, scratchTrailLife);
+          const r = scratchTrailLife[0]; const gg = scratchTrailLife[1]; const b = scratchTrailLife[2]; const a = scratchTrailLife[3];
+          evaluateColorCurve(useLifeColor ? tr.lifeColorCurve : WHITE, g, scratchTrailLife);
+          const lr = scratchTrailLife[0]; const lg = scratchTrailLife[1]; const lb = scratchTrailLife[2]; const la = scratchTrailLife[3];
+          evaluateColorCurve(useParticleColor ? layer.colorCurve : WHITE, g, scratchTrailLife);
+          colorCurve.push([Number(g.toFixed(4)), [
+            Number((r * lr * scratchTrailLife[0]).toFixed(4)),
+            Number((gg * lg * scratchTrailLife[1]).toFixed(4)),
+            Number((b * lb * scratchTrailLife[2]).toFixed(4)),
+            Number((a * la * scratchTrailLife[3]).toFixed(4)),
+          ]]);
+        }
+      }
+    }
+    return {
+      color: baseColor,
+      endColor,
+      colorCurve,
+      width: tr.width ?? 0.25,
+      endWidth: tr.endWidth ?? 0.02,
+      widthCurve,
+      hdr: tr.hdr ?? 1.5,
+      blend: tr.blend ?? 'additive',
+      alpha: tr.alpha ?? 1.0,
+      sprite: tr.sprite ?? null,
+      uvRect: tr.uvRect ?? (tr.sprite && atlasParticles?.regions?.[tr.sprite]) ?? null,
+      uberMat: tr.uberMat ?? null,
+      textureScale: tr.textureScale ?? null,
+      custom1: trailCustom1 ? [...trailCustom1] : null,
+      lifetime: 0,
+    };
+  }
+
+  // A trail holds a fixed number of vertices, so a longer shared ribbon is drawn as several trails that
+  // overlap by one vertex. Each trail maps its over-trail curves onto the slice of the whole ribbon it
+  // covers, otherwise every slice would repeat the full fade-in / fade-out.
+  function sliceRibbonOpts(opts, first, last, total) {
+    const span = (last - first) / Math.max(1, total - 1);
+    const base = (total - 1 - last) / Math.max(1, total - 1);
+    const SAMPLES = 8;
+    const slice = (curve, evalAt) => {
+      const out = [];
+      for (let k = 0; k < SAMPLES; k++) {
+        const t = k / (SAMPLES - 1);
+        out.push([Number(t.toFixed(4)), evalAt(curve, base + t * span)]);
+      }
+      return out;
+    };
+    return {
+      ...opts,
+      ...(opts.widthCurve ? { widthCurve: slice(opts.widthCurve, (c, g) => Number(evaluateSizeCurve(c, g).toFixed(4))) } : {}),
+      ...(opts.colorCurve ? { colorCurve: slice(opts.colorCurve, (c, g) => Array.from(evaluateColorCurve(c, g, scratchTrailLife))) } : {}),
+    };
+  }
+
+  function ribbonPointPosition(rp, out) {
+    if (rp.trackedSlot >= 0 && trackedParticles[rp.trackedSlot]?.active) {
+      const tp = trackedParticles[rp.trackedSlot];
+      out[0] = tp.x;
+      out[1] = tp.y;
+      out[2] = tp.z;
+      return;
+    }
+    scratchTrailExt.noiseScroll = rp.noiseScroll ?? 0;
+    scratchTrailExt.noiseDamp = Boolean(rp.noiseDamp);
+    evaluateAtlasParticlePosition(
+      rp.x0, rp.y0, rp.z0, rp.vx, rp.vy, rp.vz,
+      rp.gravity, rp.drag, rp.noiseStrength, rp.noiseFreq, rp.phase,
+      rp.age, is2D, out,
+      rp.orbitalY, rp.centerOffX, rp.centerOffZ, rp.noiseYScale,
+      scratchTrailExt, rp.orbitalX, rp.orbitalZ, rp.centerOffY,
+    );
+  }
+
+  function updateRibbonGroup(grp, dt, trailNodes) {
+    const pts = grp.ribbonPts;
+    for (let p = pts.length - 1; p >= 0; p--) {
+      pts[p].age += dt;
+      if (pts[p].age >= pts[p].duration) pts.splice(p, 1);
+    }
+    releaseRibbonGroupTrails(grp);
+    if (pts.length < 2 || !grp.ribbonOpts) return;
+    const stride = Math.max(1, trailNodes - 1);
+    // Long systems (36 live particles for a slow ribbon) are cut to the youngest four trails' worth.
+    const maxPts = stride * 4 + 1;
+    if (pts.length > maxPts) pts.splice(0, pts.length - maxPts);
+    for (let first = 0; first < pts.length - 1; first += stride) {
+      const last = Math.min(pts.length - 1, first + trailNodes - 1);
+      const whole = first === 0 && last === pts.length - 1;
+      const tid = trails.allocTrail(whole ? grp.ribbonOpts : sliceRibbonOpts(grp.ribbonOpts, first, last, pts.length));
+      if (tid < 0) break;
+      grp.ribbonTrailIds.push(tid);
+      for (let p = first; p <= last; p++) {
+        ribbonPointPosition(pts[p], scratchPos);
+        trails.pushTrailPoint(tid, scratchPos[0], scratchPos[1], scratchPos[2]);
+      }
+    }
   }
 
   function ensureSlotLayerStates(slot, count) {
@@ -484,15 +628,12 @@ export function createEffectPlayer({
     slot.followVy = 0;
     slot.followVz = 0;
     slot.recipe = null;
-    for (let l = 0; l < slot.layers.length; l++) {
-      const ls = slot.layers[l];
-      if (ls.ribbonTrailId >= 0 && trails?.freeTrail) {
-        trails.freeTrail(ls.ribbonTrailId);
-      }
-      ls.ribbonTrailId = -1;
-      ls.ribbonOpts = null;
-      ls.ribbonPts.length = 0;
+    for (let l = 0; l < slot.layers.length; l++) slot.layers[l].ribbonShared = null;
+    // Ribbon groups belong to this slot; a sub-instance still alive re-allocates its trail next update.
+    if (slot.ribbonGroups) {
+      for (let g = 0; g < slot.ribbonGroups.length; g++) releaseRibbonGroupTrails(slot.ribbonGroups[g]);
     }
+    slot.ribbonGroups = null;
     if (slot.localSlotIdx > 0) {
       atlasParticles?.setEffectTransform?.(slot.localSlotIdx, 0, 0, 0, 0, 0, 0, 1);
       meshVfx?.setEffectTransform?.(slot.localSlotIdx, 0, 0, 0, 0, 0, 0, 1);
@@ -844,6 +985,7 @@ export function createEffectPlayer({
     subEmitters, triggerType, x, y, z, depth,
     vx = 0, vy = 0, vz = 0, tintR = 1, tintG = 1, tintB = 1,
     followTp = null, rootX = x, rootY = y, rootZ = z, rootYaw = 0, rootScale = 1,
+    ribbonHost = null,
   ) {
     if (!Array.isArray(subEmitters) || depth >= 2) return;
     if (shurikenKernel && SHURIKEN_QUALITY_TIERS[shurikenKernel.getQualityTier()]?.skipSubEmitters) return;
@@ -857,6 +999,15 @@ export function createEffectPlayer({
       const ivVal = ivRaw && typeof ivRaw === 'object' ? Number(ivRaw.multiplier ?? 0) : Number(ivRaw ?? 0);
       const iv = Number.isFinite(ivVal) ? ivVal : 0;
       const effDef = typeof sub.effect === 'string' ? registry.get(sub.effect) : sub.effect;
+      // Every instance of one sub-emitter system feeds the same ribbon, so the group hangs off the
+      // root effect slot rather than off any single parent particle's slot.
+      let ribbonGroup = null;
+      if (ribbonHost && effDef?.layers?.some((l) => l?.trail?.mode === 'ribbon')) {
+        const groups = ribbonHost.ribbonGroups ?? (ribbonHost.ribbonGroups = []);
+        ribbonGroup = groups[i] ?? (groups[i] = createRibbonGroup());
+        ribbonGroup.host = ribbonHost;
+        liveRibbonGroups.add(ribbonGroup);
+      }
       const isPosRange = (v) => (Array.isArray(v) ? (Number(v[0] ?? 0) > 0 || Number(v[1] ?? 0) > 0) : Number(v ?? 0) > 0);
       const needsFollow = Boolean(
         followTp
@@ -872,6 +1023,8 @@ export function createEffectPlayer({
         x, y, z,
         ...(needsFollow ? { follow: followTp } : {}),
         _subDepth: depth + 1,
+        _ribbonGroup: ribbonGroup,
+        _ribbonHost: ribbonHost,
         _rootX: rootX,
         _rootY: rootY,
         _rootZ: rootZ,
@@ -1488,9 +1641,9 @@ export function createEffectPlayer({
     sizeStart, trackedSlot, noiseScroll, noiseDamp,
   ) {
     if (!layer.trail) return;
+    const isRibbon = layer.trail.mode === 'ribbon';
     if (
-      layer.trail.mode !== 'ribbon'
-      && Number.isFinite(layer.trail.ratio)
+      Number.isFinite(layer.trail.ratio)
       && layer.trail.ratio < 0.999
       && (layer.trail.ratio <= 0 || prng.nextFloat() > layer.trail.ratio)
     ) {
@@ -1506,33 +1659,22 @@ export function createEffectPlayer({
     const trailCustom1 = layer.trail.custom1
       ? layer.trail.custom1
       : (layer.trail.useCustomData ? sampleCustomDataVec4(layer.customData?.custom1, prng, Math.min(1, clampedInitAge / Math.max(0.01, dur))) : null);
-    if (layer.trail.mode === 'ribbon' && ls) {
-      if (!ls.ribbonOpts) {
-        ls.ribbonOpts = {
-          color: trailTint,
-          width: layer.trail.width ?? 0.25,
-          endWidth: layer.trail.endWidth ?? 0.02,
-          widthCurve: layer.trail.widthCurve ?? null,
-          hdr: layer.trail.hdr ?? 1.5,
-          blend: layer.trail.blend ?? 'additive',
-          sprite: layer.trail.sprite ?? null,
-          uvRect: layer.trail.uvRect ?? (layer.trail.sprite && atlasParticles?.regions?.[layer.trail.sprite]) ?? null,
-          uberMat: layer.trail.uberMat ?? null,
-          textureScale: layer.trail.textureScale ?? null,
-          custom1: trailCustom1 ? [...trailCustom1] : null,
-          lifetime: 0,
-          alpha: layer.trail.alpha ?? 1.0,
-        };
-      }
-      ls.ribbonPts.push({
+    // A Unity ribbon runs through the particles one system emitted, in order, so a ribbon layer joins
+    // its system's chain (own for an ordinary layer, shared for a sub-emitter, see createRibbonGroup).
+    const grp = isRibbon ? ls.ribbonShared : null;
+    if (grp) {
+      if (!grp.ribbonOpts) grp.ribbonOpts = buildRibbonOpts(layer, trailTint, trailCustom1);
+      // Every live particle is a ribbon vertex: Unity keeps the ribbon on all of them no matter how
+      // close they are or how short the trail lifetime is (synthetic oracle on 6000.6.9f1).
+      grp.ribbonPts.push({
         age: clampedInitAge,
-        duration: dur,
+        duration: Math.max(0.01, dur),
         x0: scratchPos[0], y0: scratchPos[1], z0: scratchPos[2],
         vx: scratchVel[0], vy: scratchVel[1], vz: scratchVel[2],
         gravity, drag, noiseStrength, noiseYScale, noiseFreq, noiseScroll, noiseDamp, phase,
         orbitalX, orbitalY, orbitalZ, centerOffX, centerOffY, centerOffZ, trackedSlot,
       });
-      if (ls.ribbonPts.length > 16) ls.ribbonPts.shift();
+      // Cap is applied in updateRibbonGroup once the trail's node budget is known.
     } else {
       allocTrailFollower(
         scratchPos[0], scratchPos[1], scratchPos[2],
@@ -1891,7 +2033,7 @@ export function createEffectPlayer({
       let trackedSlot = -1;
       if (needsTracking) {
         if (layer.subEmitters) {
-          fireSubEmitters(layer.subEmitters, 'birth', scratchPos[0], scratchPos[1], scratchPos[2], slot.subDepth, scratchVel[0], scratchVel[1], scratchVel[2], scratchTintOut[0], scratchTintOut[1], scratchTintOut[2], null, slot.rootX, slot.rootY, slot.rootZ, slot.rootYaw, slot.rootScale);
+          fireSubEmitters(layer.subEmitters, 'birth', scratchPos[0], scratchPos[1], scratchPos[2], slot.subDepth, scratchVel[0], scratchVel[1], scratchVel[2], scratchTintOut[0], scratchTintOut[1], scratchTintOut[2], null, slot.rootX, slot.rootY, slot.rootZ, slot.rootYaw, slot.rootScale, slot.ribbonHost);
         }
         trackedSlot = allocTrackedParticle({
           atlasSlot: -1,
@@ -2065,7 +2207,7 @@ export function createEffectPlayer({
       });
       if (layer.subEmitters) {
         const followTp = trackedSlot >= 0 ? trackedParticles[trackedSlot] : null;
-        fireSubEmitters(layer.subEmitters, 'birth', scratchPos[0], scratchPos[1], scratchPos[2], slot.subDepth, scratchVel[0], scratchVel[1], scratchVel[2], scratchTintOut[0], scratchTintOut[1], scratchTintOut[2], followTp, slot.rootX, slot.rootY, slot.rootZ, slot.rootYaw, slot.rootScale);
+        fireSubEmitters(layer.subEmitters, 'birth', scratchPos[0], scratchPos[1], scratchPos[2], slot.subDepth, scratchVel[0], scratchVel[1], scratchVel[2], scratchTintOut[0], scratchTintOut[1], scratchTintOut[2], followTp, slot.rootX, slot.rootY, slot.rootZ, slot.rootYaw, slot.rootScale, slot.ribbonHost);
       }
     }
 
@@ -2073,7 +2215,7 @@ export function createEffectPlayer({
       layer, ls, dur, clampedInitAge,
       gravity, drag, noiseStrength, noiseYScale, noiseFreq, phase,
       orbitalX, orbitalY, orbitalZ, centerOffX, centerOffY, centerOffZ,
-      sizeStart, trackedSlot, noiseScroll, noiseDamp,
+      sizeStart, trackedSlot, noiseScroll, noiseDamp, slot.subDepth > 0,
     );
     return dur - clampedInitAge;
   }
@@ -2258,6 +2400,9 @@ export function createEffectPlayer({
     slot.rootYaw = options._rootYaw ?? slot.yaw;
     slot.rootScale = options._rootScale ?? slot.scale;
     slot.subDepth = options._subDepth ?? 0;
+    slot.ribbonGroups = null;
+    slot.ribbonHost = options._ribbonHost ?? slot;
+    const ribbonGroup = options._ribbonGroup ?? null;
     slot.inheritVx = options._inheritVx ?? 0;
     slot.inheritVy = options._inheritVy ?? 0;
     slot.inheritVz = options._inheritVz ?? 0;
@@ -2286,6 +2431,15 @@ export function createEffectPlayer({
       ls.activeEndTimes.fill(-1);
       ls.activeEndCursor = 0;
       ls.triggeredOnce = false;
+      ls.ribbonShared = null;
+      if (layer.trail?.mode === 'ribbon') {
+        // Unity draws one ribbon per particle system through the particles it emitted, in order. A
+        // sub-emitter system is shared by every parent particle's instance; other layers own theirs.
+        const grp = ribbonGroup ?? Object.assign(createRibbonGroup(), { host: slot });
+        if (!ribbonGroup) (slot.ribbonGroups ??= [])[l] = grp;
+        ls.ribbonShared = grp;
+        liveRibbonGroups.add(grp);
+      }
       const bursts = layer.bursts;
       for (let b = 0; b < MAX_BURSTS_PER_LAYER; b++) {
         ls.burstCyclesDone[b] = 0;
@@ -2317,9 +2471,11 @@ export function createEffectPlayer({
         const warmSpan = Math.max(layerDur, avgLife * simSpd);
         const savedCycleAge = ls ? ls.cycleAge : 0;
         for (let k = 0; k < warmCount; k++) {
-          const frac = (k + prng.nextFloat()) / warmCount;
-          if (ls) ls.cycleAge = (1 - frac) * warmSpan;
-          emitParticleOrMesh(layer, slot, frac * avgLife * simSpd, ls, k, warmCount);
+          // Emitted oldest first, as a real warm-up cycle would have, so order-dependent features
+          // (a ribbon through the system's particles) read the same as after a live cycle.
+          const progress = (k + prng.nextFloat()) / warmCount;
+          if (ls) ls.cycleAge = progress * warmSpan;
+          emitParticleOrMesh(layer, slot, (1 - progress) * avgLife * simSpd, ls, k, warmCount);
         }
         if (ls) ls.cycleAge = savedCycleAge;
       }
@@ -2824,47 +2980,29 @@ export function createEffectPlayer({
         }
       }
 
-      if (activeEffectCount > 0 && typeof trails.allocTrail === 'function' && typeof trails.freeTrail === 'function') {
-        for (let i = 0; i < MAX_ACTIVE_EFFECTS; i++) {
-          const slot = effectSlots[i];
-          if (!slot.active || !slot.recipe) continue;
-          const layerCount = Math.min(slot.recipe.layers.length, MAX_LAYERS_PER_EFFECT);
-          for (let l = 0; l < layerCount; l++) {
-            const ls = slot.layers[l];
-            const pts = ls.ribbonPts;
-            if (!pts || pts.length === 0) continue;
-            for (let p = pts.length - 1; p >= 0; p--) {
-              pts[p].age += dt;
-              if (pts[p].age >= pts[p].duration) pts.splice(p, 1);
-            }
-            if (ls.ribbonTrailId >= 0) {
-              trails.freeTrail(ls.ribbonTrailId);
-              ls.ribbonTrailId = -1;
-            }
-            if (pts.length >= 2 && ls.ribbonOpts) {
-              ls.ribbonTrailId = trails.allocTrail(ls.ribbonOpts);
-              if (ls.ribbonTrailId >= 0) {
-                for (let p = 0; p < pts.length; p++) {
-                  const rp = pts[p];
-                  if (rp.trackedSlot >= 0 && trackedParticles[rp.trackedSlot]?.active) {
-                    const tp = trackedParticles[rp.trackedSlot];
-                    trails.pushTrailPoint(ls.ribbonTrailId, tp.x, tp.y, tp.z);
-                  } else {
-                    scratchTrailExt.noiseScroll = rp.noiseScroll ?? 0;
-                    scratchTrailExt.noiseDamp = Boolean(rp.noiseDamp);
-                    evaluateAtlasParticlePosition(
-                      rp.x0, rp.y0, rp.z0, rp.vx, rp.vy, rp.vz,
-                      rp.gravity, rp.drag, rp.noiseStrength, rp.noiseFreq, rp.phase,
-                      rp.age, is2D, scratchPos,
-                      rp.orbitalY, rp.centerOffX, rp.centerOffZ, rp.noiseYScale,
-                      scratchTrailExt, rp.orbitalX, rp.orbitalZ, rp.centerOffY,
-                    );
-                    trails.pushTrailPoint(ls.ribbonTrailId, scratchPos[0], scratchPos[1], scratchPos[2]);
-                  }
-                }
+      if (typeof trails?.allocTrail === 'function' && typeof trails.freeTrail === 'function') {
+        ribbonFrameStamp += 1;
+        if (activeEffectCount > 0) {
+          const trailNodes = typeof trails.getStats === 'function' ? (trails.getStats().trailNodes ?? 8) : 8;
+          for (let i = 0; i < MAX_ACTIVE_EFFECTS; i++) {
+            const slot = effectSlots[i];
+            if (!slot.active || !slot.recipe) continue;
+            const layerCount = Math.min(slot.recipe.layers.length, MAX_LAYERS_PER_EFFECT);
+            for (let l = 0; l < layerCount; l++) {
+              const grp = slot.layers[l].ribbonShared;
+              if (grp && grp.stamp !== ribbonFrameStamp) {
+                grp.stamp = ribbonFrameStamp;
+                updateRibbonGroup(grp, dt, trailNodes);
               }
             }
           }
+        }
+        // A group no sub-instance touched this frame has nothing left to draw; one whose root effect
+        // is gone can go as well.
+        for (const grp of liveRibbonGroups) {
+          if (grp.stamp === ribbonFrameStamp) continue;
+          releaseRibbonGroupTrails(grp);
+          if (!grp.host?.active) liveRibbonGroups.delete(grp);
         }
       }
     }

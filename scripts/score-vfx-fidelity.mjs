@@ -227,7 +227,8 @@ export function evaluateVfxFidelity({
           bump('force_and_gravity');
         }
         if (/^\s*enabled:\s*1\b/m.test(noiseMod)) bump('noise_turbulence');
-        if (/^\s*moveWithTransform:\s*1\b/m.test(d)) bump('local_moving_space');
+        // moveWithTransform is SimulationSpace: World = 1 (default/omitted), Local = 0, Custom = 2.
+        if (/^\s*moveWithTransform:\s*[02]\b/m.test(d)) bump('local_moving_space');
 
         if (/^\s*enabled:\s*1\b/m.test(colMod) || /^\s*enabled:\s*1\b/m.test(sizeMod)) bump('curves_lut');
         if (/^\s*enabled:\s*1\b/m.test(sizeMod) && /^\s*separateAxes:\s*1\b/m.test(sizeMod)) bump('size_separate_axes');
