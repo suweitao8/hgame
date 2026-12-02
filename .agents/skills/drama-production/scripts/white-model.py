@@ -24,7 +24,7 @@ import sys
 
 import bmesh
 import bpy
-from mathutils import Vector
+from mathutils import Euler, Vector
 
 FPS = 24
 WIDTH, HEIGHT = 1280, 720
@@ -163,15 +163,17 @@ def cylinder(name, at, r, h, mat, coll, segments=24, r_top=None, smooth=True):
     return ob
 
 
-def ellipsoid(name, center, radii, mat, coll, subdiv=3, jitter=0.0, seed=0, smooth=True):
-    """椭球（岩块用 jitter 抖动顶点，faceted 观感）。"""
+def ellipsoid(name, center, radii, mat, coll, subdiv=3, jitter=0.0, seed=0, smooth=True, rot=None):
+    """椭球（岩块用 jitter 抖动顶点，faceted 观感）。rot 为 XYZ 欧拉角（弧度），绕中心转，顶点仍是世界坐标。"""
     bm = bmesh.new()
     bmesh.ops.create_icosphere(bm, subdivisions=subdiv, radius=1.0)
     rnd = random.Random(seed)
     origin = Vector(center)
+    spin = Euler(rot, 'XYZ').to_matrix() if rot else None
     for v in bm.verts:
         k = 1.0 + (rnd.uniform(-jitter, jitter) if jitter else 0.0)
-        v.co = Vector((v.co.x * radii[0] * k, v.co.y * radii[1] * k, v.co.z * radii[2] * k)) + origin
+        co = Vector((v.co.x * radii[0] * k, v.co.y * radii[1] * k, v.co.z * radii[2] * k))
+        v.co = (spin @ co if spin else co) + origin
     me = bpy.data.meshes.new(name)
     bm.to_mesh(me)
     bm.free()
@@ -241,7 +243,8 @@ def build_rock(item, ctx):
     at = item['at']
     center = (at[0], at[1], at[2] + size[2] / 2)
     return {'parts': [ellipsoid(item['id'], center, [s / 2 for s in size], material(item.get('mat', 'stone')), ctx.set,
-                                subdiv=int(item.get('subdiv', 2)), jitter=item.get('jitter', 0.16), seed=int(item.get('seed', 1)), smooth=False)]}
+                                subdiv=int(item.get('subdiv', 2)), jitter=item.get('jitter', 0.16), seed=int(item.get('seed', 1)),
+                                smooth=False, rot=item.get('rot'))]}
 
 
 def build_wall(item, ctx):
@@ -594,8 +597,30 @@ BUILDERS = {
 }
 
 
+def scatter_rock(item, ctx, builder, step, count):
+    """石头的 repeat 不做等距复制：同样的岩块一排排码过去会成格子（岩壁尤甚），当参考图会把这个规整感带给生图。
+    逐份重新生成——沿 step 错位、三轴各缩放、换朝向、换抖动种子。layout 里写 "vary": false 可退回等距复制。"""
+    rnd = random.Random(int(item.get('seed', 1)) * 7919 + 17)
+    size, at = item['size'], item['at']
+    along = [abs(step[a]) > 1e-6 for a in range(3)]
+    parts = []
+    for i in range(1, count):
+        pos = []
+        for a in range(3):
+            drift = step[a] * rnd.uniform(-0.3, 0.3) if along[a] else size[a] * rnd.uniform(-0.14, 0.14)
+            if a == 2 and not along[a]:
+                drift = size[2] * rnd.uniform(-0.14, 0.08)  # 竖向只许略微沉下去或抬起，别悬空
+            pos.append(at[a] + step[a] * i + drift)
+        # 沿 step 的那一轴别缩得太小，免得岩壁露出大缝
+        copy = dict(item, at=pos, size=[s * (rnd.uniform(0.95, 1.3) if along[a] else rnd.uniform(0.7, 1.32)) for a, s in enumerate(size)],
+                    seed=int(item.get('seed', 1)) + i * 13,
+                    rot=[rnd.uniform(-0.14, 0.14), rnd.uniform(-0.14, 0.14), rnd.uniform(-0.65, 0.65)])
+        parts += builder(copy, ctx)['parts']
+    return parts
+
+
 def add_item(item, ctx):
-    """按构件建网格，登记到 objects 清单。repeat 只给简单构件用（沿 step 复制 count-1 份）。"""
+    """按构件建网格，登记到 objects 清单。repeat 只给简单构件用（沿 step 复制 count-1 份；石头改为逐份变化的散布）。"""
     kind = item.get('type')
     builder = BUILDERS.get(kind)
     if builder is None:
@@ -608,12 +633,16 @@ def add_item(item, ctx):
     if rep:
         base = list(parts)
         step = Vector(rep.get('step', [1, 0, 0]))
-        for i in range(1, int(rep.get('count', 2))):
-            for ob in base:
-                clone = ob.copy()
-                clone.location = ob.location + step * i
-                ctx.set.objects.link(clone)
-                parts.append(clone)
+        count = int(rep.get('count', 2))
+        if kind == 'rock' and item.get('vary', True):
+            parts += scatter_rock(item, ctx, builder, step, count)
+        else:
+            for i in range(1, count):
+                for ob in base:
+                    clone = ob.copy()
+                    clone.location = ob.location + step * i
+                    ctx.set.objects.link(clone)
+                    parts.append(clone)
     hide = set(item.get('hide', []))
     for ob in parts:
         ob['wm_id'] = item['id']

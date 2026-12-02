@@ -51,7 +51,7 @@ node .agents/skills/drama-production/scripts/white-model.mjs export --slug <slug
 }
 ```
 
-构件公共字段：`id`（唯一，必填）、`type`、`label`（中文名）、`mat`（灰阶分类）、`hide`（在哪些视图隐藏：`overview` / `plan` / `shot`，如顶梁 `"hide": ["overview", "plan"]`）、`repeat`（`{ "count": 5, "step": [0, 0.85, 0] }`，仅 box / cyl / sphere / rock / tree）。
+构件公共字段：`id`（唯一，必填）、`type`、`label`（中文名）、`mat`（灰阶分类）、`hide`（在哪些视图隐藏：`overview` / `plan` / `shot`，如顶梁 `"hide": ["overview", "plan"]`）、`repeat`（`{ "count": 5, "step": [0, 0.85, 0] }`，仅 box / cyl / sphere / rock / tree；**石头不做等距复制，而是逐份变化的散布**，见下）。
 
 | type | 字段 | 锚点与说明 |
 |---|---|---|
@@ -59,7 +59,7 @@ node .agents/skills/drama-production/scripts/white-model.mjs export --slug <slug
 | `plane` | `at`, `size [x,y]` | 0.02 厚薄板（水面、苔斑） |
 | `cyl` | `at`, `r`, `h`, `rTop`（圆台 / 圆锥）, `segments` | `at` = 底面圆心 |
 | `sphere` | `at`, `r`（数或 `[rx,ry,rz]`） | `at` = 球心 |
-| `rock` | `at`, `size`, `seed`, `jitter` | `at` = 底面中心；顶点抖动的二十面体，岩块用 |
+| `rock` | `at`, `size`, `seed`, `jitter`, `subdiv`, `rot`, `vary` | `at` = 底面中心；顶点抖动的二十面体，岩块用。带 `repeat` 时每份都重新生成：沿 `step` 错位、三轴各自缩放、换朝向、换抖动种子——同样的岩块等距排下去会成格子，当参考图会把这个规整感带给生图；确实要等距复制的（路标石之类）写 `"vary": false` |
 | `wall` | `from [x,y]`, `to [x,y]`, `h`, `t`, `openings []` | 墙中线两端。`openings`：`{ "kind": "door"｜"window", "at": 距 from 的距离, "w", "h", "sill", "lattice": true, "paper": true, "id", "label" }`；门生成可旋转的铰链（`id` 供摆位时开关） |
 | `room` | `at [x0,y0]`, `size [sx,sy]`, `h`, `t`, `walls { s/e/n/w: [opening] }`, `omit []`, `cutaway []`, `floor`, `ceiling` | 四墙 + 地板（`ceiling: true` 加吊顶，总览 / 俯视隐藏）。`walls` 里开口的 `at` 用**绝对坐标**（南北墙量 x、东西墙量 y）。`omit` 省略某侧墙（共用墙另用 `wall`）；`cutaway` 的墙在总览 / 俯视隐藏（剖面，默认 `["s", "w"]`） |
 | `roof` | `at`, `size`, `h`, `ridge`（`x`｜`y`）, `overhang`, `z` | 人字屋顶，`at` = 屋檐矩形一角 |
