@@ -85,5 +85,6 @@ export async function openTab(url, { port = 9222 } = {}) {
   const close = () => send('Target.closeTarget', { targetId }).then(() => ws.close());
   // 订阅本标签页的 CDP 事件：listen((method, params) => {}) 返回取消订阅函数
   const listen = (fn) => { listeners.add(fn); return () => listeners.delete(fn); };
-  return { targetId, sessionId, evaluate, waitFor, click, jsClick, clickAt, press, insertText, setValue, listen, close, call };
+  const browserCall = (method, params) => send(method, params);
+  return { targetId, sessionId, evaluate, waitFor, click, jsClick, clickAt, press, insertText, setValue, listen, close, call, browserCall };
 }

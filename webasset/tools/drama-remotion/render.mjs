@@ -15,7 +15,7 @@ try {
   const composition = await selectComposition({ serveUrl, id: 'Storyboard', inputProps, puppeteerInstance: browser });
   await renderMedia({
     serveUrl, composition, inputProps, outputLocation, codec: 'h264', muted: true,
-    crf: 19, x264Preset: 'veryfast', concurrency: 4, isProduction: false,
+    crf: 19, x264Preset: 'veryfast', concurrency: Number(process.env.REMOTION_CONCURRENCY) || 2, isProduction: false,
     puppeteerInstance: browser,
   });
 } finally {

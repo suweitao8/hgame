@@ -52,6 +52,13 @@ def levels(pcm):
 
 
 def level_clip(pcm):
+    compressed = transcode_pcm(
+        pcm, RATE, "-af",
+        "acompressor=threshold=-22dB:ratio=2.2:attack=15:release=180:makeup=1",
+    )
+    if abs(len(compressed) - len(pcm)) > 2:
+        raise ValueError("Compressor changed the shot duration")
+    pcm = np.pad(compressed, (0, max(0, len(pcm) - len(compressed))))[:len(pcm)]
     loudness, true_peak = levels(pcm)
     if not math.isfinite(loudness) or not math.isfinite(true_peak):
         raise ValueError("Cannot level a blank take")
@@ -136,7 +143,7 @@ def frame_ranges(items):
     return ranges
 
 
-def combine(work, name, items, video, total_frames):
+def combine(work, name, items, video, total_frames, *, no_level=False):
     audio = np.concatenate([r["pcm"] for r in items])
     wav = work / f"{name}.wav"
     sf.write(wav,audio,RATE,subtype="PCM_24")
@@ -178,13 +185,13 @@ def combine(work, name, items, video, total_frames):
     if abs(len(decoded) - len(audio)) >= 1024:
         raise ValueError(f"{name}: decoded sample count disagrees with the storyboard")
     _, peak = levels(decoded) if any(r["voice"] for r in items) else (None, None)
-    if peak is not None and (not math.isfinite(peak) or peak > -1.0):
+    if peak is not None and (not math.isfinite(peak) or (not no_level and peak > -1.0)):
         raise ValueError(f"{name}: invalid audio peak {peak} dBTP")
     partial.replace(target)
     return {"file":target.name,"frames":expected_frames,"seconds":expected_frames/FPS,"truePeak":peak,"shots":[r["id"] for r in items]}
 
 
-def decode_loudness(video, tracks):
+def decode_loudness(video, tracks, *, no_level=False):
     data = ffmpeg("-v", "error", "-xerror", "-i", video, "-vn", "-f", "f32le", "pipe:1", stdout=subprocess.PIPE)
     pcm = np.frombuffer(data.stdout, dtype="<f4")
     cursor = 0
@@ -193,7 +200,9 @@ def decode_loudness(video, tracks):
         end = cursor + track["frames"] * FRAME_SAMPLES
         samples = pcm[cursor:end]
         if track["voice"]:
-            pieces.append((track, samples))
+            start = cursor + track["speechStart"]
+            stop = min(len(pcm), start + track["speechSamples"])
+            pieces.append((track, pcm[start:stop]))
         elif float(np.max(np.abs(samples))) > 0.015:
             raise ValueError(f"{track['id']}: expected a silent audio track")
         else:
@@ -203,7 +212,7 @@ def decode_loudness(video, tracks):
         raise ValueError("Encoded audio does not match the storyboard timeline")
     with ThreadPoolExecutor(max_workers=4) as pool:
         for (track, _), (loudness, peak) in zip(pieces, pool.map(levels, (samples for _, samples in pieces))):
-            if not -20 <= loudness <= -18 or peak > -1:
+            if not no_level and (not -20 <= loudness <= -18 or peak > -1):
                 raise ValueError(f"{track['id']}: decoded audio was {loudness} LUFS, {peak} dBTP")
             track.update(encodedLUFS=loudness, encodedTruePeak=peak)
 
@@ -295,7 +304,7 @@ def prepare_audio(project, shots, segments, *, strict=False):
     return jobs, replacements, spans
 
 
-def render(project, chapter, scene_id, segments, export, work):
+def render(project, chapter, scene_id, segments, export, work, *, no_level=False):
     shots, groups = load_scope(project, chapter, scene_id)
     jobs, replacements, spans = prepare_audio(project, shots, segments, strict=True)
     if not scene_id and set(replacements) != {job["id"] for job in jobs if job["requiresSpeech"]}:
@@ -318,16 +327,21 @@ def render(project, chapter, scene_id, segments, export, work):
         entry = replacements.get(shot_id)
         if entry:
             performance = retain_performance(*spans[shot_id])
+            if not no_level:
+                performance = level_clip(performance)
             lead = round(LEAD * RATE)
             tail = TAIL + (SCENE_END_EXTRA if shot_id in scene_ends else 0)
             spoken = lead + len(performance) + round(tail * RATE)
             frames = math.ceil(max(spoken, MIN_SHOT_SEC.get(shot.get("shotType"), DEFAULT_MIN_SHOT_SEC) * RATE) / FRAME_SAMPLES)
             pcm = np.pad(performance, (lead, frames * FRAME_SAMPLES - lead - len(performance)))
-            pcm = level_clip(pcm)
+            speech_samples = len(performance)
         else:
             frames = math.ceil(max(1.0, float(shot["durationSec"])) * FPS)
             pcm = np.zeros(frames * FRAME_SAMPLES, dtype=np.float32)
+            lead = 0
+            speech_samples = 0
         return {"id": shot_id, "frames": frames, "pcm": pcm,
+                "speechStart": lead, "speechSamples": speech_samples,
                 "voice": entry["voice"] if entry else None, "audioSource": entry["file"] if entry else None}
 
     with ThreadPoolExecutor(max_workers=4) as pool:
@@ -339,17 +353,17 @@ def render(project, chapter, scene_id, segments, export, work):
     video = render_storyboard(work, shots, tracks, images)
     track_map = {track["id"]: track for track in tracks}
     scene_outputs = {
-        scene_id: combine(work, f"scene-{index:02d}", [track_map[shot_id] for shot_id in group], video, total_frames)
+        scene_id: combine(work, f"scene-{index:02d}", [track_map[shot_id] for shot_id in group], video, total_frames, no_level=no_level)
         for scene_id, (index, group) in groups.items()
     }
-    chapter_output = None if scene_id else combine(work, f"chapter-{chapter}-full", tracks, video, total_frames)
+    chapter_output = None if scene_id else combine(work, f"chapter-{chapter}-full", tracks, video, total_frames, no_level=no_level)
     main_output = chapter_output or scene_outputs[scene_id]
-    decode_loudness(work / main_output["file"], tracks)
+    decode_loudness(work / main_output["file"], tracks, no_level=no_level)
 
     if any(row[9] != source_image(row[0]) for row in source["shots"]):
         raise ValueError("Storyboard image changed while rendering")
     evidence = {"renderer": "remotion", "source": source, "scenes": scene_outputs, "chapter": chapter_output, "tracks": [
-        {key: value for key, value in track.items() if key not in ("pcm", "startFrame")} for track in tracks
+        {key: value for key, value in track.items() if key not in ("pcm", "startFrame", "speechStart", "speechSamples")} for track in tracks
     ]}
     (export / "mix-evidence.json").write_text(json.dumps(evidence, ensure_ascii=False, indent=2), encoding="utf-8")
     files = [*scene_outputs.values(), chapter_output] if chapter_output else scene_outputs.values()
@@ -368,6 +382,7 @@ def main():
     cli.add_argument("--scene", help="Render one storyboard scene ID")
     cli.add_argument("--segments", type=Path, help="Verified speech segments, optional when planning")
     cli.add_argument("--plan", action="store_true", help="List voice jobs and reusable segments without rendering")
+    cli.add_argument("--no-level", action="store_true", help="Skip per-shot loudness leveling to inspect raw TTS levels")
     cli.add_argument("--out", type=Path)
     args = cli.parse_args()
     project = args.project.resolve()
@@ -392,7 +407,7 @@ def main():
             export = Path(temporary) / "export"
             work.mkdir()
             export.mkdir()
-            result = render(project, chapter, args.scene, segments, export, work)
+            result = render(project, chapter, args.scene, segments, export, work, no_level=args.no_level)
             if out.exists():
                 raise ValueError("Output already exists")
             export.rename(out)

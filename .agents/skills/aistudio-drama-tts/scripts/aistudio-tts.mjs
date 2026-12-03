@@ -12,6 +12,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { openTab } from './cdp-tab.mjs';
+import { splitBatchWav } from './split-batch-wav.mjs';
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(SCRIPT_DIR, '../../../..');
@@ -19,11 +20,13 @@ const { values } = parseArgs({
   args: process.argv.slice(2),
   options: {
     slug: { type: 'string' }, chapter: { type: 'string' }, batch: { type: 'string' }, shots: { type: 'string' },
-    styles: { type: 'string' }, 'data-root': { type: 'string' }, port: { type: 'string' }, force: { type: 'boolean' }, 'dry-run': { type: 'boolean' },
+    styles: { type: 'string' }, texts: { type: 'string' }, 'data-root': { type: 'string' }, port: { type: 'string' },
+    force: { type: 'boolean' }, 'dry-run': { type: 'boolean' },
+    group: { type: 'boolean', default: false }, 'max-group': { type: 'string', default: '6' },
   },
 });
 if (!values.slug || !values.chapter || !values.batch) {
-  console.error('Usage: node aistudio-tts.mjs --slug <slug> --chapter <n> --batch <batch> [--shots S01-01,S01-02] [--styles <json>] [--force] [--dry-run]');
+  console.error('Usage: node aistudio-tts.mjs --slug <slug> --chapter <n> --batch <batch> [--shots S01-01,S01-02] [--styles <json>] [--texts <json>] [--group] [--max-group 6] [--force] [--dry-run]');
   process.exit(1);
 }
 const chPad = String(Number(values.chapter)).padStart(3, '0');
@@ -34,13 +37,22 @@ if (!storyboard) throw new Error(`分镜不存在：${path.join(dir, 'storyboard
 const project = readJson(path.join(dir, 'project.json'), {});
 const characters = readJson(path.join(dir, 'characters.json'), []);
 const styleOverrides = values.styles ? JSON.parse(fs.readFileSync(values.styles, 'utf8')) : {};
+const textOverrides = values.texts ? JSON.parse(fs.readFileSync(values.texts, 'utf8')) : {};
 const only = values.shots ? new Set(values.shots.split(',').map((s) => s.trim()).filter(Boolean)) : null;
 const MODEL = 'gemini-3.8-flash-tts';
 const STYLE_BASELINE = '用普通话念出下面的台词，语气自然、像真人说话，不要加多余的语气词';
 const voiceOf = (shot) => {
-  if (shot.audioType === 'narration' || shot.speaker === '旁白') return { voice: project.defaultNarratorVoice, style: project.narratorVoiceStyle || '' };
+  if (shot.audioType === 'narration' || shot.speaker === '旁白') {
+    return {
+      voice: project.defaultNarratorVoice,
+      style: styleOverrides[shot.id] || styleOverrides['旁白'] || project.narratorVoiceStyle || '',
+    };
+  }
   const character = characters.find((c) => c.id === shot.speaker || c.name === shot.speaker);
-  return { voice: character?.voiceId, style: styleOverrides[character?.id] || character?.voiceStyle || '' };
+  return {
+    voice: character?.voiceId,
+    style: styleOverrides[shot.id] || styleOverrides[character?.id] || styleOverrides[shot.speaker] || character?.voiceStyle || '',
+  };
 };
 
 const batchDir = path.join(dir, 'media', 'speech', chPad, values.batch);
@@ -54,14 +66,68 @@ const lines = storyboard.shots
   .filter((shot) => !only || only.has(shot.id))
   .map((shot) => {
     const { voice, style } = voiceOf(shot);
-    const text = String(shot.dialogue || '').trim();
+    const text = String(textOverrides[shot.id] ?? shot.dialogue ?? '').trim();
     const out = path.join(voicesDir, `${shot.id}.wav`);
-    return { id: shot.id, text, voice, style, type: shot.audioType, out, skip: fs.existsSync(out) && !values.force };
+    return { id: shot.id, sceneId: shot.sceneId || '', text, voice, style, type: shot.audioType, out, skip: fs.existsSync(out) && !values.force };
   })
   .filter((line) => line.text);
 for (const line of lines) if (!line.voice) throw new Error(`${line.id}: 没有绑定音色（旁白取 defaultNarratorVoice，对白取说话者的 voiceId）`);
+
+const maxGroup = Math.max(2, Number(values['max-group']) || 6);
+function buildTasks(rawLines) {
+  if (!values.group) return rawLines;
+  const tasks = [];
+  let i = 0;
+  while (i < rawLines.length) {
+    const first = rawLines[i];
+    if (first.skip) {
+      tasks.push(first);
+      i += 1;
+      continue;
+    }
+    const chunk = [first];
+    let j = i + 1;
+    while (j < rawLines.length && chunk.length < maxGroup) {
+      const next = rawLines[j];
+      if (next.skip || next.sceneId !== first.sceneId || next.voice !== first.voice || next.style !== first.style) break;
+      chunk.push(next);
+      j += 1;
+    }
+    if (chunk.length === 1) {
+      tasks.push(first);
+    } else {
+      const groupId = `group-${chunk[0].id}-${chunk[chunk.length - 1].id}`;
+      tasks.push({
+        id: groupId,
+        isGroup: true,
+        sceneId: first.sceneId,
+        voice: first.voice,
+        style: first.style,
+        text: chunk.map((l) => l.text).join('\n<long pause>\n'),
+        out: path.join(voicesDir, `${groupId}.wav`),
+        children: chunk,
+        skip: false,
+      });
+    }
+    i = j;
+  }
+  return tasks;
+}
+const tasks = buildTasks(lines);
+
 if (values['dry-run']) {
-  console.log(JSON.stringify({ ok: true, dryRun: true, batchDir, lines: lines.map(({ id, text, voice, style, skip }) => ({ id, text, voice, style, skip })) }, null, 2));
+  const payload = {
+    ok: true,
+    dryRun: true,
+    batchDir,
+    lines: lines.map(({ id, text, voice, style, skip }) => ({ id, text, voice, style, skip })),
+    ...(values.group ? {
+      groups: tasks.map((t) => (t.isGroup
+        ? { id: t.id, shots: t.children.map((c) => c.id), voice: t.voice, style: t.style, text: t.text }
+        : { id: t.id, shots: [t.id], voice: t.voice, style: t.style, text: t.text, skip: t.skip })),
+    } : {}),
+  };
+  console.log(JSON.stringify(payload, null, 2));
   process.exit(0);
 }
 
@@ -137,7 +203,7 @@ const results = [];
 let freshTab = true;
 let downloadsDirected = false;
 try {
-  for (const line of lines) {
+  for (const line of tasks) {
     if (line.skip) { log(line.id, 'exists, skipping'); results.push({ id: line.id, ok: true, skipped: true }); continue; }
     // 单镜失败不中止整批：记下来继续下一条，末尾汇总（已有 WAV 的镜头下次自动跳过）
     try {
@@ -214,7 +280,7 @@ try {
       await tab.evaluate(() => window.__h.speechBox().dispatchEvent(new Event('blur', { bubbles: true })));
       await sleep(500);
       const written = await tab.evaluate(() => window.__h.speechBox().value);
-      if (written.trim() !== line.text) throw new Error(`台词没有写进输入框：${JSON.stringify(written)}`);
+      if (written.replace(/\r\n/g, '\n').trim() !== line.text.trim()) throw new Error(`台词没有写进输入框：${JSON.stringify(written)}`);
       log(line.id, 'voice', line.voice, '| chars', line.text.length, '| style chars', style.length);
 
       // Run → 等播放器有完整时长。短台词的 Stop 只闪现一两秒，不拿它当唯一信号：
@@ -232,38 +298,113 @@ try {
           throw new Error(`按钮与 Ctrl+Enter 都没有开始生成 | 可见控件：${controls.join(' ; ').slice(0, 800)}`);
         }
       }
-      // 等生成结束：Stop 消失且播放器的 data: WAV 连续两次轮询不变（音频在页面里是整段一次写入的，保险起见确认稳定）
-      const stopping = () => Boolean(window.__h.byText(/\bstop\b/i)) || Boolean(window.__h.byLabel(/\bstop\b/i));
-      await tab.waitFor(() => (stopping() ? null : window.__h.wavData()), { timeout: 180000, interval: 1000, label: 'finished player' });
-      await sleep(2000);
-      // 落盘：直接把播放器 src 里的 data:audio/wav 写成 <镜号>.wav（不依赖浏览器的下载行为，也就不用提前设下载目录）。
-      // 读不到 data: 时才退回页面 Download（下载目录在点之前才指定：过早设置会让刚打开的后台标签页卡住不加载）
-      const dataUrl = await tab.evaluate(() => window.__h.wavData());
-      let saved = null;
-      if (dataUrl) {
-        fs.writeFileSync(line.out, Buffer.from(dataUrl.slice(dataUrl.indexOf(',') + 1), 'base64'));
-      } else {
-        if (!downloadsDirected) { await tab.call('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: downloadDir, eventsEnabled: true }); downloadsDirected = true; }
-        await tab.waitFor(() => Boolean(window.__h.downloadBtn()), { timeout: 30000, label: 'Download' });
-        await tab.jsClick(() => window.__h.downloadBtn());
-        for (const deadline = Date.now() + 60000; Date.now() < deadline && !saved;) {
-          await sleep(1000);
-          const fresh = [...listDownloads()].filter((name) => !before.has(name) && !/\.crdownload$/i.test(name));
-          const wav = fresh.find((name) => /\.wav$/i.test(name) && fs.statSync(path.join(downloadDir, name)).size > 10000);
-          if (wav) saved = path.join(downloadDir, wav);
+      // 等生成结束：Stop 消失、Run 恢复、Download 可用，且播放器出现非零时长或 Play/Pause 按钮并连续稳定 2 秒
+      const waitDeadline = Date.now() + 180000;
+      let stableTicks = 0;
+      let lastSig = '';
+      let ready = false;
+      while (Date.now() < waitDeadline) {
+        const snap = await tab.evaluate(() => {
+          const stop = Boolean(window.__h.byText(/\bstop\b/i)) || Boolean(window.__h.byLabel(/\bstop\b/i));
+          const run = window.__h.runBtn();
+          const runEnabled = Boolean(run && !run.disabled);
+          const dl = window.__h.downloadBtn();
+          const dlEnabled = Boolean(dl && !dl.disabled);
+          const hasPlayerToggle = Boolean(window.__h.byLabel(/^(play|pause)$/i) || window.__h.byText(/^(play_circle|pause_circle)$/i));
+          const clocks = document.body.innerText.match(/\b\d+:[0-5]\d\b/g) || [];
+          const hasNonZeroClock = clocks.some((c) => c !== '0:00');
+          return { stop, runEnabled, dlEnabled, hasPlayerToggle, hasNonZeroClock, clocks: clocks.join(',') };
+        });
+        if (!snap.stop && snap.runEnabled && snap.dlEnabled && (snap.hasNonZeroClock || snap.hasPlayerToggle)) {
+          const sig = `${snap.clocks}|${snap.hasPlayerToggle}`;
+          stableTicks = sig === lastSig ? stableTicks + 1 : 1;
+          lastSig = sig;
+          if (stableTicks >= 2) { ready = true; break; }
+        } else {
+          stableTicks = 0;
+          lastSig = '';
         }
-        if (!saved) throw new Error('Download 后 60 秒内没有看到新的 WAV');
-        fs.copyFileSync(saved, line.out);
-        try { fs.unlinkSync(saved); } catch { /* keep */ }
+        await sleep(1000);
       }
+      if (!ready) {
+        const controls = await tab.evaluate(() => window.__h.controls()).catch(() => ['(页面不可达)']);
+        throw new Error(`等待超时：finished player | 可见控件：${controls.join(' ; ').slice(0, 600)}`);
+      }
+      // 落盘：始终走页面 Download 按钮（<audio> 的 data:audio/wav 只是 ~5KB 流式占位片断，不是完整音轨）
+      if (!downloadsDirected) {
+        await tab.browserCall('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: downloadDir, eventsEnabled: true });
+        downloadsDirected = true;
+      }
+      const beforeDl = listDownloads();
+      await tab.waitFor(() => Boolean(window.__h.downloadBtn()), { timeout: 30000, label: 'Download' });
+      await tab.jsClick(() => window.__h.downloadBtn());
+      let saved = null;
+      let prevFile = '';
+      let prevSize = -1;
+      for (const deadline = Date.now() + 60000; Date.now() < deadline && !saved;) {
+        await sleep(500);
+        const fresh = [...listDownloads()].filter((name) => !beforeDl.has(name) && !/\.crdownload$/i.test(name));
+        const wav = fresh.find((name) => /\.wav$/i.test(name));
+        if (!wav) continue;
+        const candidate = path.join(downloadDir, wav);
+        const size = fs.statSync(candidate).size;
+        if (size > 20000 && wav === prevFile && size === prevSize) {
+          saved = candidate;
+        } else {
+          prevFile = wav;
+          prevSize = size;
+        }
+      }
+      if (!saved) throw new Error('Download 后 60 秒内没有看到完整 WAV');
+      fs.copyFileSync(saved, line.out);
+      try { fs.unlinkSync(saved); } catch { /* keep */ }
       const seconds = durationOf(line.out);
-      if (seconds < Math.min(0.8, line.text.length * 0.08)) throw new Error(`音频时长可疑：${seconds.toFixed(2)} 秒`);
-      const existing = segments.findIndex((s) => s.id === line.id);
-      const entry = { id: line.id, file: `voices/${line.id}.wav`, start: 0, end: Number(seconds.toFixed(2)), voice: line.voice, expected: line.text, engine: MODEL, style, batch: values.batch, generatedAt: new Date().toISOString() };
-      if (existing >= 0) segments[existing] = entry; else segments.push(entry);
-      fs.writeFileSync(segmentsFile, JSON.stringify(segments, null, 2) + '\n');
-      results.push({ id: line.id, ok: true, file: entry.file, seconds: Number(seconds.toFixed(2)), voice: line.voice, wall: Math.round((Date.now() - started) / 1000) });
-      log(line.id, 'SAVED', path.basename(line.out), '|', seconds.toFixed(2), 's | wall', Math.round((Date.now() - started) / 1000) + 's');
+      const minExpectedSec = line.isGroup
+        ? Math.min(1.6, line.children.reduce((s, c) => s + c.text.length, 0) * 0.08)
+        : Math.min(0.8, line.text.length * 0.08);
+      if (seconds < minExpectedSec) throw new Error(`音频时长可疑：${seconds.toFixed(2)} 秒`);
+      if (line.isGroup) {
+        log(line.id, 'SAVED group', path.basename(line.out), '|', seconds.toFixed(2), 's, splitting...');
+        const splitRes = splitBatchWav({
+          wavPath: line.out,
+          spec: {
+            batch: values.batch,
+            voice: line.voice,
+            style,
+            engine: MODEL,
+            lines: line.children.map((c) => ({ id: c.id, expected: c.text })),
+          },
+          outDir: voicesDir,
+          segmentsOut: segmentsFile,
+        });
+        const latestSegments = readJson(segmentsFile, []);
+        segments.length = 0;
+        segments.push(...latestSegments);
+        if (!splitRes.items?.length) {
+          throw new Error(`合批切分失败(${line.id}): ${splitRes.reason || '无切分结果'}`);
+        }
+        for (const item of splitRes.items) {
+          results.push({
+            id: item.id,
+            groupId: line.id,
+            ok: item.ok,
+            file: `voices/${item.id}.wav`,
+            seconds: item.clipDuration,
+            matchRatio: item.matchRatio,
+            transcript: item.transcript,
+            voice: line.voice,
+            ...(item.ok ? {} : { error: `切分对齐匹配度过低 (${item.matchRatio}): ${item.transcript}` }),
+          });
+          log(item.id, item.ok ? 'SPLIT OK' : 'SPLIT FAIL', `${item.clipStart}s..${item.clipEnd}s (${item.clipDuration}s)`, `match=${item.matchRatio}`);
+        }
+      } else {
+        const existing = segments.findIndex((s) => s.id === line.id);
+        const entry = { id: line.id, file: `voices/${line.id}.wav`, start: 0, end: Number(seconds.toFixed(2)), voice: line.voice, expected: line.text, engine: MODEL, style, batch: values.batch, generatedAt: new Date().toISOString() };
+        if (existing >= 0) segments[existing] = entry; else segments.push(entry);
+        fs.writeFileSync(segmentsFile, JSON.stringify(segments, null, 2) + '\n');
+        results.push({ id: line.id, ok: true, file: entry.file, seconds: Number(seconds.toFixed(2)), voice: line.voice, wall: Math.round((Date.now() - started) / 1000) });
+        log(line.id, 'SAVED', path.basename(line.out), '|', seconds.toFixed(2), 's | wall', Math.round((Date.now() - started) / 1000) + 's');
+      }
     } catch (error) {
       const message = String(error?.message || error).slice(0, 500);
       results.push({ id: line.id, ok: false, error: message });
@@ -272,7 +413,7 @@ try {
     }
   }
 } finally {
-  await tab.call('Browser.setDownloadBehavior', { behavior: 'default' }).catch(() => {});
+  await tab.browserCall('Browser.setDownloadBehavior', { behavior: 'default' }).catch(() => {});
   await tab.close();
 }
 console.log(JSON.stringify({ ok: results.every((r) => r.ok), batch: values.batch, segments: path.relative(dir, segmentsFile).split(path.sep).join('/'), results }, null, 2));
