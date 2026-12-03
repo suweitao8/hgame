@@ -322,8 +322,10 @@ async function stageOne(flags, stagingPath) {
   for (let v = 2; !flags.out && fs.existsSync(outDir); v += 1) outDir = path.join(dir, 'media', 'white-model', chapter, `${name}-v${v}`);
   fs.mkdirSync(outDir, { recursive: true });
   const { actors, conflicts } = mergeActorsFromCharacters(dir, staging, shots, board, { allowActorOverride: Boolean(flags['allow-actor-override']) });
+  const baseObjectsPath = path.join(path.dirname(baseBlend), 'objects.json');
+  const baseStateId = fs.existsSync(baseObjectsPath) ? (readJson(baseObjectsPath).stateId || staging.stateId) : staging.stateId;
   const stagingCopy = path.join(outDir, 'staging.json');
-  writeJson(stagingCopy, { ...staging, actors, shots });
+  writeJson(stagingCopy, { ...staging, stateId: baseStateId, actors, shots });
 
   const blenderArgs = ['--base', baseBlend, '--staging', stagingCopy, '--out', outDir];
   if (flags.video) blenderArgs.push('--video');
