@@ -1599,7 +1599,7 @@ def build_quadruped(prefix, size, mat_triple, coll, tails=1, pose='standing', ge
             paw_f = Vector((sh.x + 0.06 * l, sy, 0.02 * h))
             paw_b = Vector((hp.x + 0.12 * l, sy * 1.15, 0.02 * h))
         elif p == 'lying':
-            paw_f = Vector((sh.x + 0.24 * l, sy, 0.02 * h))
+            paw_f = Vector((sh.x + 0.25 * l, sy * 0.85, 0.03 * h))
             paw_b = Vector((hp.x + 0.06 * l, sy * 1.25, 0.02 * h))
         elif p == 'rearing':
             paw_f = sh + Vector((0.18 * l, 0.0, -0.12 * h))
@@ -1614,7 +1614,8 @@ def build_quadruped(prefix, size, mat_triple, coll, tails=1, pose='standing', ge
         if g == 'raise' and side == 'r' and p != 'lying':
             paw_f = sh + Vector((0.20 * l, 0.0, -0.06 * h))
 
-        elb, paw_f_adj = _two_bone_joint(sh, paw_f, leg_u_len, leg_l_len, Vector((-1.0, 0.0, -0.2)))
+        f_bend = Vector((-0.25, 1.0 if sy > 0 else -1.0, 0.15)) if p == 'lying' else Vector((-1.0, 0.0, -0.2))
+        elb, paw_f_adj = _two_bone_joint(sh, paw_f, leg_u_len, leg_l_len, f_bend)
         kn, paw_b_adj = _two_bone_joint(hp, paw_b, leg_u_len, leg_l_len, Vector((1.0, 0.0, -0.2)))
         parts.append(limb_segment(f'{prefix} fleg_u_{side}', sh, elb, 0.058 * w, 0.044 * w, body_mat, coll))
         parts.append(limb_segment(f'{prefix} fleg_l_{side}', elb, paw_f_adj, 0.042 * w, 0.034 * w, dark_mat, coll))
@@ -1733,7 +1734,7 @@ def build_golem(prefix, size, mat_triple, coll, pose='standing', gesture=None, h
 
     def X(pt):
         pt = Vector(pt)
-        return Vector((pt.z, pt.y, pt.x + 0.16 * w)) if is_lying else pt
+        return Vector((pt.z, pt.y, pt.x + max(0.16 * w, 0.43 * l))) if is_lying else pt
 
     def V(dx, dy, dz):
         return Vector((dz, dy, dx)) if is_lying else Vector((dx, dy, dz))

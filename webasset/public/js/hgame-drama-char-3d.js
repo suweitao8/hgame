@@ -411,7 +411,7 @@ function buildQuadruped(spec, pose, isFox) {
       pawFB = new THREE.Vector3(shB.x + 0.06 * l, sy, 0.02 * h);
       pawBB = new THREE.Vector3(hpB.x + 0.12 * l, sy * 1.15, 0.02 * h);
     } else if (pose === 'lying') {
-      pawFB = new THREE.Vector3(shB.x + 0.24 * l, sy, 0.02 * h);
+      pawFB = new THREE.Vector3(shB.x + 0.25 * l, sy * 0.85, 0.03 * h);
       pawBB = new THREE.Vector3(hpB.x + 0.06 * l, sy * 1.25, 0.02 * h);
     } else if (pose === 'rearing') {
       pawFB = shB.clone().add(new THREE.Vector3(0.18 * l, 0, -0.12 * h));
@@ -421,7 +421,10 @@ function buildQuadruped(spec, pose, isFox) {
       pawFB = new THREE.Vector3(shB.x + spread, sy, 0.02 * h);
       pawBB = new THREE.Vector3(hpB.x - spread, sy, 0.02 * h);
     }
-    const [elb, pawF] = twoBoneJoint(toT(shB), toT(pawFB), legULen, legLLen, new THREE.Vector3(0, -0.2, -1));
+    const fBend = pose === 'lying'
+      ? new THREE.Vector3(sy > 0 ? 1 : -1, 0.15, -0.25)
+      : new THREE.Vector3(0, -0.2, -1);
+    const [elb, pawF] = twoBoneJoint(toT(shB), toT(pawFB), legULen, legLLen, fBend);
     const [kn, pawB] = twoBoneJoint(toT(hpB), toT(pawBB), legULen, legLLen, new THREE.Vector3(0, -0.2, 1));
     addLimb(group, toT(shB), elb, 0.058 * w, 0.044 * w, mats.body);
     addLimb(group, elb, pawF, 0.042 * w, 0.034 * w, mats.dark);
@@ -495,7 +498,8 @@ function buildGolem(spec, pose) {
   }
 
   const isLying = pMode === 'lying';
-  const X = (pt) => (isLying ? new THREE.Vector3(pt.x, pt.z + 0.16 * w, pt.y) : pt);
+  const lieLift = Math.max(0.16 * w, 0.43 * l);
+  const X = (pt) => (isLying ? new THREE.Vector3(pt.x, pt.z + lieLift, pt.y) : pt);
   const V = (x, y, z) => (isLying ? new THREE.Vector3(x, z, y) : new THREE.Vector3(x, y, z));
 
   addRingPrism(group, X(g.pelvisB), V(hw, 0, 0), V(0, 0, waistD * 1.05), X(g.pelvisT), V(ww, 0, 0), V(0, 0, waistD), mats.dark, 6);
@@ -838,6 +842,19 @@ export function openCharacterWhiteModelViewer({
       const cx = cursorX + item.size.x / 2;
       item.group.position.x = cx;
       contentRoot.add(item.group);
+      const itemTpl = canonicalTemplate(item.spec?.template);
+      if (item.pose === 'sitting' && (itemTpl === 'humanoid' || itemTpl === 'golem') && item.box.min.y < -0.05) {
+        const seatH = -item.box.min.y;
+        const seatW = Math.max(0.45, item.size.x * 0.65);
+        const seatD = Math.max(0.38, item.size.z * 0.55);
+        const seatMesh = new THREE.Mesh(
+          new THREE.BoxGeometry(seatW, seatH, seatD),
+          new THREE.MeshStandardMaterial({ color: 0xb9bfb4, transparent: true, opacity: 0.45, roughness: 0.9 }),
+        );
+        seatMesh.position.set(cx, seatH / 2, -seatD * 0.12);
+        seatMesh.receiveShadow = true;
+        contentRoot.add(seatMesh);
+      }
       cursorX += item.size.x + gap;
 
       const measuredH = Math.round(item.size.y * 100) / 100;
