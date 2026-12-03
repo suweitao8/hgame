@@ -534,6 +534,43 @@ test('drama API imports package, persists variants & storyboards, serves media, 
     assert.deepEqual(charData.characters[0].variants[1].storyboardChapters, [1, 2]);
     assert.equal((await (await fetch(`${baseUrl}/api/drama/projects/test-drama`)).json()).characters[0].variants[1].shotPrompt, 'a broad black sash over a charcoal robe');
 
+    // 4b. PATCH single character white-model specs (character default, variant override, clearVariantSpecs, 404)
+    const patchChar = await fetch(`${baseUrl}/api/drama/projects/test-drama/characters/${encodeURIComponent(charData.characters[1].id)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ template: 'fox', height: 5.4, size: [4.6, 7.8, 5.4], tails: 3, color: 'coral' }),
+    });
+    assert.equal(patchChar.status, 200);
+    const patchedChar = (await patchChar.json()).character;
+    assert.equal(patchedChar.template, 'fox');
+    assert.equal(patchedChar.height, 5.4);
+    assert.deepEqual(patchedChar.size, [4.6, 7.8, 5.4]);
+    assert.equal(patchedChar.tails, 3);
+    assert.equal(patchedChar.heads, undefined);
+
+    const patchVar = await fetch(`${baseUrl}/api/drama/projects/test-drama/characters/${encodeURIComponent(charData.characters[0].id)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ variantId: 'v_martial', height: 1.85, build: 'broad' }),
+    });
+    assert.equal(patchVar.status, 200);
+    assert.equal((await patchVar.json()).character.variants[1].height, 1.85);
+
+    const clearVar = await fetch(`${baseUrl}/api/drama/projects/test-drama/characters/${encodeURIComponent(charData.characters[0].id)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ variantId: 'v_martial', clearVariantSpecs: true }),
+    });
+    assert.equal(clearVar.status, 200);
+    assert.equal((await clearVar.json()).character.variants[1].height, undefined);
+
+    const missingChar = await fetch(`${baseUrl}/api/drama/projects/test-drama/characters/NO_SUCH_CHAR`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ height: 1.7 }),
+    });
+    assert.equal(missingChar.status, 404);
+
     const sceneState = bundle.scenes[0].states[0];
     sceneState.prompt = '古松与薄雾';
     sceneState.generationPrompt = '16:9 普通直线透视空镜';

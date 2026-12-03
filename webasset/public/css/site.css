@@ -2948,6 +2948,16 @@ button { color: inherit; }
   gap: 6px;
   align-items: center;
 }
+.drama-side-tools > .drama-input {
+  flex: 1;
+  min-width: 0;
+}
+.drama-side-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+}
 .drama-side-list {
   display: flex;
   flex-direction: column;
@@ -3339,6 +3349,94 @@ button { color: inherit; }
 .drama-char-aliases {
   color: var(--muted);
   font-size: 12px;
+}
+.drama-char-spec-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, .025);
+}
+.drama-spec-field,
+.drama-inline-num {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.drama-nonhuman-inputs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.drama-nonhuman-inputs[hidden],
+.drama-spec-field[hidden],
+.drama-inline-num[hidden] {
+  display: none;
+}
+.drama-spec-select {
+  padding: 4px 7px;
+  font-size: 12px;
+}
+.drama-spec-num {
+  width: 64px;
+  padding: 4px 6px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.drama-spec-num.is-tiny {
+  width: 48px;
+}
+.drama-btn-mini.is-active,
+.drama-btn-mini.is-primary {
+  border-color: rgba(182, 232, 168, .48);
+  background: rgba(182, 232, 168, .16);
+  color: #d6f5c7;
+  font-weight: 600;
+}
+.drama-char-table-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.drama-char-table-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.drama-char-table-title h2 {
+  margin: 0;
+  color: #edf1e6;
+  font-size: 15px;
+  font-weight: 700;
+}
+.drama-char-table td {
+  vertical-align: middle;
+}
+.drama-char-table .col-char-name {
+  min-width: 170px;
+}
+.drama-char-row-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.drama-char-jump {
+  font-weight: 600;
+  color: #edf1e6;
+}
+.drama-char-row-variants {
+  margin-top: 3px;
+  font-size: 11px;
+  color: var(--muted);
 }
 .drama-char-states {
   display: flex;

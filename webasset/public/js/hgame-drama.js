@@ -42,6 +42,8 @@ const state = {
   bundle: null, // { project, chapters, characters, scenes, props, glossary }
   subtab: selection.tab,
   charFilter: '',
+  charTableMode: false,
+  charSpecScope: 'auto',
   selectedCharId: '',
   selectedVariantId: '',
   flowVoices: [],
@@ -420,16 +422,20 @@ function renderSidebar() {
       .filter(isCurrentChar)
       .sort((a, b) => compareChapterCharacters(a, b, isStoryboardChar));
     const others = list.filter((c) => !isCurrentChar(c)).sort(compareCharactersByCategory);
-    // 右侧只放分类标签（人类 / 妖兽 / 群像），不再显示定位、分镜或章数角标。
+    // 右侧只放身高与分类标签（人类 / 妖兽 / 群像），不再显示定位、分镜或章数角标。
     const renderCharBtn = (c) => `
-      <button type="button" class="drama-side-btn ${c.id === state.selectedCharId ? 'is-active' : ''}" data-char-id="${esc(c.id)}">
+      <button type="button" class="drama-side-btn ${!state.charTableMode && c.id === state.selectedCharId ? 'is-active' : ''}" data-char-id="${esc(c.id)}">
         <span>${esc(c.name)}</span>
-        <span class="drama-badge is-category" data-category="${characterCategory(c)}">${characterCategoryLabel(c)}</span>
+        <span class="drama-side-badges">
+          <span class="drama-badge num" data-char-height-badge="${esc(c.id)}"${Number.isFinite(Number(c.height)) ? '' : ' hidden'}>${Number.isFinite(Number(c.height)) ? `${Number(c.height)}m` : ''}</span>
+          <span class="drama-badge is-category" data-category="${characterCategory(c)}">${characterCategoryLabel(c)}</span>
+        </span>
       </button>
     `;
     sidebarContent.innerHTML = `
       <div class="drama-side-tools">
         <input id="drama-char-search" class="drama-input" type="search" placeholder="搜角色…" value="${esc(state.charFilter)}">
+        <button type="button" id="drama-char-table-toggle" class="drama-btn-mini ${state.charTableMode ? 'is-active' : ''}" aria-pressed="${state.charTableMode}">总表</button>
       </div>
       ${inChapter.length ? `
         <div class="drama-side-section">
@@ -445,11 +451,19 @@ function renderSidebar() {
     sidebarContent.querySelector('#drama-char-search')?.addEventListener('input', (e) => {
       state.charFilter = e.target.value;
       renderSidebar();
+      if (state.charTableMode) renderCharactersStage();
+    });
+    sidebarContent.querySelector('#drama-char-table-toggle')?.addEventListener('click', () => {
+      state.charTableMode = !state.charTableMode;
+      renderSidebar();
+      renderCharactersStage();
     });
     sidebarContent.querySelectorAll('[data-char-id]').forEach((btn) => {
       btn.addEventListener('click', () => {
         state.selectedCharId = btn.dataset.charId;
         state.selectedVariantId = '';
+        state.charSpecScope = 'auto';
+        state.charTableMode = false;
         render();
       });
     });
@@ -589,37 +603,426 @@ function formatVoiceReadout(voiceId, voiceStyle) {
   return [label, voiceStyle].filter(Boolean).join(' — ');
 }
 
-const WHITE_MODEL_TEMPLATE_LABELS = {
-  humanoid: '人形',
-  fox: '妖狐',
-  quadruped: '四足兽',
-  beast: '四足兽',
-  golem: '机关傀儡',
-  puppet: '机关傀儡',
-  serpent: '巨蟒',
-  hydra: '双头巨蟒',
-  python: '巨蟒',
-  snake: '蛇',
-  flying: '飞禽',
-  bird: '飞禽',
-  dragon: '飞龙',
-};
+const WHITE_MODEL_TEMPLATES = [
+  { id: 'humanoid', label: '人形', defaultHeight: 1.75 },
+  { id: 'fox', label: '三尾妖狐', defaultHeight: 5.2, aspect: [0.865, 1.442], defaultTails: 3 },
+  { id: 'quadruped', label: '四足兽', defaultHeight: 2.2, aspect: [0.75, 1.40], defaultTails: 1 },
+  { id: 'golem', label: '机关傀儡', defaultHeight: 8.8, aspect: [0.50, 0.32] },
+  { id: 'hydra', label: '双头巨蟒', defaultHeight: 7.0, aspect: [0.786, 1.143], defaultHeads: 2 },
+  { id: 'serpent', label: '巨蟒', defaultHeight: 4.5, aspect: [0.786, 1.143], defaultHeads: 1 },
+  { id: 'flying', label: '飞禽', defaultHeight: 3.2, aspect: [1.45, 1.10] },
+];
+
+const WHITE_MODEL_TEMPLATE_LABELS = Object.fromEntries([
+  ...WHITE_MODEL_TEMPLATES.map((t) => [t.id, t.label]),
+  ['beast', '四足兽'],
+  ['puppet', '机关傀儡'],
+  ['python', '巨蟒'],
+  ['snake', '蛇'],
+  ['bird', '飞禽'],
+  ['dragon', '飞龙'],
+]);
+
+const WHITE_MODEL_BUILDS = [
+  { id: 'average', label: '标准' },
+  { id: 'male', label: '男性' },
+  { id: 'female', label: '女性' },
+  { id: 'slim', label: '清瘦' },
+  { id: 'child', label: '幼态' },
+  { id: 'elder', label: '老年' },
+  { id: 'broad', label: '魁梧' },
+];
+
+const WHITE_MODEL_COLORS = [
+  { id: 'blue', label: '蓝', hex: '#6b8fc2' },
+  { id: 'coral', label: '珊瑚', hex: '#c27366' },
+  { id: 'amber', label: '琥珀', hex: '#c29e5c' },
+  { id: 'teal', label: '青绿', hex: '#61a394' },
+  { id: 'plum', label: '梅紫', hex: '#9e75ad' },
+  { id: 'olive', label: '橄榄', hex: '#8fa361' },
+  { id: 'slate', label: '石板', hex: '#8a94a8' },
+  { id: 'rose', label: '玫瑰', hex: '#b87a94' },
+];
+
+const BODY_SPEC_KEYS = ['template', 'height', 'build', 'color', 'size', 'tails', 'heads'];
+
+function canonicalTemplateId(raw) {
+  const key = String(raw || 'humanoid').trim().toLowerCase();
+  if (key === 'beast') return 'quadruped';
+  if (key === 'puppet') return 'golem';
+  if (key === 'python' || key === 'snake') return 'serpent';
+  if (key === 'bird' || key === 'dragon') return 'flying';
+  return WHITE_MODEL_TEMPLATES.some((t) => t.id === key) ? key : 'humanoid';
+}
+
+function defaultSizeForTemplate(templateId, height) {
+  const meta = WHITE_MODEL_TEMPLATES.find((t) => t.id === templateId);
+  if (!meta?.aspect) return null;
+  const h = Number.isFinite(Number(height)) && Number(height) >= 0.3 ? Number(height) : meta.defaultHeight;
+  return [
+    Math.round(meta.aspect[0] * h * 100) / 100,
+    Math.round(meta.aspect[1] * h * 100) / 100,
+    Math.round(h * 100) / 100,
+  ];
+}
+
+function hasVariantBodyOverrides(variant) {
+  return Boolean(variant && BODY_SPEC_KEYS.some((k) => k !== 'color' && variant[k] !== undefined));
+}
+
+function resolveEffectiveBodySpec(ch, variant) {
+  const template = canonicalTemplateId(variant?.template || ch?.template || 'humanoid');
+  const rawHeight = variant?.height ?? ch?.height;
+  const height = Number.isFinite(Number(rawHeight)) ? Number(rawHeight) : null;
+  const build = String(variant?.build ?? ch?.build ?? '').trim().toLowerCase();
+  const color = typeof (variant?.color ?? ch?.color) === 'string' ? String(variant?.color ?? ch?.color).trim().toLowerCase() : 'blue';
+  const rawSize = Array.isArray(variant?.size) ? variant.size : (Array.isArray(ch?.size) ? ch.size : null);
+  const size = rawSize && rawSize.length === 3 ? rawSize.map(Number) : (template !== 'humanoid' ? defaultSizeForTemplate(template, height) : null);
+  const tails = variant?.tails ?? ch?.tails ?? (template === 'fox' ? 3 : template === 'quadruped' ? 1 : undefined);
+  const heads = variant?.heads ?? ch?.heads ?? (template === 'hydra' ? 2 : template === 'serpent' ? 1 : undefined);
+  return { template, height, build, color, size, tails, heads };
+}
 
 function formatBodySpecReadout(ch, variant) {
-  const template = String(variant?.template || ch?.template || 'humanoid').trim().toLowerCase();
-  const height = variant?.height ?? ch?.height;
-  const build = String(variant?.build || ch?.build || '').trim();
-  const size = Array.isArray(variant?.size) ? variant.size : (Array.isArray(ch?.size) ? ch.size : null);
+  const spec = resolveEffectiveBodySpec(ch, variant);
   const parts = [];
-  if (template && template !== 'humanoid') parts.push(WHITE_MODEL_TEMPLATE_LABELS[template] || template);
-  if (Number.isFinite(Number(height))) parts.push(`${Number(height)}m`);
-  if (size && size.length === 3 && template !== 'humanoid') parts.push(`${size.join('×')}m`);
-  else if (build) parts.push(build);
+  if (spec.template !== 'humanoid') parts.push(WHITE_MODEL_TEMPLATE_LABELS[spec.template] || spec.template);
+  if (spec.height !== null) parts.push(`${spec.height}m`);
+  if (spec.size && spec.template !== 'humanoid') parts.push(`${spec.size.join('×')}m`);
+  else if (spec.build) parts.push(WHITE_MODEL_BUILDS.find((b) => b.id === spec.build)?.label || spec.build);
   return parts.length ? `白模 ${parts.join(' · ')}` : '';
+}
+
+function renderTemplateOptions(selected) {
+  return WHITE_MODEL_TEMPLATES
+    .map((t) => `<option value="${t.id}"${t.id === selected ? ' selected' : ''}>${t.label}</option>`)
+    .join('');
+}
+
+function renderBuildOptions(selected, includeEmpty = false) {
+  const head = includeEmpty ? `<option value=""${!selected ? ' selected' : ''}>未设</option>` : '';
+  return head + WHITE_MODEL_BUILDS
+    .map((b) => `<option value="${b.id}"${b.id === selected ? ' selected' : ''}>${b.label}</option>`)
+    .join('');
+}
+
+function renderColorOptions(selected) {
+  const found = WHITE_MODEL_COLORS.some((c) => c.id === selected);
+  const extra = !found && selected ? `<option value="${esc(selected)}" selected>${esc(selected)}</option>` : '';
+  return extra + WHITE_MODEL_COLORS
+    .map((c) => `<option value="${c.id}"${c.id === selected ? ' selected' : ''}>${c.label}</option>`)
+    .join('');
+}
+
+async function saveCharacterBodySpecs(charId, patch) {
+  if (!state.activeSlug) return null;
+  const slug = encodeURIComponent(state.activeSlug);
+  const url = `/api/drama/projects/${slug}/characters/${encodeURIComponent(charId)}`;
+  const response = await fetch(url, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch),
+  });
+  const data = await response.json().catch(() => ({}));
+  let updated = data?.character;
+  if (response.status === 404 && data?.error === 'NOT_FOUND' && data?.message === '接口不存在') {
+    // 兼容尚未重启的旧进程：回退整表 PUT
+    const nextChars = (state.bundle?.characters || []).map((c) => {
+      if (c.id !== charId) return c;
+      const apply = (obj) => {
+        const next = { ...obj };
+        for (const k of BODY_SPEC_KEYS) {
+          if (!(k in patch)) continue;
+          if (patch[k] === null || patch[k] === '') delete next[k];
+          else next[k] = patch[k];
+        }
+        return next;
+      };
+      if (patch.variantId) {
+        return {
+          ...c,
+          variants: (c.variants || []).map((v) => {
+            if (v.id !== patch.variantId) return v;
+            if (!patch.clearVariantSpecs) return apply(v);
+            const cleaned = { ...v };
+            for (const k of BODY_SPEC_KEYS) delete cleaned[k];
+            return cleaned;
+          }),
+        };
+      }
+      return apply(c);
+    });
+    const putRes = await apiRequestJson(`/api/drama/projects/${slug}/characters`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ characters: nextChars }),
+    });
+    if (Array.isArray(putRes?.characters)) {
+      state.bundle.characters = putRes.characters;
+      updated = putRes.characters.find((c) => c.id === charId);
+    }
+  } else if (!response.ok) {
+    throw new Error(data.message || `保存失败（HTTP ${response.status}）`);
+  }
+  if (updated && Array.isArray(state.bundle?.characters)) {
+    const idx = state.bundle.characters.findIndex((c) => c.id === charId);
+    if (idx >= 0) state.bundle.characters[idx] = updated;
+    const badge = sidebarContent?.querySelector(`[data-char-height-badge="${CSS.escape(charId)}"]`);
+    if (badge) {
+      const hasH = Number.isFinite(Number(updated.height));
+      badge.hidden = !hasH;
+      badge.textContent = hasH ? `${Number(updated.height)}m` : '';
+    }
+  }
+  return updated;
+}
+
+function buildSpecPatchFromInputs({ template, heightRaw, build, color, sizeWRaw, sizeLRaw, sizeHRaw, tailsRaw, headsRaw }) {
+  const tpl = canonicalTemplateId(template);
+  const hNum = Number(heightRaw);
+  const patch = { template: tpl, color: String(color || '').trim() || 'blue' };
+  if (Number.isFinite(hNum) && hNum >= 0.3 && hNum <= 30) {
+    patch.height = Math.round(hNum * 100) / 100;
+  }
+  if (tpl === 'humanoid' || tpl === 'golem') {
+    patch.build = String(build || '').trim() || (tpl === 'golem' ? 'broad' : 'average');
+  } else {
+    patch.build = null;
+  }
+  if (tpl !== 'humanoid') {
+    const w = Number(sizeWRaw);
+    const l = Number(sizeLRaw);
+    const h = Number(sizeHRaw);
+    if (Number.isFinite(w) && w >= 0.2 && Number.isFinite(l) && l >= 0.2 && Number.isFinite(h) && h >= 0.2) {
+      patch.size = [Math.round(w * 100) / 100, Math.round(l * 100) / 100, Math.round(h * 100) / 100];
+      patch.height = patch.size[2];
+    } else if (patch.height) {
+      patch.size = defaultSizeForTemplate(tpl, patch.height);
+    }
+    if (tpl === 'fox' || tpl === 'quadruped') {
+      const t = Math.round(Number(tailsRaw));
+      patch.tails = Number.isInteger(t) && t >= 1 && t <= 9 ? t : (tpl === 'fox' ? 3 : 1);
+      patch.heads = null;
+    } else if (tpl === 'serpent' || tpl === 'hydra') {
+      const hd = Math.round(Number(headsRaw));
+      patch.heads = Number.isInteger(hd) && hd >= 1 && hd <= 4 ? hd : (tpl === 'hydra' ? 2 : 1);
+      patch.tails = null;
+    } else {
+      patch.tails = null;
+      patch.heads = null;
+    }
+  } else {
+    patch.size = null;
+    patch.tails = null;
+    patch.heads = null;
+  }
+  return patch;
+}
+
+function renderCharactersTableStage() {
+  const { characters } = state.bundle;
+  const { isCurrentChar, isStoryboardChar } = getCurrentChapterMatchSets();
+  const q = state.charFilter.trim().toLowerCase();
+  const filtered = characters.filter((c) => {
+    if (!q) return true;
+    const aliases = (c.aliases || []).join(' ').toLowerCase();
+    return c.name.toLowerCase().includes(q) || (c.role || '').toLowerCase().includes(q) || aliases.includes(q);
+  });
+  const inChapter = filtered.filter(isCurrentChar).sort((a, b) => compareChapterCharacters(a, b, isStoryboardChar));
+  const others = filtered.filter((c) => !isCurrentChar(c)).sort(compareCharactersByCategory);
+  const rowsList = [...inChapter, ...others];
+
+  const renderNonHumanCells = (c, spec) => {
+    const isNonHuman = spec.template !== 'humanoid';
+    if (!isNonHuman) return '<span class="drama-muted">—</span>';
+    const [w, l, h] = spec.size || defaultSizeForTemplate(spec.template, spec.height) || [1, 1, 1];
+    const extraCount = (spec.template === 'fox' || spec.template === 'quadruped')
+      ? `<label class="drama-inline-num"><span>尾</span><input type="number" class="drama-input drama-spec-num is-tiny" min="1" max="9" step="1" data-row-field="tails" value="${esc(spec.tails ?? (spec.template === 'fox' ? 3 : 1))}"></label>`
+      : (spec.template === 'serpent' || spec.template === 'hydra')
+        ? `<label class="drama-inline-num"><span>头</span><input type="number" class="drama-input drama-spec-num is-tiny" min="1" max="4" step="1" data-row-field="heads" value="${esc(spec.heads ?? (spec.template === 'hydra' ? 2 : 1))}"></label>`
+        : '';
+    return `
+      <div class="drama-nonhuman-inputs">
+        <label class="drama-inline-num"><span>宽</span><input type="number" class="drama-input drama-spec-num" min="0.2" max="50" step="0.1" data-row-field="sizeW" value="${esc(w)}"></label>
+        <label class="drama-inline-num"><span>长</span><input type="number" class="drama-input drama-spec-num" min="0.2" max="50" step="0.1" data-row-field="sizeL" value="${esc(l)}"></label>
+        <label class="drama-inline-num"><span>高</span><input type="number" class="drama-input drama-spec-num" min="0.2" max="30" step="0.1" data-row-field="sizeH" value="${esc(h)}"></label>
+        ${extraCount}
+      </div>
+    `;
+  };
+
+  const rowsHtml = rowsList.map((c) => {
+    const spec = resolveEffectiveBodySpec(c, null);
+    const varOverrides = (c.variants || []).filter(hasVariantBodyOverrides);
+    const inCh = isCurrentChar(c);
+    const buildDisabled = spec.template !== 'humanoid' && spec.template !== 'golem';
+    return `
+      <tr data-char-row="${esc(c.id)}">
+        <td class="col-char-name">
+          <div class="drama-char-row-title">
+            <button type="button" class="drama-chip-link drama-char-jump" data-jump-detail="${esc(c.id)}">${esc(c.name)}</button>
+            <span class="drama-badge is-category" data-category="${characterCategory(c)}">${characterCategoryLabel(c)}</span>
+            ${inCh ? '<span class="drama-badge is-current">本章</span>' : ''}
+          </div>
+          ${varOverrides.length ? `<div class="drama-char-row-variants">${varOverrides.map((v) => `${esc(v.name)} ${v.height ?? spec.height ?? ''}m`).join(' · ')}</div>` : ''}
+        </td>
+        <td>
+          <select class="drama-select drama-spec-select" data-row-field="template" aria-label="${esc(c.name)} 形态">${renderTemplateOptions(spec.template)}</select>
+        </td>
+        <td>
+          <input type="number" class="drama-input drama-spec-num" data-row-field="height" min="0.3" max="30" step="0.05" value="${spec.height ?? ''}" placeholder="1.75" aria-label="${esc(c.name)} 身高">
+        </td>
+        <td>
+          <select class="drama-select drama-spec-select" data-row-field="build" aria-label="${esc(c.name)} 体型"${buildDisabled ? ' disabled' : ''}>${renderBuildOptions(spec.build, true)}</select>
+        </td>
+        <td class="col-nonhuman">${renderNonHumanCells(c, spec)}</td>
+        <td>
+          <select class="drama-select drama-spec-select" data-row-field="color" aria-label="${esc(c.name)} 配色">${renderColorOptions(spec.color)}</select>
+        </td>
+      </tr>
+    `;
+  }).join('');
+
+  stageBody.innerHTML = `
+    <div class="drama-char-table-head">
+      <div class="drama-char-table-title">
+        <h2>角色白模规格总表</h2>
+        <span class="drama-badge num">${rowsList.length} 名</span>
+      </div>
+      <button type="button" class="drama-btn-mini" id="drama-char-detail-back">返回详情</button>
+    </div>
+    <div class="drama-table-wrap">
+      <table class="drama-table drama-char-table">
+        <thead>
+          <tr>
+            <th>角色</th>
+            <th>形态模板</th>
+            <th>身高 (m)</th>
+            <th>体型</th>
+            <th>非人定制（宽 × 长 × 高 / 尾·头）</th>
+            <th>配色</th>
+          </tr>
+        </thead>
+        <tbody>${rowsHtml || '<tr><td colspan="6" class="drama-muted">无匹配角色</td></tr>'}</tbody>
+      </table>
+    </div>
+  `;
+
+  stageBody.querySelector('#drama-char-detail-back')?.addEventListener('click', () => {
+    state.charTableMode = false;
+    renderSidebar();
+    renderCharactersStage();
+  });
+
+  stageBody.querySelectorAll('[data-jump-detail]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.selectedCharId = btn.dataset.jumpDetail;
+      state.selectedVariantId = '';
+      state.charSpecScope = 'auto';
+      state.charTableMode = false;
+      renderSidebar();
+      renderCharactersStage();
+    });
+  });
+
+  const bindRowInputs = (row) => {
+    const charId = row.dataset.charRow;
+    const ch = state.bundle.characters.find((x) => x.id === charId);
+    if (!ch) return;
+    const get = (field) => row.querySelector(`[data-row-field="${field}"]`);
+    const saveRow = async (sourceField) => {
+      const tplEl = get('template');
+      const hEl = get('height');
+      const buildEl = get('build');
+      const colorEl = get('color');
+      const tpl = canonicalTemplateId(tplEl?.value);
+      const meta = WHITE_MODEL_TEMPLATES.find((t) => t.id === tpl);
+      let heightVal = Number(hEl?.value);
+
+      if (sourceField === 'template') {
+        if (tpl !== 'humanoid' && (!Number.isFinite(heightVal) || heightVal < 2.2)) {
+          heightVal = meta?.defaultHeight || 5.0;
+          if (hEl) hEl.value = String(heightVal);
+        } else if (tpl === 'humanoid' && Number.isFinite(heightVal) && heightVal > 2.6) {
+          heightVal = 1.75;
+          if (hEl) hEl.value = String(heightVal);
+        }
+        const defSize = tpl !== 'humanoid' ? defaultSizeForTemplate(tpl, heightVal) : null;
+        const specNext = {
+          template: tpl,
+          height: heightVal,
+          build: tpl === 'golem' ? 'broad' : (buildEl?.value || 'average'),
+          color: colorEl?.value || 'blue',
+          size: defSize,
+          tails: meta?.defaultTails,
+          heads: meta?.defaultHeads,
+        };
+        if (buildEl) {
+          buildEl.disabled = tpl !== 'humanoid' && tpl !== 'golem';
+          if (tpl === 'golem' && !buildEl.value) buildEl.value = 'broad';
+        }
+        const nonHumanCell = row.querySelector('.col-nonhuman');
+        if (nonHumanCell) nonHumanCell.innerHTML = renderNonHumanCells(ch, specNext);
+        bindNonHumanListeners();
+      } else if (sourceField === 'height' && tpl !== 'humanoid') {
+        const curH = Number(get('sizeH')?.value);
+        const curW = Number(get('sizeW')?.value);
+        const curL = Number(get('sizeL')?.value);
+        if (Number.isFinite(heightVal) && heightVal >= 0.3) {
+          const scaled = (curH > 0.2 && curW > 0.2 && curL > 0.2)
+            ? [curW * (heightVal / curH), curL * (heightVal / curH), heightVal]
+            : defaultSizeForTemplate(tpl, heightVal);
+          if (scaled) {
+            if (get('sizeW')) get('sizeW').value = String(Math.round(scaled[0] * 100) / 100);
+            if (get('sizeL')) get('sizeL').value = String(Math.round(scaled[1] * 100) / 100);
+            if (get('sizeH')) get('sizeH').value = String(Math.round(scaled[2] * 100) / 100);
+          }
+        }
+      } else if (sourceField === 'sizeH' && tpl !== 'humanoid') {
+        const sh = Number(get('sizeH')?.value);
+        if (Number.isFinite(sh) && sh >= 0.3 && hEl) hEl.value = String(sh);
+      }
+
+      const patch = buildSpecPatchFromInputs({
+        template: tpl,
+        heightRaw: hEl?.value,
+        build: buildEl?.value,
+        color: colorEl?.value,
+        sizeWRaw: get('sizeW')?.value,
+        sizeLRaw: get('sizeL')?.value,
+        sizeHRaw: get('sizeH')?.value,
+        tailsRaw: get('tails')?.value,
+        headsRaw: get('heads')?.value,
+      });
+      try {
+        await saveCharacterBodySpecs(charId, patch);
+        setStatus(`已保存 ${ch.name}`);
+      } catch (err) {
+        setStatus(err.message, true);
+      }
+    };
+
+    const bindNonHumanListeners = () => {
+      for (const field of ['sizeW', 'sizeL', 'sizeH', 'tails', 'heads']) {
+        get(field)?.addEventListener('change', () => void saveRow(field));
+      }
+    };
+
+    for (const field of ['template', 'height', 'build', 'color']) {
+      get(field)?.addEventListener('change', () => void saveRow(field));
+    }
+    bindNonHumanListeners();
+  };
+
+  stageBody.querySelectorAll('[data-char-row]').forEach(bindRowInputs);
 }
 
 function renderCharactersStage() {
   void ensureFlowVoices();
+  if (state.charTableMode) {
+    renderCharactersTableStage();
+    return;
+  }
   const ch = state.bundle.characters.find((c) => c.id === state.selectedCharId) || state.bundle.characters[0];
   if (!ch) {
     stageBody.innerHTML = '<div class="hgame-empty">暂无角色</div>';
@@ -631,6 +1034,12 @@ function renderCharactersStage() {
     : [{ id: 'v_default', name: '基础造型', prompt: '', sixViewUrl: '', refImageUrl: '' }];
   const activeVariant = variants.find((v) => v.id === state.selectedVariantId) || variants[0];
   state.selectedVariantId = activeVariant.id;
+
+  const variantOverrides = hasVariantBodyOverrides(activeVariant);
+  const scope = state.charSpecScope === 'variant' || (state.charSpecScope === 'auto' && variantOverrides) ? 'variant' : 'char';
+  const spec = scope === 'variant' ? resolveEffectiveBodySpec(ch, activeVariant) : resolveEffectiveBodySpec(ch, null);
+  const isNonHuman = spec.template !== 'humanoid';
+  const [szW, szL, szH] = spec.size || defaultSizeForTemplate(spec.template, spec.height) || [1, 1, 1];
 
   const sixViewUrl = getVariantSixViewUrl(activeVariant);
   const viewLabel = getVariantViewLabel(activeVariant);
@@ -645,11 +1054,33 @@ function renderCharactersStage() {
         <div class="drama-char-profile-head">
           <h2 id="dc-title">${esc(ch.name)}</h2>
           <span class="drama-char-meta-pill is-category" data-category="${characterCategory(ch)}">${characterCategoryLabel(ch)}</span>
-          ${bodyText ? `<span class="drama-char-meta-pill">${esc(bodyText)}</span>` : ''}
+          ${bodyText ? `<span class="drama-char-meta-pill" id="dc-body-pill">${esc(bodyText)}</span>` : ''}
           ${voiceText ? `<span class="drama-char-meta-pill drama-char-voice-pill">${esc(voiceText)}</span>` : ''}
+          <button type="button" class="drama-btn-mini" id="dc-open-table">身高总表</button>
         </div>
         ${ch.origin ? `<div class="drama-char-origin">${esc(ch.origin)}</div>` : ''}
         ${aliases.length ? `<div class="drama-char-aliases">别名：${esc(aliases.join('、'))}</div>` : ''}
+        <form class="drama-char-spec-bar" id="dc-spec-form">
+          ${variants.length > 1 || variantOverrides ? `
+            <select class="drama-select drama-spec-select" id="dc-spec-scope" aria-label="设定范围">
+              <option value="char"${scope === 'char' ? ' selected' : ''}>角色默认</option>
+              <option value="variant"${scope === 'variant' ? ' selected' : ''}>仅「${esc(activeVariant.name)}」</option>
+            </select>
+          ` : ''}
+          <label class="drama-spec-field"><span>形态</span><select class="drama-select drama-spec-select" data-spec-field="template">${renderTemplateOptions(spec.template)}</select></label>
+          <label class="drama-spec-field"><span>身高(m)</span><input type="number" class="drama-input drama-spec-num" data-spec-field="height" min="0.3" max="30" step="0.05" value="${spec.height ?? ''}" placeholder="1.75"></label>
+          <label class="drama-spec-field" data-spec-build-wrap${spec.template === 'humanoid' || spec.template === 'golem' ? '' : ' hidden'}><span>体型</span><select class="drama-select drama-spec-select" data-spec-field="build">${renderBuildOptions(spec.build, true)}</select></label>
+          <div class="drama-nonhuman-inputs" data-spec-nonhuman-wrap${isNonHuman ? '' : ' hidden'}>
+            <label class="drama-inline-num"><span>宽</span><input type="number" class="drama-input drama-spec-num" data-spec-field="sizeW" min="0.2" max="50" step="0.1" value="${esc(szW)}"></label>
+            <label class="drama-inline-num"><span>长</span><input type="number" class="drama-input drama-spec-num" data-spec-field="sizeL" min="0.2" max="50" step="0.1" value="${esc(szL)}"></label>
+            <label class="drama-inline-num"><span>高</span><input type="number" class="drama-input drama-spec-num" data-spec-field="sizeH" min="0.2" max="30" step="0.1" value="${esc(szH)}"></label>
+            <label class="drama-inline-num" data-spec-tails-wrap${spec.template === 'fox' || spec.template === 'quadruped' ? '' : ' hidden'}><span>尾数</span><input type="number" class="drama-input drama-spec-num is-tiny" data-spec-field="tails" min="1" max="9" step="1" value="${esc(spec.tails ?? (spec.template === 'fox' ? 3 : 1))}"></label>
+            <label class="drama-inline-num" data-spec-heads-wrap${spec.template === 'serpent' || spec.template === 'hydra' ? '' : ' hidden'}><span>头数</span><input type="number" class="drama-input drama-spec-num is-tiny" min="1" max="4" step="1" data-spec-field="heads" value="${esc(spec.heads ?? (spec.template === 'hydra' ? 2 : 1))}"></label>
+          </div>
+          <label class="drama-spec-field"><span>配色</span><select class="drama-select drama-spec-select" data-spec-field="color">${renderColorOptions(spec.color)}</select></label>
+          <button type="submit" class="drama-btn-mini is-primary" id="dc-spec-save">保存规格</button>
+          ${scope === 'variant' && variantOverrides ? '<button type="button" class="drama-btn-mini" id="dc-spec-clear">恢复默认</button>' : ''}
+        </form>
       </header>
 
       <section class="drama-char-states" aria-label="角色状态展示">
@@ -676,9 +1107,114 @@ function renderCharactersStage() {
     </div>
   `;
 
+  stageBody.querySelector('#dc-open-table')?.addEventListener('click', () => {
+    state.charTableMode = true;
+    renderSidebar();
+    renderCharactersStage();
+  });
+
+  stageBody.querySelector('#dc-spec-scope')?.addEventListener('change', (e) => {
+    state.charSpecScope = e.target.value;
+    renderCharactersStage();
+  });
+
+  const form = stageBody.querySelector('#dc-spec-form');
+  const getF = (name) => form?.querySelector(`[data-spec-field="${name}"]`);
+  getF('template')?.addEventListener('change', () => {
+    const tpl = canonicalTemplateId(getF('template')?.value);
+    const meta = WHITE_MODEL_TEMPLATES.find((t) => t.id === tpl);
+    let h = Number(getF('height')?.value);
+    if (tpl !== 'humanoid' && (!Number.isFinite(h) || h < 2.2)) {
+      h = meta?.defaultHeight || 5.0;
+      if (getF('height')) getF('height').value = String(h);
+    } else if (tpl === 'humanoid' && Number.isFinite(h) && h > 2.6) {
+      h = 1.75;
+      if (getF('height')) getF('height').value = String(h);
+    }
+    const buildWrap = form.querySelector('[data-spec-build-wrap]');
+    const nhWrap = form.querySelector('[data-spec-nonhuman-wrap]');
+    const tailsWrap = form.querySelector('[data-spec-tails-wrap]');
+    const headsWrap = form.querySelector('[data-spec-heads-wrap]');
+    if (buildWrap) buildWrap.hidden = tpl !== 'humanoid' && tpl !== 'golem';
+    if (nhWrap) nhWrap.hidden = tpl === 'humanoid';
+    if (tailsWrap) tailsWrap.hidden = tpl !== 'fox' && tpl !== 'quadruped';
+    if (headsWrap) headsWrap.hidden = tpl !== 'serpent' && tpl !== 'hydra';
+    if (tpl !== 'humanoid') {
+      const defSize = defaultSizeForTemplate(tpl, h);
+      if (defSize) {
+        if (getF('sizeW')) getF('sizeW').value = String(defSize[0]);
+        if (getF('sizeL')) getF('sizeL').value = String(defSize[1]);
+        if (getF('sizeH')) getF('sizeH').value = String(defSize[2]);
+      }
+      if (meta?.defaultTails && getF('tails')) getF('tails').value = String(meta.defaultTails);
+      if (meta?.defaultHeads && getF('heads')) getF('heads').value = String(meta.defaultHeads);
+    }
+  });
+
+  getF('height')?.addEventListener('change', () => {
+    const tpl = canonicalTemplateId(getF('template')?.value);
+    const h = Number(getF('height')?.value);
+    if (tpl === 'humanoid' || !Number.isFinite(h) || h < 0.3) return;
+    const curW = Number(getF('sizeW')?.value);
+    const curL = Number(getF('sizeL')?.value);
+    const curH = Number(getF('sizeH')?.value);
+    const scaled = (curH > 0.2 && curW > 0.2 && curL > 0.2)
+      ? [curW * (h / curH), curL * (h / curH), h]
+      : defaultSizeForTemplate(tpl, h);
+    if (scaled) {
+      if (getF('sizeW')) getF('sizeW').value = String(Math.round(scaled[0] * 100) / 100);
+      if (getF('sizeL')) getF('sizeL').value = String(Math.round(scaled[1] * 100) / 100);
+      if (getF('sizeH')) getF('sizeH').value = String(Math.round(scaled[2] * 100) / 100);
+    }
+  });
+
+  getF('sizeH')?.addEventListener('change', () => {
+    const sh = Number(getF('sizeH')?.value);
+    if (Number.isFinite(sh) && sh >= 0.3 && getF('height')) getF('height').value = String(sh);
+  });
+
+  form?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const saveBtn = form.querySelector('#dc-spec-save');
+    if (saveBtn) saveBtn.disabled = true;
+    try {
+      const patch = buildSpecPatchFromInputs({
+        template: getF('template')?.value,
+        heightRaw: getF('height')?.value,
+        build: getF('build')?.value,
+        color: getF('color')?.value,
+        sizeWRaw: getF('sizeW')?.value,
+        sizeLRaw: getF('sizeL')?.value,
+        sizeHRaw: getF('sizeH')?.value,
+        tailsRaw: getF('tails')?.value,
+        headsRaw: getF('heads')?.value,
+      });
+      if (scope === 'variant') patch.variantId = activeVariant.id;
+      await saveCharacterBodySpecs(ch.id, patch);
+      setStatus(`已保存 ${ch.name}${scope === 'variant' ? `（${activeVariant.name}）` : ''} 白模规格`);
+      renderCharactersStage();
+    } catch (err) {
+      setStatus(err.message, true);
+    } finally {
+      if (saveBtn) saveBtn.disabled = false;
+    }
+  });
+
+  form?.querySelector('#dc-spec-clear')?.addEventListener('click', async () => {
+    try {
+      await saveCharacterBodySpecs(ch.id, { variantId: activeVariant.id, clearVariantSpecs: true });
+      state.charSpecScope = 'char';
+      setStatus(`已恢复 ${ch.name}（${activeVariant.name}）默认规格`);
+      renderCharactersStage();
+    } catch (err) {
+      setStatus(err.message, true);
+    }
+  });
+
   stageBody.querySelectorAll('[data-dc-variant]').forEach((btn) => {
     btn.addEventListener('click', () => {
       state.selectedVariantId = btn.dataset.dcVariant;
+      state.charSpecScope = 'auto';
       renderCharactersStage();
     });
   });

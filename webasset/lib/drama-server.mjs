@@ -699,6 +699,44 @@ function normalizeBodySpecs(src) {
   return out;
 }
 
+/** Normalize one character record including white-model specs and variants. */
+function normalizeCharacterRecord(ch, idx = 0) {
+  return {
+    id: String(ch?.id || `CHAR_${String(idx + 1).padStart(2, '0')}`),
+    name: String(ch?.name || '未命名角色').trim(),
+    role: String(ch?.role || '角色').trim(),
+    origin: String(ch?.origin || '').trim(),
+    aliases: Array.isArray(ch?.aliases) ? ch.aliases.map((a) => String(a || '').trim()).filter(Boolean) : [],
+    appearances: Number(ch?.appearances || 0),
+    firstChapter: Number(ch?.firstChapter || 1),
+    voiceId: String(ch?.voiceId || '').trim(),
+    voiceStyle: String(ch?.voiceStyle || '').trim(),
+    linkedAssetId: String(ch?.linkedAssetId || '').trim(),
+    ...normalizeBodySpecs(ch),
+    variants: Array.isArray(ch?.variants) && ch.variants.length > 0
+      ? ch.variants.map((v, vi) => normalizeCharacterVariant(v, vi))
+      : [normalizeCharacterVariant({ id: 'v_default', name: '基础造型', cycleRange: '全篇' }, 0)],
+  };
+}
+
+function applySpecPatch(target, patch) {
+  const next = { ...target };
+  const keys = ['template', 'height', 'build', 'color', 'size', 'tails', 'heads'];
+  for (const key of keys) {
+    if (!(key in patch)) continue;
+    const val = patch[key];
+    if (val === null || val === '') delete next[key];
+    else next[key] = val;
+  }
+  const tpl = String(next.template || 'humanoid').trim().toLowerCase();
+  if ('template' in patch) {
+    if (tpl === 'humanoid' && !('size' in patch)) delete next.size;
+    if (!['fox', 'quadruped', 'beast'].includes(tpl) && !('tails' in patch)) delete next.tails;
+    if (!['serpent', 'hydra', 'python', 'snake'].includes(tpl) && !('heads' in patch)) delete next.heads;
+  }
+  return next;
+}
+
 /** Normalize a character state/variant record while keeping sixViewUrl & refImageUrl in sync. */
 function normalizeCharacterVariant(v, vi = 0) {
   const storyboardChapters = Array.isArray(v?.storyboardChapters)
@@ -1264,26 +1302,47 @@ export function createDramaHandler({
         }
         const saved = await enqueue(rawSlug, async () => {
           const bundle = await loadProjectBundle(rawSlug);
-          const clean = body.characters.map((ch, idx) => ({
-            id: String(ch?.id || `CHAR_${String(idx + 1).padStart(2, '0')}`),
-            name: String(ch?.name || '未命名角色').trim(),
-            role: String(ch?.role || '角色').trim(),
-            origin: String(ch?.origin || '').trim(),
-            aliases: Array.isArray(ch?.aliases) ? ch.aliases.map((a) => String(a || '').trim()).filter(Boolean) : [],
-            appearances: Number(ch?.appearances || 0),
-            firstChapter: Number(ch?.firstChapter || 1),
-            voiceId: String(ch?.voiceId || '').trim(),
-            voiceStyle: String(ch?.voiceStyle || '').trim(),
-            linkedAssetId: String(ch?.linkedAssetId || '').trim(),
-            ...normalizeBodySpecs(ch),
-            variants: Array.isArray(ch?.variants) && ch.variants.length > 0
-              ? ch.variants.map((v, vi) => normalizeCharacterVariant(v, vi))
-              : [normalizeCharacterVariant({ id: 'v_default', name: '基础造型', cycleRange: '全篇' }, 0)],
-          }));
+          const clean = body.characters.map((ch, idx) => normalizeCharacterRecord(ch, idx));
           await writeJsonAtomic(path.join(bundle.projectDir, 'characters.json'), clean);
           return clean;
         });
         sendJson(response, 200, { characters: saved });
+        return;
+      }
+
+      const charMatch = rest.match(/^\/characters\/([^/]+)$/);
+      if (charMatch && request.method === 'PATCH') {
+        const charId = decodeURIComponent(charMatch[1]);
+        const body = await readJsonBody(request);
+        const updated = await enqueue(rawSlug, async () => {
+          const bundle = await loadProjectBundle(rawSlug);
+          const idx = bundle.characters.findIndex((c) => c.id === charId);
+          if (idx < 0) throw new HttpError(404, `未找到角色 ${charId}`, 'NOT_FOUND');
+          const cur = bundle.characters[idx];
+          let nextChar = cur;
+          if (body.variantId) {
+            const vid = String(body.variantId);
+            const vIdx = (cur.variants || []).findIndex((v) => v.id === vid);
+            if (vIdx < 0) throw new HttpError(404, `未找到造型 ${vid}`, 'NOT_FOUND');
+            const variants = [...cur.variants];
+            if (body.clearVariantSpecs) {
+              const cleaned = { ...variants[vIdx] };
+              for (const k of ['template', 'height', 'build', 'color', 'size', 'tails', 'heads']) delete cleaned[k];
+              variants[vIdx] = cleaned;
+            } else {
+              variants[vIdx] = applySpecPatch(variants[vIdx], body);
+            }
+            nextChar = { ...cur, variants };
+          } else {
+            nextChar = applySpecPatch(cur, body);
+          }
+          const normalized = normalizeCharacterRecord(nextChar, idx);
+          const nextChars = [...bundle.characters];
+          nextChars[idx] = normalized;
+          await writeJsonAtomic(path.join(bundle.projectDir, 'characters.json'), nextChars);
+          return normalized;
+        });
+        sendJson(response, 200, { ok: true, character: updated });
         return;
       }
 
