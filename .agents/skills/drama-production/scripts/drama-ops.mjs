@@ -18,6 +18,7 @@ import {
 } from '../../../../webasset/lib/drama-character-views.mjs';
 import { mergeSceneShots } from '../../../../webasset/lib/drama-scene-merge.mjs';
 import { checkChapterStartFrames, checkShotStartFrame } from '../../../../webasset/lib/drama-kf-match.mjs';
+import { checkChapterComic, renderComicPairSheet } from '../../../../webasset/lib/drama-comic-check.mjs';
 import { checkChapterLook } from '../../../../webasset/lib/drama-look-check.mjs';
 import { auditEventPlan } from '../../../../webasset/lib/drama-event-plan.mjs';
 import { auditShotContinuity, shotContinuityText, videoContinuityOptions } from '../../../../webasset/lib/drama-shot-continuity.mjs';
@@ -872,6 +873,7 @@ const { values } = parseArgs({
     video: { type: 'string' },
     'src-dir': { type: 'string' },
     out: { type: 'string' },
+    sheet: { type: 'string' },
     'force-motion': { type: 'boolean', default: false },
     'no-trim': { type: 'boolean', default: false },
     'no-speech-check': { type: 'boolean', default: false },
@@ -1011,6 +1013,51 @@ async function cmdBindProp(args) {
   console.log(JSON.stringify({ ok: true, chapterId: Number(args.chapter), propId: prop.id, bound, reprompted, shots: targets.map((s) => s.id) }, null, 2));
 }
 
+// 纯漫画首帧审计：检查首帧缺失、白模比首帧新（STALE）、缺白模、空镜景别标注可疑；layout 仅作参考，可用 --sheet 输出并排对照图。
+function cmdCheckComic(args) {
+  if (!args.chapter) fail('Usage: check-comic --slug <slug> --chapter <n> [--sheet <out.jpg>] [--shots a,b]');
+  const dir = getDramaDir(args.slug);
+  const sbPath = path.join(dir, 'storyboards', `${padChapter(args.chapter)}.json`);
+  if (!fs.existsSync(sbPath)) fail(`Storyboard not found: ${sbPath}`);
+  const storyboard = readJson(sbPath);
+  const rows = checkChapterComic({ projectDir: dir, storyboard });
+  const hasCode = (row, code) => row.issues.some((i) => i.code === code);
+  for (const r of rows) {
+    const codes = r.issues.map((i) => i.code);
+    const label = (codes[0] || 'ok').padEnd(7);
+    const score = r.layout === null ? 'n/a' : r.layout.toFixed(3);
+    const detail = r.issues.length ? `  ${r.issues.map((i) => `${i.code}:${i.message}`).join('; ')}` : '';
+    console.log(`${label} #${String(r.index).padStart(2, '0')} ${r.shotId.padEnd(10)} layout=${score}${detail}`);
+  }
+  const missing = rows.filter((r) => hasCode(r, 'MISSING')).map((r) => ({ index: r.index, shotId: r.shotId }));
+  const stale = rows.filter((r) => hasCode(r, 'STALE')).map((r) => ({ index: r.index, shotId: r.shotId }));
+  const type = rows.filter((r) => hasCode(r, 'TYPE')).map((r) => ({ index: r.index, shotId: r.shotId }));
+  const noWhiteModel = rows.filter((r) => hasCode(r, 'NOWM')).map((r) => ({ index: r.index, shotId: r.shotId }));
+  const layoutScores = rows.filter((r) => r.layout !== null).map((r) => ({
+    index: r.index,
+    shotId: r.shotId,
+    score: Number(r.layout.toFixed(3)),
+  }));
+  let pairSheets;
+  if (args.sheet) {
+    const shotIds = args.shots ? args.shots.split(',').map((s) => s.trim()).filter(Boolean) : undefined;
+    pairSheets = renderComicPairSheet({ projectDir: dir, storyboard, out: args.sheet, shotIds });
+    for (const file of pairSheets) console.log(`SHEET   ${file}`);
+  }
+  console.log(JSON.stringify({
+    ok: missing.length === 0 && stale.length === 0,
+    chapterId: Number(args.chapter),
+    checked: rows.length,
+    missing,
+    stale,
+    type,
+    noWhiteModel,
+    layoutScores,
+    ...(pairSheets ? { pairSheets } : {}),
+  }, null, 2));
+  if (missing.length || stale.length) process.exit(1);
+}
+
 // 全章首帧对照：允许用通过首帧检查的原件核实成片头部裁剪。
 async function cmdCheckFrames(args) {
   if (!args.chapter) fail('Usage: check-frames --slug <slug> --chapter <n>');
@@ -1104,7 +1151,8 @@ else if (subcommand === 'check-speech') await cmdCheckSpeech(values);
 else if (subcommand === 'refresh-prompts') await cmdRefreshPrompts(values);
 else if (subcommand === 'contact-sheet') await cmdContactSheet(values);
 else if (subcommand === 'check-frames') await cmdCheckFrames(values);
+else if (subcommand === 'check-comic') cmdCheckComic(values);
 else if (subcommand === 'check-events') cmdCheckEvents(values);
 else if (subcommand === 'check-continuity') cmdContinuity(values, false);
 else if (subcommand === 'review-continuity') cmdContinuity(values, true);
-else fail(`Unknown subcommand "${subcommand}". Expected: audit | check-voices | check-frames | check-events | check-continuity | review-continuity | view-prompt | register-char | register-scene | register-shot | register-videos | register-prop | bind-prop | merge-scene | check-speech | refresh-prompts | contact-sheet`);
+else fail(`Unknown subcommand "${subcommand}". Expected: audit | check-voices | check-frames | check-comic | check-events | check-continuity | review-continuity | view-prompt | register-char | register-scene | register-shot | register-videos | register-prop | bind-prop | merge-scene | check-speech | refresh-prompts | contact-sheet`);

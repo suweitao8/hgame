@@ -31,7 +31,7 @@ const CHAPTER_STATUS_LABELS = {
   outlined: '已拆场',
   storyboarded: '分镜定稿',
   imaging: '出图中',
-  producing: '视频/配音',
+  producing: '首帧/配音',
   done: '成片',
 };
 
@@ -939,14 +939,23 @@ function resolveShotVoiceInfo(shot) {
 let activeLightboxCleanup = null;
 let lightboxPlaybackRate = 1;
 
+function mediaBust(url) {
+  if (!url) return '';
+  const v = state.storyboard?.updatedAt;
+  if (!v || !String(url).startsWith('/files/') || String(url).includes('?')) return url;
+  return `${url}?v=${encodeURIComponent(v)}`;
+}
+
 function syncChapterPreview() {
   if (voicePreviewBtn) {
     const preview = state.storyboard?.voicePreview;
     voicePreviewBtn.hidden = !preview;
     voicePreviewBtn.disabled = !preview?.upToDate;
-    voicePreviewBtn.textContent = preview?.upToDate ? '配音速览' : '速览待更新';
+    voicePreviewBtn.textContent = preview?.upToDate ? '▶ 漫画预览' : '预览待更新';
   }
   if (!chapterPreviewBtn) return;
+  chapterPreviewBtn.hidden = !SHOW_STORYBOARD_VIDEO;
+  if (!SHOW_STORYBOARD_VIDEO) return;
   const processing = previewingStoryboard !== null && previewingStoryboard === state.storyboard;
   chapterPreviewBtn.disabled = processing || !state.storyboard?.shots?.some(shot => shot.videoUrl);
   chapterPreviewBtn.textContent = processing ? ({ check: '检查中…', merge: '拼接中…' }[chapterPreviewStage] || '成片预览') : '成片预览';
@@ -1032,7 +1041,7 @@ async function openVoicePreview(button, group = null) {
     board.voicePreview = current.voicePreview;
     const sameShots = !group || group.shots.every((shot, index) => current.shots?.[group.startIndex + index]?.id === shot.id);
     if (!current.voicePreview?.upToDate || !sameShots) {
-      setStatus('配音速览待更新');
+      setStatus('漫画预览待更新');
       return;
     }
     const playback = group ? await sceneVoicePlayback(current.voicePreview, group) : { src: current.voicePreview.videoUrl };
@@ -1048,10 +1057,12 @@ async function openVoicePreview(button, group = null) {
 
 // 分镜媒体放大预览：点四周黑色区域关闭。
 // cues（数组或返回数组的函数）：单镜成片的字幕，叠在视频画面上按播放进度显示；合并片的字幕烧在画面里，不传。
-function openMediaLightbox({ src, poster = '', video = false, cues = null, range = null, opener = document.activeElement }) {
+function openMediaLightbox({ src, poster = '', video = false, cues = null, range = null, items = null, index = 0, opener = document.activeElement }) {
   if (!src) return;
   if (activeLightboxCleanup) activeLightboxCleanup();
 
+  const list = !video && Array.isArray(items) && items.length > 1 ? items : null;
+  let curIndex = list ? Math.max(0, Math.min(list.length - 1, index)) : 0;
   const mediaUrl = range ? `${src}#t=${range.start.toFixed(6)},${range.end.toFixed(6)}` : src;
   const backdrop = document.createElement('div');
   backdrop.className = 'drama-preview-backdrop';
@@ -1170,6 +1181,13 @@ function openMediaLightbox({ src, poster = '', video = false, cues = null, range
   };
   const onKeyDown = (e) => {
     if (e.key === 'Escape') cleanup();
+    else if (list && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+      e.preventDefault();
+      const step = e.key === 'ArrowRight' ? 1 : -1;
+      curIndex = (curIndex + step + list.length) % list.length;
+      const img = backdrop.querySelector('img');
+      if (img) img.src = list[curIndex];
+    }
   };
   activeLightboxCleanup = cleanup;
   document.addEventListener('keydown', onKeyDown);
@@ -1220,27 +1238,35 @@ function openMediaLightbox({ src, poster = '', video = false, cues = null, range
 // 按连续的 sceneId 分组，保留每组在整章中的起始镜号。
 const collapsedSceneGroups = new Set();
 const videoStatusLabels = { missing: '缺成片', stale: '台词已改', fail: '念白有误', review: '待试听', pass: '已通过' };
+// 纯漫画形式，不做动态视频，隐藏视频列/成片预览/场景合并入口，工作流为 白模→首帧→漫画预览
+const SHOW_STORYBOARD_VIDEO = false;
 
 function sceneRowHtml(group, collapsed) {
   const totalSec = group.shots.reduce((sum, s) => sum + (Number(s.durationSec) || 0), 0);
   const missing = group.shots.filter((s) => !s.videoUrl).map((s) => s.id);
   const passed = group.shots.filter(s => s.videoStatus === 'pass').length;
   const canPlayVoice = sceneVoiceRange(state.storyboard?.voicePreview, group);
+  const showSceneMerge = SHOW_STORYBOARD_VIDEO && group.canPreview;
+  const summaryText = SHOW_STORYBOARD_VIDEO
+    ? `${group.shots.length}镜 · ${formatClock(totalSec)} · 视频 ${group.videoCount}/${group.shots.length} · 通过 ${passed}/${group.shots.length}`
+    : `${group.shots.length}镜 · ${formatClock(totalSec)}`;
+  const timeLabel = group.scene?.timeOfDay ? String(group.scene.timeOfDay).trim() : '';
   return `
             <tr class="drama-scene-row" data-scene-row="${group.startIndex}">
-              <td colspan="7">
+              <td colspan="${SHOW_STORYBOARD_VIDEO ? 8 : 7}">
                 <div class="drama-scene-row-inner">
                   <div class="drama-scene-row-info">
                     <button type="button" class="drama-scene-toggle" aria-expanded="${!collapsed}" aria-controls="drama-scene-shots-${group.startIndex}">
                       <span class="drama-scene-chevron" aria-hidden="true"></span>
                       <span class="drama-scene-row-title">${esc(sceneGroupLabel(group))}</span>
                     </button>
-                    <span class="drama-sb-summary num">${group.shots.length}镜 · ${formatClock(totalSec)} · 视频 ${group.videoCount}/${group.shots.length} · 通过 ${passed}/${group.shots.length}</span>
-                    ${missing.length ? `<span class="drama-scene-row-missing">缺 ${esc(missing.join(' / '))}</span>` : ''}
+                    ${timeLabel ? `<span class="drama-scene-time-pill">${esc(timeLabel)}</span>` : ''}
+                    <span class="drama-sb-summary num">${summaryText}</span>
+                    ${SHOW_STORYBOARD_VIDEO && missing.length ? `<span class="drama-scene-row-missing">缺 ${esc(missing.join(' / '))}</span>` : ''}
                   </div>
-                  ${canPlayVoice || group.canPreview ? `<div class="drama-scene-row-actions">
-                    ${canPlayVoice ? '<button type="button" class="drama-preview-launch drama-scene-voice-btn">语音预览</button>' : ''}
-                    ${group.canPreview ? '<button type="button" class="drama-preview-launch drama-scene-merge-btn" title="合并本组已有成片并连播预览">▶ 场景预览</button>' : ''}
+                  ${canPlayVoice || showSceneMerge ? `<div class="drama-scene-row-actions">
+                    ${canPlayVoice ? '<button type="button" class="drama-preview-launch drama-scene-voice-btn">▶ 漫画预览</button>' : ''}
+                    ${showSceneMerge ? '<button type="button" class="drama-preview-launch drama-scene-merge-btn" title="合并本组已有成片并连播预览">▶ 场景预览</button>' : ''}
                   </div>` : ''}
                 </div>
               </td>
@@ -1283,9 +1309,13 @@ function renderStoryboardStage() {
         : sh.audioType === 'dialogue'
           ? '台词'
           : '无声';
+    // 白模与画面列：自动带章节 updatedAt 版本参数，避免改图后浏览器缓存旧图
+    const wmMedia = sh.whiteModelUrl
+      ? `<img src="${esc(mediaBust(sh.whiteModelUrl))}" alt="白模 ${idx + 1}">`
+      : '<span>待出白模</span>';
     // 画面列：只放分镜 AI 首帧图，不挂视频（成片在「视频」列）
     const thumbMedia = sh.keyframeUrl
-      ? `<img src="${esc(sh.keyframeUrl)}" alt="分镜 ${idx + 1}">`
+      ? `<img src="${esc(mediaBust(sh.keyframeUrl))}" alt="分镜 ${idx + 1}">`
       : '<span>待出图</span>';
     // 视频列：有首帧时用首帧当封面（不预加载视频），点击走单镜视频弹窗
     const videoThumb = sh.videoUrl
@@ -1301,12 +1331,17 @@ function renderStoryboardStage() {
     return `
     <tr>
       <td class="col-idx num">${idx + 1}</td>
+      <td class="col-wm">
+        <button type="button" class="drama-shot-thumb drama-shot-thumb-btn" data-preview-wm="${idx}" title="查看白模 ${esc(sh.id)}">
+          ${wmMedia}
+        </button>
+      </td>
       <td class="col-img">
         <button type="button" class="drama-shot-thumb drama-shot-thumb-btn" data-preview-shot="${idx}" title="查看画面 ${esc(sh.id)}">
           ${thumbMedia}
         </button>
       </td>
-      <td class="col-video" data-video-status="${esc(sh.videoStatus || '')}">${videoThumb}${sh.videoUrl ? `<span class="drama-muted">${videoStatusLabels[sh.videoStatus] || ''}</span>` : ''}</td>
+      ${SHOW_STORYBOARD_VIDEO ? `<td class="col-video" data-video-status="${esc(sh.videoStatus || '')}">${videoThumb}${sh.videoUrl ? `<span class="drama-muted">${videoStatusLabels[sh.videoStatus] || ''}</span>` : ''}</td>` : ''}
       <td class="col-params">
         <div class="drama-sb-params">
           <span class="drama-param-pill">${esc(sh.shotType || '中景')}</span>
@@ -1337,8 +1372,9 @@ function renderStoryboardStage() {
         <thead>
           <tr>
             <th class="col-idx">#</th>
+            <th class="col-wm">白模</th>
             <th class="col-img">画面</th>
-            <th class="col-video">视频</th>
+            ${SHOW_STORYBOARD_VIDEO ? '<th class="col-video">视频</th>' : ''}
             <th class="col-params">参数</th>
             <th>场景 / 角色</th>
             <th>画面描述</th>
@@ -1359,11 +1395,23 @@ function renderStoryboardStage() {
   `;
 
 
-  // 画面列：点击放大看图；视频列：点击放大看视频（带进度条 + 这条成片的字幕）
+  // 白模与画面列：点击放大看图，支持左右方向键切换相邻分镜
+  const kfItems = shots.map((s) => mediaBust(s.keyframeUrl)).filter(Boolean);
+  const wmItems = shots.map((s) => mediaBust(s.whiteModelUrl)).filter(Boolean);
+  stageBody.querySelectorAll('[data-preview-wm]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const sh = shots[Number(btn.dataset.previewWm)];
+      const src = mediaBust(sh?.whiteModelUrl);
+      if (!src) return;
+      openMediaLightbox({ src, items: wmItems, index: wmItems.indexOf(src), opener: btn });
+    });
+  });
   stageBody.querySelectorAll('[data-preview-shot]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const sh = shots[Number(btn.dataset.previewShot)];
-      openMediaLightbox({ src: sh?.keyframeUrl });
+      const src = mediaBust(sh?.keyframeUrl);
+      if (!src) return;
+      openMediaLightbox({ src, items: kfItems, index: kfItems.indexOf(src), opener: btn });
     });
   });
   stageBody.querySelectorAll('[data-video-shot]').forEach((btn) => {
