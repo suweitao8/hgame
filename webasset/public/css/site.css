@@ -3413,6 +3413,8 @@ button { color: inherit; }
   text-align: center;
   color: var(--muted);
 }
+.drama-sb-table th.col-wm,
+.drama-sb-table td.col-wm,
 .drama-sb-table th.col-img,
 .drama-sb-table td.col-img {
   width: 176px;
@@ -3788,6 +3790,15 @@ button { color: inherit; }
   font-size: 12px;
   font-weight: 600;
   color: var(--text);
+}
+.drama-scene-time-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(147, 197, 253, .32);
+  background: rgba(59, 130, 246, .14);
+  color: #cfe6ff;
+  font-size: 11px;
+  font-weight: 500;
 }
 .drama-scene-row-missing {
   font-size: 11px;

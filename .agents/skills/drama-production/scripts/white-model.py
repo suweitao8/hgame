@@ -24,7 +24,7 @@ import sys
 
 import bmesh
 import bpy
-from mathutils import Euler, Vector
+from mathutils import Euler, Quaternion, Vector
 
 FPS = 24
 WIDTH, HEIGHT = 1280, 720
@@ -244,7 +244,7 @@ def build_rock(item, ctx):
     center = (at[0], at[1], at[2] + size[2] / 2)
     return {'parts': [ellipsoid(item['id'], center, [s / 2 for s in size], material(item.get('mat', 'stone')), ctx.set,
                                 subdiv=int(item.get('subdiv', 2)), jitter=item.get('jitter', 0.16), seed=int(item.get('seed', 1)),
-                                smooth=False, rot=item.get('rot'))]}
+                                smooth=bool(item.get('smooth', True)), rot=item.get('rot'))]}
 
 
 def build_wall(item, ctx):
@@ -704,8 +704,8 @@ def setup_render(scene):
     scene.view_settings.view_transform = 'Standard'
 
 
-def make_camera(name, at, look, lens=35.0, ortho=None, ctx=None):
-    """相机：at 机位，look 注视点，lens 焦距（毫米，36mm 传感器）。"""
+def make_camera(name, at, look, lens=35.0, ortho=None, ctx=None, roll=0.0):
+    """相机：at 机位，look 注视点，lens 焦距（毫米，36mm 传感器），roll 滚转角（度，荷兰角）。"""
     cam = bpy.data.cameras.new(name)
     cam.sensor_width = SENSOR
     cam.sensor_fit = 'HORIZONTAL'
@@ -717,7 +717,10 @@ def make_camera(name, at, look, lens=35.0, ortho=None, ctx=None):
         cam.ortho_scale = ortho
     ob = bpy.data.objects.new(name, cam)
     ob.location = at
-    ob.rotation_euler = (Vector(look) - Vector(at)).to_track_quat('-Z', 'Y').to_euler()
+    q = (Vector(look) - Vector(at)).to_track_quat('-Z', 'Y')
+    if roll:
+        q = q @ Quaternion((0, 0, 1), math.radians(float(roll)))
+    ob.rotation_euler = q.to_euler()
     (ctx.cameras if ctx else bpy.context.scene.collection).objects.link(ob)
     return ob
 
@@ -1029,6 +1032,17 @@ def solve_camera(shot, roots, props, scene, marks, index, default_side):
     missing = [s for s in subjects if s not in points]
     if missing:
         fail(f"{shot['id']}: frame.subjects 里有本镜没有的主体 {missing}")
+    if not subjects:
+        if spec.get('at') and spec.get('look'):
+            roll = spec.get('roll', frame.get('roll'))
+            return {
+                'at': spec['at'],
+                'look': spec['look'],
+                'lens': spec.get('lens', 35.0),
+                **({'roll': float(roll)} if roll is not None else {}),
+                **({'move': spec['move']} if spec.get('move') else {}),
+            }
+        fail(f"{shot['id']}: 空镜没有主体时须显式写 camera.at 与 camera.look")
     focus = sum((points[s] for s in subjects), Vector()) / len(subjects)
     size = frame.get('size', 'medium')
     if isinstance(size, (int, float)) and not isinstance(size, bool):
@@ -1072,10 +1086,12 @@ def solve_camera(shot, roots, props, scene, marks, index, default_side):
             az = auto_azimuth(frame, shot, roots, points, default_side)
         rad = math.radians(az)
         at = Vector((look.x + distance * math.sin(rad), look.y - distance * math.cos(rad), height))
+    roll = spec.get('roll', frame.get('roll'))
     return {
         'at': spec.get('at') or [round(v, 3) for v in at],
         'look': spec.get('look') or [round(v, 3) for v in look],
         'lens': spec.get('lens', lens),
+        **({'roll': float(roll)} if roll is not None else {}),
         **({'move': spec['move']} if spec.get('move') else {}),
     }
 
@@ -1166,8 +1182,9 @@ def check_visibility(shot, cam, roots, props, scene, depsgraph):
 
 
 def stage_camera(shot, spec, at, look, start, end, ctx, prefs, marks, index):
-    """每镜一台相机：at / look 写起始机位，move.to / move.lookTo 写镜内终点（线性关键帧）。"""
-    cam = make_camera(shot['id'], at, look, float(spec.get('lens', 35.0)), ctx=ctx)
+    """每镜一台相机：at / look 写起始机位，roll 写荷兰角（度），move.to / move.lookTo 写镜内终点（线性关键帧）。"""
+    roll = float(spec.get('roll', 0.0))
+    cam = make_camera(shot['id'], at, look, float(spec.get('lens', 35.0)), ctx=ctx, roll=roll)
     move = spec.get('move')
     if move:
         prefs.keyframe_new_interpolation_type = 'LINEAR'
@@ -1175,7 +1192,11 @@ def stage_camera(shot, spec, at, look, start, end, ctx, prefs, marks, index):
         cam.keyframe_insert('rotation_euler', frame=start)
         to = Vector(resolve_point(move['to'], marks, index, f"{shot['id']} camera.move.to"))
         cam.location = to
-        cam.rotation_euler = (Vector(resolve_point(move.get('lookTo', spec['look']), marks, index, f"{shot['id']} camera.move.lookTo")) - to).to_track_quat('-Z', 'Y').to_euler()
+        q = (Vector(resolve_point(move.get('lookTo', spec['look']), marks, index, f"{shot['id']} camera.move.lookTo")) - to).to_track_quat('-Z', 'Y')
+        roll_to = float(move.get('rollTo', roll))
+        if roll_to:
+            q = q @ Quaternion((0, 0, 1), math.radians(roll_to))
+        cam.rotation_euler = q.to_euler()
         cam.keyframe_insert('location', frame=end)
         cam.keyframe_insert('rotation_euler', frame=end)
     return cam
@@ -1224,7 +1245,7 @@ def stage_cast(shot, cast, actors, start, end, ctx, prefs, marks, index):
 
 
 def stage_props(shot, props, ctx, prefs, start, end, marks, index):
-    """道具占位：长方体，at 为底面中心（anchor=center 时为几何中心），可带 move.to / yawTo。"""
+    """道具占位：默认长方体（at 为底面中心），shape='vehicle'|'suv' 时按 [宽x, 长y, 高z]（+Y 为车头）生成带车厢与四轮的载具代理。"""
     placed = []
     for prop in props:
         root = bpy.data.objects.new(f"{prop['id']} {shot['id']}", None)
@@ -1232,9 +1253,29 @@ def stage_props(shot, props, ctx, prefs, start, end, marks, index):
         root.location = resolve_point(prop['at'], marks, index, f"{shot['id']} {prop['id']} at")
         root.rotation_euler = (0, 0, math.radians(float(prop.get('yaw', 0.0))))
         ctx.props.objects.link(root)
-        body = box(f"{prop['id']} {shot['id']} body", (0, 0, 0), prop['size'], material(prop.get('mat', 'prop')), ctx.props,
-                   anchor=prop.get('anchor', 'bottom'))
-        body.parent = root
+        parts = []
+        shape = prop.get('shape')
+        if shape in ('vehicle', 'suv'):
+            w, l, h = (float(v) for v in prop['size'])
+            prop_mat = material(prop.get('mat', 'prop'))
+            metal_mat = material('metal')
+            wheel_r = 0.22 * h
+            wheel_w = 0.14 * w
+            chassis = box(f"{prop['id']} {shot['id']} chassis", (0, 0, 0.20 * h), (w, l, 0.48 * h), prop_mat, ctx.props, anchor='bottom')
+            cabin = box(f"{prop['id']} {shot['id']} cabin", (0, -0.08 * l, 0.58 * h), (0.86 * w, 0.56 * l, 0.42 * h), prop_mat, ctx.props, anchor='bottom')
+            hood = box(f"{prop['id']} {shot['id']} hood", (0, 0.34 * l, 0.56 * h), (0.94 * w, 0.26 * l, 0.12 * h), metal_mat, ctx.props, anchor='bottom')
+            parts.extend([chassis, cabin, hood])
+            for side, sx in (('L', -0.46 * w), ('R', 0.46 * w)):
+                for axle, sy in (('F', 0.30 * l), ('R', -0.30 * l)):
+                    wheel = cylinder(f"{prop['id']} {shot['id']} wheel_{side}{axle}", (0, 0, -wheel_w / 2), wheel_r, wheel_w, metal_mat, ctx.props, segments=16)
+                    wheel.rotation_euler = (0, math.pi / 2, 0)
+                    wheel.location = (sx, sy, wheel_r)
+                    parts.append(wheel)
+        else:
+            parts.append(box(f"{prop['id']} {shot['id']} body", (0, 0, 0), prop['size'], material(prop.get('mat', 'prop')), ctx.props,
+                             anchor=prop.get('anchor', 'bottom')))
+        for part in parts:
+            part.parent = root
         move = prop.get('move')
         if move:
             prefs.keyframe_new_interpolation_type = 'LINEAR'
@@ -1246,7 +1287,7 @@ def stage_props(shot, props, ctx, prefs, start, end, marks, index):
             if 'yawTo' in move:
                 root.rotation_euler = (0, 0, math.radians(float(move['yawTo'])))
                 root.keyframe_insert('rotation_euler', frame=end)
-        key_visibility([body], prefs, start, end)
+        key_visibility(parts, prefs, start, end)
         placed.append((root, prop))
     return placed
 

@@ -663,7 +663,10 @@ test('drama API imports package, persists variants & storyboards, serves media, 
     assert.match(dramaJs, /resolveShotVoiceInfo/);
     assert.match(dramaJs, /drama-sb-params/);
     // 画面 column click only enlarges the keyframe image; 视频 column opens the clip with a progress bar and nothing else
+    assert.match(dramaJs, /col-wm/);
     assert.match(dramaJs, /col-video/);
+    assert.match(dramaJs, /const SHOW_STORYBOARD_VIDEO = false;/);
+    assert.ok(dramaJs.includes('colspan="${SHOW_STORYBOARD_VIDEO ? 8 : 7}"'));
     assert.match(dramaJs, /openMediaLightbox/);
     assert.match(dramaJs, /drama-lightbox-bar/);
     assert.doesNotMatch(dramaJs, /openStoryboardPreviewModal|openVideoPopup|drama-preview-scrubber|drama-preview-pill/);

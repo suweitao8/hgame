@@ -168,12 +168,12 @@ for (const shot of shotList.filter((s) => !only || only.has(s.id))) {
   const anchor = resolveAnchor(shot, ov, run);
   const identity = anchor ? resolveIdentityAnchor(shot, bindings, anchor, run) : null;
   if (whiteModel) {
-    prompt += '；第一张图是本镜白模，按其机位、构图、透视、比例、遮挡及物件位置生成写实画面。';
+    prompt += '；第一张图是本镜白模，仅按其相机机位、焦距透视、构图层次、比例与遮挡位置关系生成 35mm 实拍画面；彻底丢弃白模的灰色素模质感、平直块面与低模几何折面，全部替换为真实自然的电影材质、岩层肌理、雨雾光影与实拍载具/人物细节。';
     if (master && master.file !== whiteModel) {
-      prompt += `第二张图是本连续场的基准镜「${master.shot.id}」，只参考材质、固定光源、色温与曝光，空间和机位以第一张为准。`;
+      prompt += `第二张图是本连续场的基准镜「${master.shot.id}」，只延续其材质、固定光源、色温与曝光，不要沿用它的机位和构图，空间和机位以第一张为准。`;
     }
     if (anchor && anchor.file !== master?.file && anchor.file !== whiteModel) {
-      prompt += `${master && master.file !== whiteModel ? '第三' : '第二'}张图是紧邻前镜，用于衔接姿态、视线和道具状态。`;
+      prompt += `${master && master.file !== whiteModel ? '第三' : '第二'}张图是紧邻前镜，仅用于衔接姿态、视线、色彩氛围与载具/人物外观，不要照抄它的背景构图和机位。`;
     }
   } else if (master) {
     prompt += `；第一张图是本连续场的基准镜「${master.shot.id}」，沿用其空间地标、实际光源位置、色温和曝光；人物与机位按本镜计划`;

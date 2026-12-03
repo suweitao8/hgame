@@ -59,7 +59,7 @@ node .agents/skills/drama-production/scripts/white-model.mjs export --slug <slug
 | `plane` | `at`, `size [x,y]` | 0.02 厚薄板（水面、苔斑） |
 | `cyl` | `at`, `r`, `h`, `rTop`（圆台 / 圆锥）, `segments` | `at` = 底面圆心 |
 | `sphere` | `at`, `r`（数或 `[rx,ry,rz]`） | `at` = 球心 |
-| `rock` | `at`, `size`, `seed`, `jitter`, `subdiv`, `rot`, `vary` | `at` = 底面中心；顶点抖动的二十面体，岩块用。带 `repeat` 时每份都重新生成：沿 `step` 错位、三轴各自缩放、换朝向、换抖动种子——同样的岩块等距排下去会成格子，当参考图会把这个规整感带给生图；确实要等距复制的（路标石之类）写 `"vary": false` |
+| `rock` | `at`, `size`, `seed`, `jitter`, `subdiv`, `rot`, `smooth`, `vary` | `at` = 底面中心；顶点抖动的二十面体，岩块用（默认 `smooth: true` 平滑着色，避免低模折面污染生图）。带 `repeat` 时每份都重新生成：沿 `step` 错位、三轴各自缩放、换朝向、换抖动种子——同样的岩块等距排下去会成格子，当参考图会把这个规整感带给生图；确实要等距复制的（路标石之类）写 `"vary": false` |
 | `wall` | `from [x,y]`, `to [x,y]`, `h`, `t`, `openings []` | 墙中线两端。`openings`：`{ "kind": "door"｜"window", "at": 距 from 的距离, "w", "h", "sill", "lattice": true, "paper": true, "id", "label" }`；门生成可旋转的铰链（`id` 供摆位时开关） |
 | `room` | `at [x0,y0]`, `size [sx,sy]`, `h`, `t`, `walls { s/e/n/w: [opening] }`, `omit []`, `cutaway []`, `floor`, `ceiling` | 四墙 + 地板（`ceiling: true` 加吊顶，总览 / 俯视隐藏）。`walls` 里开口的 `at` 用**绝对坐标**（南北墙量 x、东西墙量 y）。`omit` 省略某侧墙（共用墙另用 `wall`）；`cutaway` 的墙在总览 / 俯视隐藏（剖面，默认 `["s", "w"]`） |
 | `roof` | `at`, `size`, `h`, `ridge`（`x`｜`y`）, `overhang`, `z` | 人字屋顶，`at` = 屋檐矩形一角 |
@@ -115,14 +115,14 @@ node .agents/skills/drama-production/scripts/white-model.mjs export --slug <slug
         "offset": -0.35                           // 主体落在画面横向的位置：-1 左缘 … 0 居中 … 1 右缘
       },
       "cast": [ { "actor": "CHAR_01", "at": "bed-head", "pose": "sitting", "yaw": -25 }, { "actor": "CHAR_26", "at": "door-inner", "yaw": 162 } ],
-      "props": [ { "id": "PROP_04", "at": [3.0, 1.93, 0.72], "size": [0.38, 0.28, 0.2], "yaw": 162 } ],
+      "props": [ { "id": "PROP_04", "at": [3.0, 1.93, 0.72], "size": [0.38, 0.28, 0.2], "yaw": 162 } ], // 载具可用 "shape": "suv"（size=[宽x,长y,高z]，+Y 为车头）
       "doors": { "inner-door": { "angle": -90 } },                         // 门开启角（度，铰链旋转，正负看俯视）
       "hide": ["courtyard fence"],                                         // 本镜隐藏的布景构件 id
       "without": ["CHAR_26"]                                               // 本镜不出现的场次级默认替身 / 道具
     },
     {
       "id": "S01-06",
-      "camera": { "at": [1.62, -0.39, 1.49], "look": [1.9, 2.6, 0.8], "lens": 22,
+      "camera": { "at": [1.62, -0.39, 1.49], "look": [1.9, 2.6, 0.8], "lens": 22, "roll": 0, // roll 荷兰角（度，可选）
                   "move": { "to": [1.62, -0.72, 1.49], "lookTo": [1.9, 2.6, 0.85] } },   // move = 镜内终点（线性关键帧）
       "axis": [[0.82, 2.6, 0.79], [2.99, 2.04, 1.19]]                        // 可选，缺省取前两名替身头部连线
     }
