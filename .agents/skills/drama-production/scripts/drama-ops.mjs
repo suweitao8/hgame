@@ -22,6 +22,7 @@ import { checkChapterComic, renderComicPairSheet } from '../../../../webasset/li
 import { checkChapterLook } from '../../../../webasset/lib/drama-look-check.mjs';
 import { auditEventPlan } from '../../../../webasset/lib/drama-event-plan.mjs';
 import { auditShotContinuity, shotContinuityText, videoContinuityOptions } from '../../../../webasset/lib/drama-shot-continuity.mjs';
+import { getVoicePreview } from '../../../../webasset/lib/drama-voice-preview.mjs';
 import { requireContinuityApproval, requireSceneContinuityApproval, reviewSceneContinuity, verifyFlowContinuitySource } from '../../../../webasset/lib/drama-continuity-review.mjs';
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -294,6 +295,7 @@ async function cmdAudit(args) {
       longLineShots: shots.filter((s) => s.audioType !== 'silent' && spokenCharCount(s.dialogue) > 20).map((s) => s.id),
     };
 
+    const vp = await getVoicePreview({ projectDir: dir, slug: args.slug, chapterId: Number(args.chapter), project: proj, characters: chars, storyboard: sb });
     report.chapter = {
       chapterId: Number(args.chapter),
       title: sb.title || '',
@@ -309,6 +311,12 @@ async function cmdAudit(args) {
       speechCheck,
       speechScriptRisk,
       speechBudget,
+      voicePreview: {
+        exists: Boolean(vp),
+        upToDate: Boolean(vp?.upToDate),
+        videoUrl: vp?.videoUrl || '',
+      },
+      previewSyncRequired: !vp?.upToDate,
       characters: {
         ready: chChars.filter((x) => x.hasImage).length,
         total: chChars.length,
@@ -582,7 +590,19 @@ async function cmdRegisterShot(args) {
   for (const url of checkUrls) {
     httpChecks.push(await verifyLocalHttp(url));
   }
-  console.log(JSON.stringify({ ok: true, chapterId: Number(args.chapter), shotId: args.shot, registered, frameCheck: frameCheck || null, speechCheck, httpChecks }, null, 2));
+  const proj = readJson(path.join(dir, 'project.json'));
+  const chars = readJson(path.join(dir, 'characters.json'));
+  const vp = await getVoicePreview({ projectDir: dir, slug: args.slug, chapterId: Number(args.chapter), project: proj, characters: chars, storyboard: sb });
+  console.log(JSON.stringify({
+    ok: true,
+    chapterId: Number(args.chapter),
+    shotId: args.shot,
+    registered,
+    frameCheck: frameCheck || null,
+    speechCheck,
+    httpChecks,
+    previewSyncRequired: !vp?.upToDate,
+  }, null, 2));
 }
 
 // 批量入库成片：把 flow-gen 下载到 media/flow-downloads/ 的原件（shot-<章>-<镜号>.mp4）一次入库。

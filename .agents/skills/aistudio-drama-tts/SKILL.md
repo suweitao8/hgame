@@ -18,7 +18,9 @@ description: "Use when a WebAsset 漫剧 needs AI Studio 配音, official Gemini
 
 ## 本地合成预览
 
-运行 [render-preview.py](scripts/render-preview.py) 逐镜对齐配音和原文字幕，按分镜组织场景及整章 MP4，并用 [publish-preview.mjs](scripts/publish-preview.mjs) 发布到 WebAsset。只做一场时传 `--scene <场次ID>`，直接使用正式分镜。默认逐镜约 `-19 LUFS`，保留对白的语气动态。验收以最终 MP4 的音频响度、音画解码、分场顺序和字幕为准。原始 WAV、替换记录与导出视频独立保存。**只要分镜首帧、台词、景别或音色发生更新（包括其它工具改完某场首帧图后），只要音频清单全 `ready` 就必须立刻重渲并发布整章速览，确保页面「▶ 章节预览」与各场「▶ 场景预览」始终可用。**
+运行 [render-preview.py](scripts/render-preview.py) 逐镜对齐配音和原文字幕，按分镜组织场景及整章 MP4，并用 [publish-preview.mjs](scripts/publish-preview.mjs) 发布到 WebAsset。只做一场时传 `--scene <场次ID>`，直接使用正式分镜。默认逐镜约 `-19 LUFS`，保留对白的语气动态。验收以最终 MP4 的音频响度、音画解码、分场顺序和字幕为准。原始 WAV、替换记录与导出视频独立保存。
+
+**强制同步闭环（改分镜 / 改语音必同步预览）**：凡是修改、拆并了场景分镜，或更改了台词/旁白、更新了首帧、替换了配音 WAV，结束前必须执行「`--plan` 检查缺口 → 补齐或重映射缺失/变更镜音频至全员 `ready` → 重跑 `render-preview.py` + `publish-preview.mjs` → 校验 WebAsset 接口 `voicePreview.upToDate === true`」，确保「▶ 章节预览」与所有场次「▶ 场景预览」始终立即可播，绝不把禁用态的「预览待更新」交还给用户。
 
 ## 查询额度
 
