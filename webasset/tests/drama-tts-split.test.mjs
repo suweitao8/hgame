@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { alignSegmentsToLines, findQuietCut } from '../../.agents/skills/aistudio-drama-tts/scripts/split-batch-wav.mjs';
+import { buildTasks, composeTtsStyle, resolveLineVoice } from '../../.agents/skills/aistudio-drama-tts/scripts/aistudio-tts.mjs';
 
 test('alignSegmentsToLines merges intra-line VAD fragments accurately into expected shots', () => {
   const lines = [
@@ -115,4 +116,44 @@ test('alignSegmentsToLines handles 46 shots across ~120 VAD segments quickly and
   assert.equal(res.items.length, 46);
   assert.ok(res.items.every((it) => it.ok && it.matchRatio === 1));
   assert.ok(elapsedMs < 2000, `expected fast DP alignment, took ${elapsedMs}ms`);
+});
+
+test('buildTasks groups narration chapter-wide but keeps non-consecutive character dialogue separate', () => {
+  const lines = [
+    { id: 'S01-01', sceneId: 'SC01', type: 'narration', speaker: '旁白', voice: 'Charon', style: '沉稳', text: 'n1', dialogue: 'n1', out: 'S01-01.wav', skip: false },
+    { id: 'S01-02', sceneId: 'SC01', type: 'dialogue', speaker: '徐知远', voice: 'Schedar', style: '垂暮虚弱', text: 'd1', dialogue: 'd1', out: 'S01-02.wav', skip: false },
+    { id: 'S01-03', sceneId: 'SC01', type: 'dialogue', speaker: '朱家女儿', voice: 'Leda', style: '稚嫩关切', text: 'd2', dialogue: 'd2', out: 'S01-03.wav', skip: false },
+    { id: 'S01-04', sceneId: 'SC01', type: 'dialogue', speaker: '徐知远', voice: 'Schedar', style: '垂暮温和', text: 'd3', dialogue: 'd3', out: 'S01-04.wav', skip: false },
+    { id: 'S01-05', sceneId: 'SC01', type: 'dialogue', speaker: '朱家女儿', voice: 'Leda', style: '稚嫩鼓励', text: 'd4', dialogue: 'd4', out: 'S01-05.wav', skip: false },
+    { id: 'S02-01', sceneId: 'SC02', type: 'narration', speaker: '旁白', voice: 'Charon', style: '沉稳', text: 'n2', dialogue: 'n2', out: 'S02-01.wav', skip: false },
+    { id: 'S05-01', sceneId: 'SC05', type: 'dialogue', speaker: '徐知远', voice: 'Schedar', style: '惊醒呛咳', text: 'd5', dialogue: 'd5', out: 'S05-01.wav', skip: false },
+    { id: 'S05-02', sceneId: 'SC05', type: 'dialogue', speaker: '徐知远', voice: 'Schedar', style: '惊疑低问', text: 'd6', dialogue: 'd6', out: 'S05-02.wav', skip: false },
+    { id: 'S05-03', sceneId: 'SC05', type: 'dialogue', speaker: '金承岳', voice: 'Alnilam', style: '头痛呻吟', text: 'd7', dialogue: 'd7', out: 'S05-03.wav', skip: false },
+    { id: 'S05-03B', sceneId: 'SC05', type: 'dialogue', speaker: '金承岳', voice: 'Alnilam', style: '头痛呻吟', text: 'd8', dialogue: 'd8', out: 'S05-03B.wav', skip: false },
+  ];
+
+  const tasks = buildTasks(lines, { grouped: true, byVoice: true, maxGroup: Infinity });
+  const narrationGroup = tasks.find((t) => t.isGroup && t.type === 'narration');
+  assert.ok(narrationGroup, 'narration should be grouped across scenes');
+  assert.deepEqual(narrationGroup.children.map((c) => c.id), ['S01-01', 'S02-01']);
+
+  const dialogueTasks = tasks.filter((t) => t.type !== 'narration');
+  assert.deepEqual(
+    dialogueTasks.map((t) => (t.isGroup ? t.children.map((c) => c.id) : [t.id])),
+    [['S01-02'], ['S01-03'], ['S01-04'], ['S01-05'], ['S05-01'], ['S05-02'], ['S05-03', 'S05-03B']],
+  );
+});
+
+test('resolveLineVoice and composeTtsStyle prefer shot/override emotional styles for dialogue', () => {
+  const project = { defaultNarratorVoice: 'Charon', narratorVoiceStyle: '解说基线' };
+  const characters = [{ id: 'CHAR_01', name: '徐知远', voiceId: 'Schedar', voiceStyle: '通用角色风格' }];
+  const resolved = resolveLineVoice(
+    { id: 'S01-02', audioType: 'dialogue', speaker: '徐知远' },
+    { project, characters, styleOverrides: { 'S01-02': '垂暮极度虚弱沙哑' } },
+  );
+  assert.equal(resolved.voice, 'Schedar');
+  assert.equal(resolved.style, '垂暮极度虚弱沙哑');
+  const fullStyle = composeTtsStyle({ type: 'dialogue', style: resolved.style });
+  assert.ok(!fullStyle.includes('不要加多余的语气词'));
+  assert.ok(fullStyle.includes('垂暮极度虚弱沙哑'));
 });
