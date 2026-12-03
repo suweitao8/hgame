@@ -578,7 +578,6 @@ async function ensureFlowVoices() {
     if (Array.isArray(data?.voices)) {
       state.flowVoices = data.voices;
       if (state.subtab === 'characters' && state.bundle) renderCharactersStage();
-      else if (state.subtab === 'storyboard' && state.storyboard && !activeLightboxCleanup) renderStoryboardStage();
     }
   } catch {
     // Ignore optional voice list fetch failure
@@ -1516,39 +1515,6 @@ function formatClock(sec) {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
-function resolveShotVoiceInfo(shot) {
-  const project = state.bundle?.project || {};
-  const characters = state.bundle?.characters || [];
-  const audioType = shot?.audioType || 'silent';
-  if (audioType === 'silent') return null;
-
-  let voiceId = '';
-  let voiceStyle = '';
-  if (audioType === 'narration') {
-    voiceId = String(project.defaultNarratorVoice || '').trim();
-    voiceStyle = String(project.narratorVoiceStyle || '').trim();
-  } else {
-    const speakerName = String(shot?.speaker || '').trim();
-    let ch = speakerName
-      ? characters.find((c) => c.name === speakerName || (c.aliases || []).includes(speakerName))
-      : null;
-    if (!ch && Array.isArray(shot?.characterIds) && shot.characterIds.length > 0) {
-      const first = shot.characterIds[0];
-      const cid = typeof first === 'string' ? first : first?.characterId;
-      ch = characters.find((c) => c.id === cid);
-    }
-    voiceId = String(ch?.voiceId || '').trim();
-    voiceStyle = String(ch?.voiceStyle || '').trim();
-  }
-  if (!voiceId) return null;
-  const meta = state.flowVoices.find((item) => item.id === voiceId);
-  return {
-    voiceId,
-    label: meta ? `${voiceId} · ${meta.traitZh}` : voiceId,
-    style: voiceStyle,
-  };
-}
-
 let activeLightboxCleanup = null;
 let lightboxPlaybackRate = 1;
 
@@ -1887,7 +1853,6 @@ function sceneRowHtml(group, collapsed) {
 }
 
 function renderStoryboardStage() {
-  void ensureFlowVoices();
   const shots = state.storyboard?.shots || [];
   if (shots.length === 0) {
     stageBody.innerHTML = '<div class="hgame-empty">暂无分镜</div>';
@@ -1908,7 +1873,6 @@ function renderStoryboardStage() {
     const sceneInfo = sceneInfoByShot[idx];
     const charInfos = resolveShotCharactersInfo(sh);
     const propInfos = resolveShotPropsInfo(sh);
-    const voiceInfo = resolveShotVoiceInfo(sh);
     // 白模与画面列：自动带章节 updatedAt 版本参数，避免改图后浏览器缓存旧图
     const wmMedia = sh.whiteModelUrl
       ? `<img src="${esc(mediaBust(sh.whiteModelUrl))}" alt="白模 ${idx + 1}">`
@@ -1961,7 +1925,6 @@ function renderStoryboardStage() {
       <td class="col-visual"><div class="drama-sb-visual">${esc(sh.visual || '—')}</div></td>
       <td class="col-audio">
         <div class="drama-sb-audio-box">
-          ${voiceInfo ? `<div class="drama-voice-row"><span class="drama-voice-tag" title="${esc(voiceInfo.style || voiceInfo.label)}">${esc(voiceInfo.label)}</span></div>` : ''}
           ${audioHtml}
         </div>
       </td>

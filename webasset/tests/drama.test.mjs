@@ -725,9 +725,9 @@ test('drama API imports package, persists variants & storyboards, serves media, 
     const badFile = await fetch(`${baseUrl}/files/drama/test-drama/../../package.json`);
     assert.ok(badFile.status === 403 || badFile.status === 404);
 
-    // 8. Frontend script exposes voice tags, name-only entity chips, no params column, and the bare media lightbox
+    // 8. Frontend script omits storyboard voice badges, uses name-only entity chips, no params column, and the bare media lightbox
     const dramaJs = await (await fetch(`${baseUrl}/js/hgame-drama.js`)).text();
-    assert.match(dramaJs, /resolveShotVoiceInfo/);
+    assert.doesNotMatch(dramaJs, /drama-voice-tag|resolveShotVoiceInfo/);
     assert.doesNotMatch(dramaJs, /drama-sb-params|col-params/);
     // 画面 column click only enlarges the keyframe image; 视频 column opens the clip with a progress bar and nothing else
     assert.match(dramaJs, /col-wm/);

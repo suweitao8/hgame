@@ -3995,18 +3995,6 @@ button { color: inherit; }
   height: 34px;
   font-size: 14px;
 }
-.drama-voice-row {
-  margin-bottom: 4px;
-}
-.drama-voice-tag {
-  display: inline-block;
-  padding: 1px 6px;
-  border-radius: 4px;
-  background: rgba(154, 212, 245, .12);
-  border: 1px solid rgba(154, 212, 245, .32);
-  color: #9ad4f5;
-  font-size: 11px;
-}
 .drama-preview-backdrop {
   position: fixed;
   inset: 0;
