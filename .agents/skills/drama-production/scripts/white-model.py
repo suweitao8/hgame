@@ -119,12 +119,12 @@ ACTOR_COLOR_KEYS = list(ACTOR_COLORS.keys())
 
 BUILD_PRESETS = {
     'average': {'head_scale': 1.00, 'shoulder_w': 1.00, 'waist_w': 1.00, 'hip_w': 1.00, 'chest_d': 1.00, 'limb_scale': 1.00},
-    'male': {'head_scale': 1.00, 'shoulder_w': 1.06, 'waist_w': 0.98, 'hip_w': 0.96, 'chest_d': 1.04, 'limb_scale': 1.04},
-    'female': {'head_scale': 0.96, 'shoulder_w': 0.78, 'waist_w': 0.72, 'hip_w': 1.06, 'chest_d': 0.88, 'limb_scale': 0.84},
-    'slim': {'head_scale': 0.96, 'shoulder_w': 0.84, 'waist_w': 0.78, 'hip_w': 0.88, 'chest_d': 0.86, 'limb_scale': 0.84},
-    'child': {'head_scale': 1.24, 'shoulder_w': 0.76, 'waist_w': 0.86, 'hip_w': 0.84, 'chest_d': 0.86, 'limb_scale': 0.82},
-    'elder': {'head_scale': 0.98, 'shoulder_w': 0.86, 'waist_w': 0.94, 'hip_w': 0.92, 'chest_d': 0.90, 'limb_scale': 0.88},
-    'broad': {'head_scale': 0.98, 'shoulder_w': 1.22, 'waist_w': 1.12, 'hip_w': 1.08, 'chest_d': 1.18, 'limb_scale': 1.16},
+    'male': {'head_scale': 0.98, 'shoulder_w': 1.05, 'waist_w': 0.98, 'hip_w': 0.96, 'chest_d': 1.04, 'limb_scale': 1.04},
+    'female': {'head_scale': 0.96, 'shoulder_w': 0.86, 'waist_w': 0.78, 'hip_w': 1.04, 'chest_d': 0.88, 'limb_scale': 0.86},
+    'slim': {'head_scale': 0.96, 'shoulder_w': 0.88, 'waist_w': 0.82, 'hip_w': 0.90, 'chest_d': 0.86, 'limb_scale': 0.86},
+    'child': {'head_scale': 1.20, 'shoulder_w': 0.84, 'waist_w': 0.90, 'hip_w': 0.88, 'chest_d': 0.88, 'limb_scale': 0.84},
+    'elder': {'head_scale': 0.98, 'shoulder_w': 0.90, 'waist_w': 0.96, 'hip_w': 0.94, 'chest_d': 0.92, 'limb_scale': 0.88},
+    'broad': {'head_scale': 0.98, 'shoulder_w': 1.14, 'waist_w': 1.08, 'hip_w': 1.04, 'chest_d': 1.14, 'limb_scale': 1.12},
 }
 
 TEMPLATE_ASPECTS = {
@@ -1034,86 +1034,94 @@ def mannequin(actor, spec, at, pose, yaw, ctx, suffix, gesture=None):
     root['wm_height'] = H
     root['wm_pose'] = pose
 
-    # 统一在「脚底为 0、头朝 +Z、脸朝 +X」局部原型系内定义关键点，再按 pose 映射至输出坐标
+    # 统一在「脚底为 0、头朝 +Z、脸朝 +X」局部原型系内定义关键点（对齐 Anim58 / Synty Polygon 人形比例）
     hs = b['head_scale']
-    sw = 0.195 * b['shoulder_w'] * H
-    ww = 0.125 * b['waist_w'] * H
-    hw = 0.140 * b['hip_w'] * H
-    cd = 0.105 * b['chest_d'] * H
-    wd = 0.085 * H
-    hip_y = 0.082 * b['hip_w'] * H
+    ls = b.get('limb_scale', 1.0)
+    sw = 0.114 * b['shoulder_w'] * H
+    cw = 0.104 * b['shoulder_w'] * H
+    ww = 0.088 * b['waist_w'] * H
+    hw = 0.098 * b['hip_w'] * H
+    cd = 0.082 * b['chest_d'] * H
+    wd = 0.072 * H
+    nw = 0.044 * ls * H
+    nd = 0.046 * ls * H
+    hip_y = 0.056 * b['hip_w'] * H
 
     if pose == 'sitting':
         # sitting：at 为坐面（z=0 对应臀部坐面），头与胸上移，大腿前伸，小腿垂于坐面以下
-        pelvis_b, pelvis_t = Vector((0.0, 0.0, 0.00 * H)), Vector((0.0, 0.0, 0.11 * H))
-        chest_b, chest_t = pelvis_t, Vector((0.0, 0.0, 0.40 * H))
-        neck_t = Vector((0.0, 0.0, 0.44 * H))
-        head_c = Vector((0.01 * H, 0.0, 0.515 * H))
-        sh_l, sh_r = Vector((0.0, sw, 0.38 * H)), Vector((0.0, -sw, 0.38 * H))
-        hip_l, hip_r = Vector((0.02 * H, hip_y, 0.05 * H)), Vector((0.02 * H, -hip_y, 0.05 * H))
-        knee_l, knee_r = Vector((0.23 * H, hip_y, 0.05 * H)), Vector((0.23 * H, -hip_y, 0.05 * H))
-        ank_l, ank_r = Vector((0.23 * H, hip_y, -0.36 * H)), Vector((0.23 * H, -hip_y, -0.36 * H))
-        toe_off = Vector((0.09 * H, 0.0, -0.02 * H))
+        pelvis_b, pelvis_t = Vector((0.0, 0.0, 0.00 * H)), Vector((0.0, 0.0, 0.09 * H))
+        chest_b, chest_t = pelvis_t, Vector((0.0, 0.0, 0.30 * H))
+        collar_t = Vector((0.0, 0.0, 0.355 * H))
+        neck_t = Vector((0.0, 0.0, 0.395 * H))
+        head_c = Vector((0.01 * H, 0.0, 0.46 * H))
+        sh_l, sh_r = Vector((0.0, sw, 0.308 * H)), Vector((0.0, -sw, 0.308 * H))
+        hip_l, hip_r = Vector((0.015 * H, hip_y, 0.045 * H)), Vector((0.015 * H, -hip_y, 0.045 * H))
+        knee_l, knee_r = Vector((0.21 * H, hip_y * 1.05, 0.045 * H)), Vector((0.21 * H, -hip_y * 1.05, 0.045 * H))
+        ank_l, ank_r = Vector((0.21 * H, hip_y, -0.35 * H)), Vector((0.21 * H, -hip_y, -0.35 * H))
+        toe_off = Vector((0.075 * H, 0.0, -0.022 * H))
     elif pose == 'crouching':
-        pelvis_b, pelvis_t = Vector((-0.05 * H, 0.0, 0.30 * H)), Vector((-0.02 * H, 0.0, 0.40 * H))
-        chest_b, chest_t = pelvis_t, Vector((0.06 * H, 0.0, 0.64 * H))
+        pelvis_b, pelvis_t = Vector((-0.04 * H, 0.0, 0.30 * H)), Vector((-0.01 * H, 0.0, 0.39 * H))
+        chest_b, chest_t = pelvis_t, Vector((0.06 * H, 0.0, 0.59 * H))
+        collar_t = Vector((0.075 * H, 0.0, 0.64 * H))
         neck_t = Vector((0.08 * H, 0.0, 0.68 * H))
-        head_c = Vector((0.10 * H, 0.0, 0.75 * H))
-        sh_l, sh_r = Vector((0.05 * H, sw, 0.62 * H)), Vector((0.05 * H, -sw, 0.62 * H))
-        hip_l, hip_r = Vector((-0.04 * H, hip_y, 0.32 * H)), Vector((-0.04 * H, -hip_y, 0.32 * H))
-        knee_l, knee_r = Vector((0.16 * H, hip_y * 1.15, 0.21 * H)), Vector((0.16 * H, -hip_y * 1.15, 0.21 * H))
-        ank_l, ank_r = Vector((0.0, hip_y, 0.03 * H)), Vector((0.0, -hip_y, 0.03 * H))
-        toe_off = Vector((0.09 * H, 0.0, -0.015 * H))
+        head_c = Vector((0.095 * H, 0.0, 0.745 * H))
+        sh_l, sh_r = Vector((0.055 * H, sw, 0.595 * H)), Vector((0.055 * H, -sw, 0.595 * H))
+        hip_l, hip_r = Vector((-0.03 * H, hip_y, 0.32 * H)), Vector((-0.03 * H, -hip_y, 0.32 * H))
+        knee_l, knee_r = Vector((0.15 * H, hip_y * 1.18, 0.215 * H)), Vector((0.15 * H, -hip_y * 1.18, 0.215 * H))
+        ank_l, ank_r = Vector((0.0, hip_y, 0.04 * H)), Vector((0.0, -hip_y, 0.04 * H))
+        toe_off = Vector((0.075 * H, 0.0, -0.022 * H))
     else:
         # standing 与 lying 共用直立人体拓扑，lying 通过坐标映射倒向 +X、脸朝 +Z
         lean = 0.02 * H if build_name == 'elder' else 0.0
-        pelvis_b, pelvis_t = Vector((0.0, 0.0, 0.48 * H)), Vector((0.0, 0.0, 0.56 * H))
-        chest_b, chest_t = pelvis_t, Vector((lean, 0.0, 0.83 * H))
-        neck_t = Vector((lean * 1.2, 0.0, 0.87 * H))
-        head_c = Vector((lean * 1.3 + 0.01 * H, 0.0, 0.945 * H))
-        sh_l, sh_r = Vector((lean, sw, 0.81 * H)), Vector((lean, -sw, 0.81 * H))
-        hip_l, hip_r = Vector((0.0, hip_y, 0.50 * H)), Vector((0.0, -hip_y, 0.50 * H))
-        knee_l, knee_r = Vector((0.02 * H, hip_y, 0.27 * H)), Vector((0.02 * H, -hip_y, 0.27 * H))
-        ank_l, ank_r = Vector((0.0, hip_y, 0.04 * H)), Vector((0.0, -hip_y, 0.04 * H))
-        toe_off = Vector((0.09 * H, 0.0, -0.02 * H))
+        pelvis_b, pelvis_t = Vector((0.0, 0.0, 0.47 * H)), Vector((0.0, 0.0, 0.56 * H))
+        chest_b, chest_t = pelvis_t, Vector((lean, 0.0, 0.765 * H))
+        collar_t = Vector((lean * 1.15, 0.0, 0.818 * H))
+        neck_t = Vector((lean * 1.2, 0.0, 0.858 * H))
+        head_c = Vector((lean * 1.25 + 0.008 * H, 0.0, 0.922 * H))
+        sh_l, sh_r = Vector((lean, sw, 0.775 * H)), Vector((lean, -sw, 0.775 * H))
+        hip_l, hip_r = Vector((0.0, hip_y, 0.49 * H)), Vector((0.0, -hip_y, 0.49 * H))
+        knee_l, knee_r = Vector((0.015 * H, hip_y, 0.275 * H)), Vector((0.015 * H, -hip_y, 0.275 * H))
+        ank_l, ank_r = Vector((0.0, hip_y, 0.045 * H)), Vector((0.0, -hip_y, 0.045 * H))
+        toe_off = Vector((0.075 * H, 0.0, -0.022 * H))
 
     # 手臂姿态（gesture）：rest 自然微曲 / hold 双手胸前托举 / raise 右手前举遮挡
     g = str(gesture or 'rest').lower()
     if g == 'hold':
-        elb_l = sh_l + Vector((0.08 * H, 0.03 * H, -0.15 * H))
-        elb_r = sh_r + Vector((0.08 * H, -0.03 * H, -0.15 * H))
-        hand_l = sh_l + Vector((0.23 * H, -0.09 * H, -0.13 * H))
-        hand_r = sh_r + Vector((0.23 * H, 0.09 * H, -0.13 * H))
+        elb_l = sh_l + Vector((0.07 * H, 0.02 * H, -0.15 * H))
+        elb_r = sh_r + Vector((0.07 * H, -0.02 * H, -0.15 * H))
+        hand_l = sh_l + Vector((0.21 * H, -0.06 * H, -0.13 * H))
+        hand_r = sh_r + Vector((0.21 * H, 0.06 * H, -0.13 * H))
     elif g == 'raise':
-        elb_l = sh_l + Vector((0.02 * H, 0.03 * H, -0.16 * H))
-        hand_l = elb_l + Vector((0.06 * H, -0.01 * H, -0.15 * H))
+        elb_l = sh_l + Vector((-0.015 * H, 0.022 * H, -0.155 * H))
+        hand_l = elb_l + Vector((0.045 * H, -0.006 * H, -0.155 * H))
         elb_r = sh_r + Vector((0.14 * H, -0.02 * H, -0.03 * H))
-        hand_r = elb_r + Vector((0.08 * H, 0.08 * H, 0.14 * H))
+        hand_r = elb_r + Vector((0.08 * H, 0.05 * H, 0.14 * H))
     else:
-        elb_l = sh_l + Vector((-0.02 * H, 0.03 * H, -0.16 * H))
-        elb_r = sh_r + Vector((-0.02 * H, -0.03 * H, -0.16 * H))
-        hand_l = elb_l + Vector((0.06 * H, -0.01 * H, -0.15 * H))
-        hand_r = elb_r + Vector((0.06 * H, 0.01 * H, -0.15 * H))
+        elb_l = sh_l + Vector((-0.015 * H, 0.022 * H, -0.155 * H))
+        elb_r = sh_r + Vector((-0.015 * H, -0.022 * H, -0.155 * H))
+        hand_l = elb_l + Vector((0.045 * H, -0.006 * H, -0.155 * H))
+        hand_r = elb_r + Vector((0.045 * H, 0.006 * H, -0.155 * H))
 
     is_lying = pose == 'lying'
 
     def X(p):
         p = Vector(p)
-        return Vector((p.z, p.y, p.x + 0.105 * H)) if is_lying else p
+        return Vector((p.z, p.y, p.x + 0.095 * H)) if is_lying else p
 
     def V(dx, dy, dz):
         return Vector((dz, dy, dx)) if is_lying else Vector((dx, dy, dz))
 
     objs = []
-    # 1. 骨盆 & 上胸（梯形切面棱柱：上宽下窄，上下半身双色区分）
+    # 1. 骨盆 + 胸廓 + 斜方肌肩斜坡领口
     objs.append(ring_prism(f'{actor} {suffix} pelvis', X(pelvis_b), V(wd, 0, 0), V(0, hw, 0),
-                           X(pelvis_t), V(wd * 0.95, 0, 0), V(0, ww, 0), dark_mat, ctx.cast))
-    objs.append(ring_prism(f'{actor} {suffix} torso', X(chest_b), V(wd * 0.95, 0, 0), V(0, ww, 0),
-                           X(chest_t), V(cd, 0, 0), V(0, sw * 0.92, 0), body_mat, ctx.cast))
+                           X(pelvis_t), V(wd * 0.94, 0, 0), V(0, ww, 0), dark_mat, ctx.cast))
+    objs.append(ring_prism(f'{actor} {suffix} torso', X(chest_b), V(wd * 0.94, 0, 0), V(0, ww, 0),
+                           X(chest_t), V(cd, 0, 0), V(0, cw, 0), body_mat, ctx.cast))
+    objs.append(ring_prism(f'{actor} {suffix} collar', X(chest_t), V(cd, 0, 0), V(0, cw, 0),
+                           X(collar_t), V(nd, 0, 0), V(0, nw, 0), body_mat, ctx.cast))
     # 2. 颈部 & 头部（削面椭球：正面三角形直接涂浅色面部材质标示朝向，表面平整无凸块）
-    ls = b.get('limb_scale', 1.0)
-    objs.append(limb_segment(f'{actor} {suffix} neck', X(chest_t), X(neck_t), 0.044 * ls * H, 0.037 * ls * H, body_mat, ctx.cast))
-    hr = [0.068 * hs * H, 0.060 * hs * H, 0.082 * hs * H]
+    objs.append(limb_segment(f'{actor} {suffix} neck', X(collar_t), X(neck_t), 0.033 * ls * H, 0.029 * ls * H, body_mat, ctx.cast))
+    hr = [0.062 * hs * H, 0.055 * hs * H, 0.074 * hs * H]
     head_rot = (0.0, math.pi / 2, 0.0) if is_lying else None
     head_origin = X(head_c)
     head_ob = ellipsoid(f'{actor} {suffix} head', head_origin, hr, body_mat, ctx.cast, subdiv=2, smooth=False, rot=head_rot)
@@ -1127,19 +1135,19 @@ def mannequin(actor, spec, at, pose, yaw, ctx, suffix, gesture=None):
 
     # 3. 手臂与手掌（肩球 + 大臂 + 肘球 + 小臂 + 手掌）
     for tag, sh, elb, hd in (('l', sh_l, elb_l, hand_l), ('r', sh_r, elb_r, hand_r)):
-        objs.append(ellipsoid(f'{actor} {suffix} sh_{tag}', X(sh), [0.043 * ls * H] * 3, body_mat, ctx.cast, subdiv=1, smooth=False))
-        objs.append(limb_segment(f'{actor} {suffix} uarm_{tag}', X(sh), X(elb), 0.037 * ls * H, 0.030 * ls * H, body_mat, ctx.cast))
-        objs.append(ellipsoid(f'{actor} {suffix} elb_{tag}', X(elb), [0.030 * ls * H] * 3, dark_mat, ctx.cast, subdiv=1, smooth=False))
-        objs.append(limb_segment(f'{actor} {suffix} larm_{tag}', X(elb), X(hd), 0.029 * ls * H, 0.022 * ls * H, body_mat, ctx.cast))
-        objs.append(ellipsoid(f'{actor} {suffix} hand_{tag}', X(hd), [0.030 * ls * H, 0.017 * ls * H, 0.040 * ls * H] if not is_lying else [0.040 * ls * H, 0.017 * ls * H, 0.030 * ls * H], face_mat, ctx.cast, subdiv=1, smooth=False))
+        objs.append(ellipsoid(f'{actor} {suffix} sh_{tag}', X(sh), [0.032 * ls * H] * 3, body_mat, ctx.cast, subdiv=1, smooth=False))
+        objs.append(limb_segment(f'{actor} {suffix} uarm_{tag}', X(sh), X(elb), 0.029 * ls * H, 0.025 * ls * H, body_mat, ctx.cast))
+        objs.append(ellipsoid(f'{actor} {suffix} elb_{tag}', X(elb), [0.025 * ls * H] * 3, dark_mat, ctx.cast, subdiv=1, smooth=False))
+        objs.append(limb_segment(f'{actor} {suffix} larm_{tag}', X(elb), X(hd), 0.024 * ls * H, 0.019 * ls * H, body_mat, ctx.cast))
+        objs.append(ellipsoid(f'{actor} {suffix} hand_{tag}', X(hd), [0.024 * ls * H, 0.014 * ls * H, 0.036 * ls * H] if not is_lying else [0.036 * ls * H, 0.014 * ls * H, 0.024 * ls * H], face_mat, ctx.cast, subdiv=1, smooth=False))
 
     # 4. 下肢与脚掌（髋 + 大腿 + 膝球 + 小腿 + 脚）
     for tag, hp, kn, ak in (('l', hip_l, knee_l, ank_l), ('r', hip_r, knee_r, ank_r)):
-        objs.append(limb_segment(f'{actor} {suffix} thigh_{tag}', X(hp), X(kn), 0.060 * ls * H, 0.044 * ls * H, dark_mat, ctx.cast))
-        objs.append(ellipsoid(f'{actor} {suffix} knee_{tag}', X(kn), [0.043 * ls * H] * 3, dark_mat, ctx.cast, subdiv=1, smooth=False))
-        objs.append(limb_segment(f'{actor} {suffix} shin_{tag}', X(kn), X(ak), 0.042 * ls * H, 0.029 * ls * H, dark_mat, ctx.cast))
-        objs.append(limb_segment(f'{actor} {suffix} foot_{tag}', X(ak + Vector((-0.02 * H, 0, -0.02 * H))), X(ak + toe_off),
-                                 0.033 * ls * H, 0.025 * ls * H, dark_mat, ctx.cast, segments=6))
+        objs.append(limb_segment(f'{actor} {suffix} thigh_{tag}', X(hp), X(kn), 0.046 * ls * H, 0.035 * ls * H, dark_mat, ctx.cast))
+        objs.append(ellipsoid(f'{actor} {suffix} knee_{tag}', X(kn), [0.034 * ls * H] * 3, dark_mat, ctx.cast, subdiv=1, smooth=False))
+        objs.append(limb_segment(f'{actor} {suffix} shin_{tag}', X(kn), X(ak), 0.034 * ls * H, 0.024 * ls * H, dark_mat, ctx.cast))
+        objs.append(limb_segment(f'{actor} {suffix} foot_{tag}', X(ak + Vector((-0.02 * H, 0, -0.022 * H))), X(ak + toe_off),
+                                 0.026 * ls * H, 0.021 * ls * H, dark_mat, ctx.cast, segments=6))
 
     for ob in objs:
         ob.parent = root

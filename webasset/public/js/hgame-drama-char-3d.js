@@ -18,12 +18,12 @@ const ACTOR_COLORS = {
 
 const BUILD_PRESETS = {
   average: { head: 1.00, sh: 1.00, waist: 1.00, hip: 1.00, chestD: 1.00, limb: 1.00 },
-  male: { head: 1.00, sh: 1.06, waist: 0.98, hip: 0.96, chestD: 1.04, limb: 1.04 },
-  female: { head: 0.96, sh: 0.78, waist: 0.72, hip: 1.06, chestD: 0.88, limb: 0.84 },
-  slim: { head: 0.96, sh: 0.84, waist: 0.78, hip: 0.88, chestD: 0.86, limb: 0.84 },
-  child: { head: 1.24, sh: 0.76, waist: 0.86, hip: 0.84, chestD: 0.86, limb: 0.82 },
-  elder: { head: 0.98, sh: 0.86, waist: 0.94, hip: 0.92, chestD: 0.90, limb: 0.88 },
-  broad: { head: 0.98, sh: 1.22, waist: 1.12, hip: 1.08, chestD: 1.18, limb: 1.16 },
+  male: { head: 0.98, sh: 1.05, waist: 0.98, hip: 0.96, chestD: 1.04, limb: 1.04 },
+  female: { head: 0.96, sh: 0.86, waist: 0.78, hip: 1.04, chestD: 0.88, limb: 0.86 },
+  slim: { head: 0.96, sh: 0.88, waist: 0.82, hip: 0.90, chestD: 0.86, limb: 0.86 },
+  child: { head: 1.20, sh: 0.84, waist: 0.90, hip: 0.88, chestD: 0.88, limb: 0.84 },
+  elder: { head: 0.98, sh: 0.90, waist: 0.96, hip: 0.94, chestD: 0.92, limb: 0.88 },
+  broad: { head: 0.98, sh: 1.14, waist: 1.08, hip: 1.04, chestD: 1.14, limb: 1.12 },
 };
 
 const TEMPLATE_ASPECTS = {
@@ -260,77 +260,85 @@ function buildHumanoid(spec, pose) {
   const b = BUILD_PRESETS[buildKey] || BUILD_PRESETS.average;
   const mats = makeMaterials(spec?.color || 'blue');
 
-  const sw = 0.195 * b.sh * H;
-  const ww = 0.125 * b.waist * H;
-  const hw = 0.140 * b.hip * H;
-  const cd = 0.105 * b.chestD * H;
-  const wd = 0.085 * H;
-  const hipY = 0.082 * b.hip * H;
+  // 对齐 Unreal Anim58 / Synty Polygon 人形比例：肩关节半宽 ~0.114H、斜方肌领口、髋关节半宽 ~0.056H
+  const sw = 0.114 * b.sh * H;
+  const cw = 0.104 * b.sh * H;
+  const ww = 0.088 * b.waist * H;
+  const hw = 0.098 * b.hip * H;
+  const cd = 0.082 * b.chestD * H;
+  const wd = 0.072 * H;
+  const nw = 0.044 * b.limb * H;
+  const nd = 0.046 * b.limb * H;
+  const hipY = 0.056 * b.hip * H;
   const lean = buildKey === 'elder' ? 0.02 * H : 0;
 
   let p;
   if (pose === 'sitting') {
     p = {
-      pelvisB: vB(0, 0, 0), pelvisT: vB(0, 0, 0.11 * H), chestT: vB(0, 0, 0.40 * H),
-      neckT: vB(0, 0, 0.44 * H), headC: vB(0.01 * H, 0, 0.515 * H),
-      shL: vB(0, sw, 0.38 * H), shR: vB(0, -sw, 0.38 * H),
-      hipL: vB(0.02 * H, hipY, 0.05 * H), hipR: vB(0.02 * H, -hipY, 0.05 * H),
-      kneeL: vB(0.23 * H, hipY, 0.05 * H), kneeR: vB(0.23 * H, -hipY, 0.05 * H),
-      ankL: vB(0.23 * H, hipY, -0.36 * H), ankR: vB(0.23 * H, -hipY, -0.36 * H),
+      pelvisB: vB(0, 0, 0), pelvisT: vB(0, 0, 0.09 * H),
+      chestT: vB(0, 0, 0.30 * H), collarT: vB(0, 0, 0.355 * H),
+      neckT: vB(0, 0, 0.395 * H), headC: vB(0.01 * H, 0, 0.46 * H),
+      shL: vB(0, sw, 0.308 * H), shR: vB(0, -sw, 0.308 * H),
+      hipL: vB(0.015 * H, hipY, 0.045 * H), hipR: vB(0.015 * H, -hipY, 0.045 * H),
+      kneeL: vB(0.21 * H, hipY * 1.05, 0.045 * H), kneeR: vB(0.21 * H, -hipY * 1.05, 0.045 * H),
+      ankL: vB(0.21 * H, hipY, -0.35 * H), ankR: vB(0.21 * H, -hipY, -0.35 * H),
     };
   } else if (pose === 'crouching') {
     p = {
-      pelvisB: vB(-0.05 * H, 0, 0.30 * H), pelvisT: vB(-0.02 * H, 0, 0.40 * H), chestT: vB(0.06 * H, 0, 0.64 * H),
-      neckT: vB(0.08 * H, 0, 0.68 * H), headC: vB(0.10 * H, 0, 0.75 * H),
-      shL: vB(0.05 * H, sw, 0.62 * H), shR: vB(0.05 * H, -sw, 0.62 * H),
-      hipL: vB(-0.04 * H, hipY, 0.32 * H), hipR: vB(-0.04 * H, -hipY, 0.32 * H),
-      kneeL: vB(0.16 * H, hipY * 1.15, 0.21 * H), kneeR: vB(0.16 * H, -hipY * 1.15, 0.21 * H),
-      ankL: vB(0, hipY, 0.03 * H), ankR: vB(0, -hipY, 0.03 * H),
+      pelvisB: vB(-0.04 * H, 0, 0.30 * H), pelvisT: vB(-0.01 * H, 0, 0.39 * H),
+      chestT: vB(0.06 * H, 0, 0.59 * H), collarT: vB(0.075 * H, 0, 0.64 * H),
+      neckT: vB(0.08 * H, 0, 0.68 * H), headC: vB(0.095 * H, 0, 0.745 * H),
+      shL: vB(0.055 * H, sw, 0.595 * H), shR: vB(0.055 * H, -sw, 0.595 * H),
+      hipL: vB(-0.03 * H, hipY, 0.32 * H), hipR: vB(-0.03 * H, -hipY, 0.32 * H),
+      kneeL: vB(0.15 * H, hipY * 1.18, 0.215 * H), kneeR: vB(0.15 * H, -hipY * 1.18, 0.215 * H),
+      ankL: vB(0, hipY, 0.04 * H), ankR: vB(0, -hipY, 0.04 * H),
     };
   } else {
     p = {
-      pelvisB: vB(0, 0, 0.48 * H), pelvisT: vB(0, 0, 0.56 * H), chestT: vB(lean, 0, 0.83 * H),
-      neckT: vB(lean * 1.2, 0, 0.87 * H), headC: vB(lean * 1.3 + 0.01 * H, 0, 0.945 * H),
-      shL: vB(lean, sw, 0.81 * H), shR: vB(lean, -sw, 0.81 * H),
-      hipL: vB(0, hipY, 0.50 * H), hipR: vB(0, -hipY, 0.50 * H),
-      kneeL: vB(0.02 * H, hipY, 0.27 * H), kneeR: vB(0.02 * H, -hipY, 0.27 * H),
-      ankL: vB(0, hipY, 0.04 * H), ankR: vB(0, -hipY, 0.04 * H),
+      pelvisB: vB(0, 0, 0.47 * H), pelvisT: vB(0, 0, 0.56 * H),
+      chestT: vB(lean, 0, 0.765 * H), collarT: vB(lean * 1.15, 0, 0.818 * H),
+      neckT: vB(lean * 1.2, 0, 0.858 * H), headC: vB(lean * 1.25 + 0.008 * H, 0, 0.922 * H),
+      shL: vB(lean, sw, 0.775 * H), shR: vB(lean, -sw, 0.775 * H),
+      hipL: vB(0, hipY, 0.49 * H), hipR: vB(0, -hipY, 0.49 * H),
+      kneeL: vB(0.015 * H, hipY, 0.275 * H), kneeR: vB(0.015 * H, -hipY, 0.275 * H),
+      ankL: vB(0, hipY, 0.045 * H), ankR: vB(0, -hipY, 0.045 * H),
     };
   }
 
   const isLying = pose === 'lying';
-  const X = (pt) => (isLying ? new THREE.Vector3(pt.x, pt.z + 0.105 * H, pt.y) : pt);
+  const X = (pt) => (isLying ? new THREE.Vector3(pt.x, pt.z + 0.095 * H, pt.y) : pt);
   const V = (x, y, z) => (isLying ? new THREE.Vector3(x, z, y) : new THREE.Vector3(x, y, z));
 
-  addRingPrism(group, X(p.pelvisB), V(hw, 0, 0), V(0, 0, wd), X(p.pelvisT), V(ww, 0, 0), V(0, 0, wd * 0.95), mats.dark);
-  addRingPrism(group, X(p.pelvisT), V(ww, 0, 0), V(0, 0, wd * 0.95), X(p.chestT), V(sw * 0.92, 0, 0), V(0, 0, cd), mats.body);
-  addLimb(group, X(p.chestT), X(p.neckT), 0.044 * b.limb * H, 0.037 * b.limb * H, mats.body);
+  addRingPrism(group, X(p.pelvisB), V(hw, 0, 0), V(0, 0, wd), X(p.pelvisT), V(ww, 0, 0), V(0, 0, wd * 0.94), mats.dark);
+  addRingPrism(group, X(p.pelvisT), V(ww, 0, 0), V(0, 0, wd * 0.94), X(p.chestT), V(cw, 0, 0), V(0, 0, cd), mats.body);
+  addRingPrism(group, X(p.chestT), V(cw, 0, 0), V(0, 0, cd), X(p.collarT), V(nw, 0, 0), V(0, 0, nd), mats.body);
+  addLimb(group, X(p.collarT), X(p.neckT), 0.033 * b.limb * H, 0.029 * b.limb * H, mats.body);
 
   const hc = X(p.headC);
   const hr = isLying
-    ? [0.060 * b.head * H, 0.068 * b.head * H, 0.082 * b.head * H]
-    : [0.060 * b.head * H, 0.082 * b.head * H, 0.068 * b.head * H];
+    ? [0.055 * b.head * H, 0.062 * b.head * H, 0.074 * b.head * H]
+    : [0.055 * b.head * H, 0.074 * b.head * H, 0.062 * b.head * H];
   addEllipsoid(group, hc, hr, mats.body, 1);
   // 面部朝向标识片
   const facePos = hc.clone().add(isLying ? new THREE.Vector3(0, hr[1] * 0.65, 0) : new THREE.Vector3(0, 0, hr[2] * 0.65));
-  addEllipsoid(group, facePos, isLying ? [hr[0] * 0.6, 0.014 * H, hr[2] * 0.55] : [hr[0] * 0.6, hr[1] * 0.55, 0.014 * H], mats.face, 1);
+  addEllipsoid(group, facePos, isLying ? [hr[0] * 0.6, 0.012 * H, hr[2] * 0.55] : [hr[0] * 0.6, hr[1] * 0.55, 0.012 * H], mats.face, 1);
 
   for (const [sh, side] of [[p.shL, 1], [p.shR, -1]]) {
-    const elb = sh.clone().add(new THREE.Vector3(side * 0.03 * H, -0.16 * H, -0.02 * H));
-    const hand = elb.clone().add(new THREE.Vector3(-side * 0.01 * H, -0.15 * H, 0.06 * H));
-    addEllipsoid(group, X(sh), [0.043 * b.limb * H, 0.043 * b.limb * H, 0.043 * b.limb * H], mats.body, 1);
-    addLimb(group, X(sh), X(elb), 0.037 * b.limb * H, 0.030 * b.limb * H, mats.body);
-    addEllipsoid(group, X(elb), [0.030 * b.limb * H, 0.030 * b.limb * H, 0.030 * b.limb * H], mats.dark, 1);
-    addLimb(group, X(elb), X(hand), 0.029 * b.limb * H, 0.022 * b.limb * H, mats.body);
-    addEllipsoid(group, X(hand), [0.017 * b.limb * H, 0.040 * b.limb * H, 0.030 * b.limb * H], mats.face, 1);
+    const elb = sh.clone().add(vB(-0.015 * H, side * 0.022 * H, -0.155 * H));
+    const hand = elb.clone().add(vB(0.045 * H, -side * 0.006 * H, -0.155 * H));
+    addEllipsoid(group, X(sh), [0.032 * b.limb * H, 0.032 * b.limb * H, 0.032 * b.limb * H], mats.body, 1);
+    addLimb(group, X(sh), X(elb), 0.029 * b.limb * H, 0.025 * b.limb * H, mats.body);
+    addEllipsoid(group, X(elb), [0.025 * b.limb * H, 0.025 * b.limb * H, 0.025 * b.limb * H], mats.dark, 1);
+    addLimb(group, X(elb), X(hand), 0.024 * b.limb * H, 0.019 * b.limb * H, mats.body);
+    addEllipsoid(group, X(hand), isLying ? [0.014 * b.limb * H, 0.024 * b.limb * H, 0.036 * b.limb * H] : [0.014 * b.limb * H, 0.036 * b.limb * H, 0.024 * b.limb * H], mats.face, 1);
   }
 
   for (const [hp, kn, ak] of [[p.hipL, p.kneeL, p.ankL], [p.hipR, p.kneeR, p.ankR]]) {
-    addLimb(group, X(hp), X(kn), 0.060 * b.limb * H, 0.044 * b.limb * H, mats.dark);
-    addEllipsoid(group, X(kn), [0.043 * b.limb * H, 0.043 * b.limb * H, 0.043 * b.limb * H], mats.dark, 1);
-    addLimb(group, X(kn), X(ak), 0.042 * b.limb * H, 0.029 * b.limb * H, mats.dark);
-    addLimb(group, X(ak.clone().add(vB(-0.02 * H, 0, -0.02 * H))), X(ak.clone().add(vB(0.09 * H, 0, -0.02 * H))),
-      0.033 * b.limb * H, 0.025 * b.limb * H, mats.dark, 6);
+    addLimb(group, X(hp), X(kn), 0.046 * b.limb * H, 0.035 * b.limb * H, mats.dark);
+    addEllipsoid(group, X(kn), [0.034 * b.limb * H, 0.034 * b.limb * H, 0.034 * b.limb * H], mats.dark, 1);
+    addLimb(group, X(kn), X(ak), 0.034 * b.limb * H, 0.024 * b.limb * H, mats.dark);
+    addLimb(group, X(ak.clone().add(vB(-0.02 * H, 0, -0.022 * H))), X(ak.clone().add(vB(0.075 * H, 0, -0.022 * H))),
+      0.026 * b.limb * H, 0.021 * b.limb * H, mats.dark, 6);
   }
   return group;
 }
