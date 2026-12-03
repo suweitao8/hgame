@@ -3514,6 +3514,11 @@ button { color: inherit; }
   gap: 12px;
   color: var(--muted);
 }
+.drama-sb-table {
+  table-layout: fixed;
+  width: 100%;
+  min-width: 1056px;
+}
 .drama-sb-table td { vertical-align: middle; }
 .drama-sb-table th.col-idx,
 .drama-sb-table td.col-idx {
@@ -3531,12 +3536,14 @@ button { color: inherit; }
 .drama-sb-table td.col-img {
   width: 176px;
   min-width: 176px;
+  max-width: 176px;
   text-align: center;
 }
 .drama-sb-table th.col-video,
 .drama-sb-table td.col-video {
   width: 176px;
   min-width: 176px;
+  max-width: 176px;
   text-align: center;
 }
 .drama-shot-thumb {
@@ -3559,25 +3566,35 @@ button { color: inherit; }
   object-fit: cover;
   display: block;
 }
+.drama-sb-table th.col-entities,
 .drama-sb-table td.col-entities {
-  min-width: 170px;
-  max-width: 240px;
+  width: 180px;
+  min-width: 180px;
+  max-width: 180px;
 }
-.drama-sb-table td.drama-scene-band { border-left: 3px solid transparent; }
-.drama-sb-table td.drama-scene-band-0 { background: rgba(56, 189, 248, 0.08); border-left-color: rgba(56, 189, 248, 0.72); }
-.drama-sb-table td.drama-scene-band-1 { background: rgba(52, 211, 153, 0.08); border-left-color: rgba(52, 211, 153, 0.72); }
-.drama-sb-table td.drama-scene-band-2 { background: rgba(251, 191, 36, 0.08); border-left-color: rgba(251, 191, 36, 0.72); }
-.drama-sb-table td.drama-scene-band-3 { background: rgba(167, 139, 250, 0.08); border-left-color: rgba(167, 139, 250, 0.72); }
-.drama-sb-table td.drama-scene-band-4 { background: rgba(244, 114, 182, 0.08); border-left-color: rgba(244, 114, 182, 0.72); }
-.drama-sb-table td.drama-scene-band-5 { background: rgba(34, 211, 238, 0.08); border-left-color: rgba(34, 211, 238, 0.72); }
 .drama-sb-tags {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
 }
 .drama-sb-tags + .drama-sb-tags { margin-top: 5px; }
-.drama-sb-table td.col-visual { min-width: 260px; }
-.drama-sb-table td.col-audio { min-width: 220px; }
+.drama-sb-table td.col-visual,
+.drama-sb-table td.col-audio {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.drama-sb-audio-box {
+  overflow-y: auto;
+  min-height: 24px;
+}
+.drama-sb-audio-box.is-overflow {
+  height: 112px;
+  min-height: 68px;
+  resize: vertical;
+  padding-right: 6px;
+  padding-bottom: 6px;
+  border-bottom: 1px dashed rgba(226, 235, 215, .14);
+}
 .drama-sb-visual,
 .drama-sb-audio {
   font-size: 13px;

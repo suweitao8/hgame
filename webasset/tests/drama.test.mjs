@@ -748,6 +748,10 @@ test('drama API imports package, persists variants & storyboards, serves media, 
     assert.match(dramaJs, /光照锁定/);
     // Source reader renders a VS Code style line-number gutter
     assert.match(dramaJs, /drama-src-ln/);
+    // Storyboard table uses fixed entity/media columns without redundant scene color bands and supports resizable long audio boxes
+    assert.doesNotMatch(dramaJs, /drama-scene-band/);
+    assert.match(dramaJs, /th class="col-entities"/);
+    assert.match(dramaJs, /drama-sb-audio-box/);
   });
 });
 

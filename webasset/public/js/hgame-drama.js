@@ -1895,12 +1895,11 @@ function renderStoryboardStage() {
   }
   const sceneGroups = groupDramaShotsByScene(state.storyboard, state.bundle?.scenes || []);
   const collapseKey = (group) => JSON.stringify([state.activeSlug, state.sbChapterId, group.key, group.shots[0].id]);
-  const sceneInfoByShot = sceneGroups.flatMap((group, index) => {
+  const sceneInfoByShot = sceneGroups.flatMap((group) => {
     const info = group.scene ? {
       sceneId: group.scene.id,
       stateId: group.state?.id || '',
       label: group.scene.name,
-      bandIndex: index % 6,
     } : null;
     return group.shots.map(() => info);
   });
@@ -1927,8 +1926,6 @@ function renderStoryboardStage() {
           <span class="drama-shot-play-badge">▶</span>
         </button>`
       : '<div class="drama-shot-thumb drama-shot-thumb-empty" title="尚未生成视频"><span>缺成片</span></div>';
-    const band = sceneInfo?.bandIndex ?? -1;
-    const entitiesCls = band >= 0 ? `col-entities drama-scene-band drama-scene-band-${band}` : 'col-entities';
     const linesList = Array.isArray(sh.lines) && sh.lines.length > 0 ? sh.lines : null;
     const renderSpeechLine = (entry, fallbackSpeaker) => {
       const aType = entry?.audioType || sh.audioType;
@@ -1955,7 +1952,7 @@ function renderStoryboardStage() {
         </button>
       </td>
       ${SHOW_STORYBOARD_VIDEO ? `<td class="col-video" data-video-status="${esc(sh.videoStatus || '')}">${videoThumb}${sh.videoUrl ? `<span class="drama-muted">${videoStatusLabels[sh.videoStatus] || ''}</span>` : ''}</td>` : ''}
-      <td class="${entitiesCls}">
+      <td class="col-entities">
         ${sceneInfo ? `<div class="drama-sb-tags"><button type="button" class="drama-chip drama-chip-loc drama-chip-link" data-jump-scene="${esc(sceneInfo.sceneId)}" data-jump-state="${esc(sceneInfo.stateId)}">${esc(sceneInfo.label)}</button></div>` : ''}
         ${charInfos.length ? `<div class="drama-sb-tags">${charInfos.map((c) => `<button type="button" class="drama-chip drama-chip-link" data-jump-char="${esc(c.charId)}">${esc(c.label)}</button>`).join('')}</div>` : ''}
         ${propInfos.length ? `<div class="drama-sb-tags">${propInfos.map((p) => `<button type="button" class="drama-chip drama-chip-prop drama-chip-link${p.hasImg ? '' : ' is-missing'}" data-jump-prop="${esc(p.propId)}" title="道具 ${esc(p.label)}${p.hasImg ? '' : '（缺参考图）'}">${esc(p.label)}</button>`).join('')}</div>` : ''}
@@ -1963,8 +1960,10 @@ function renderStoryboardStage() {
       </td>
       <td class="col-visual"><div class="drama-sb-visual">${esc(sh.visual || '—')}</div></td>
       <td class="col-audio">
-        ${voiceInfo ? `<div class="drama-voice-row"><span class="drama-voice-tag" title="${esc(voiceInfo.style || voiceInfo.label)}">${esc(voiceInfo.label)}</span></div>` : ''}
-        ${audioHtml}
+        <div class="drama-sb-audio-box">
+          ${voiceInfo ? `<div class="drama-voice-row"><span class="drama-voice-tag" title="${esc(voiceInfo.style || voiceInfo.label)}">${esc(voiceInfo.label)}</span></div>` : ''}
+          ${audioHtml}
+        </div>
       </td>
     </tr>`;
   });
@@ -1978,9 +1977,9 @@ function renderStoryboardStage() {
             <th class="col-wm">白模</th>
             <th class="col-img">画面</th>
             ${SHOW_STORYBOARD_VIDEO ? '<th class="col-video">视频</th>' : ''}
-            <th>场景 / 角色</th>
-            <th>画面描述</th>
-            <th>对话旁白</th>
+            <th class="col-entities">场景 / 角色</th>
+            <th class="col-visual">画面描述</th>
+            <th class="col-audio">对话旁白</th>
           </tr>
         </thead>
         ${sceneGroups.map((group) => {
@@ -2023,6 +2022,15 @@ function renderStoryboardStage() {
     });
   });
 
+  const syncAudioBoxHeights = (root = stageBody) => {
+    root.querySelectorAll('.drama-sb-audio-box').forEach((box) => {
+      if (!box.classList.contains('is-overflow') && box.scrollHeight > 120) {
+        box.classList.add('is-overflow');
+      }
+    });
+  };
+  syncAudioBoxHeights(stageBody);
+
   // 场景行：点一次 = 合并该场景全部分镜视频（输入未变时服务端直接复用）→ 弹窗连播
   const groupsByStart = new Map(sceneGroups.map((group) => [group.startIndex, group]));
   stageBody.querySelectorAll('[data-scene-row]').forEach((row) => {
@@ -2034,7 +2042,10 @@ function renderStoryboardStage() {
       details.hidden = !details.hidden;
       toggle.setAttribute('aria-expanded', String(!details.hidden));
       if (details.hidden) collapsedSceneGroups.add(key);
-      else collapsedSceneGroups.delete(key);
+      else {
+        collapsedSceneGroups.delete(key);
+        syncAudioBoxHeights(details);
+      }
     });
     const voiceButton = row.querySelector('.drama-scene-voice-btn');
     voiceButton?.addEventListener('click', () => openVoicePreview(voiceButton, group));
