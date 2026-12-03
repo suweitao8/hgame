@@ -9,13 +9,14 @@
 整批配音可用 [aistudio-tts.mjs](../scripts/aistudio-tts.mjs)（验证状态见下，没跑通的环节仍按本页手工流程）：
 
 ```powershell
-node .agents/skills/aistudio-drama-tts/scripts/aistudio-tts.mjs --slug <slug> --chapter <n> --batch <批次> [--shots S01-01,S01-02] [--styles styles.json] [--force] [--dry-run]
+node .agents/skills/aistudio-drama-tts/scripts/aistudio-tts.mjs --slug <slug> --chapter <n> --batch <批次> [--shots S01-01,S01-02] [--styles styles.json] [--texts texts.json] [--concurrency 2] [--fresh-dialog] [--force] [--dry-run]
 ```
 
-- 读分镜的 `dialogue` 与音色绑定：旁白用 `project.defaultNarratorVoice` + `narratorVoiceStyle`，对白用说话者的 `voiceId` + `voiceStyle`；`--styles {"CHAR_01": "…"}` 按角色覆盖 Style（如垂暮形态）。
-- 在本机 CDP Chrome（9222，与 Flow 共用）新开**后台标签页**操作，不抢前台焦点：每条台词一个新对话 → Speaker 面板搜索并点音色卡 → Style 写基线 + 角色 Style → Speech block 写台词 → Run → 等播放器出现 `data:audio/wav` → 直接解码落盘（读不到 data: 才退回页面 Download）。
-- 落盘 `<项目>/media/speech/<章三位>/<批次>/voices/<镜号>.wav`，并在同目录 `segments.json` 里写每镜 `{id, file, start:0, end, voice, expected, engine, style, batch}`，供 `render-preview.py` / `voice-consistency.py` 直接使用。已有同名 WAV 的镜头跳过，`--force` 重出；单镜失败不中止整批。
-- **状态（2026-12-02）：已实测打通到「生成完成、页面出现音频」，最后的落盘一步与整批运行尚未跑通验证**，第一次用先拿 `--shots` 单镜试。下面几条是踩过的坑，改脚本前先看：
+- 读分镜的 `dialogue` 与音色绑定：旁白用 `project.defaultNarratorVoice` + `narratorVoiceStyle`，对白用说话者的 `voiceId` + `voiceStyle`；`--styles` / `--texts` 支持按镜号或角色覆盖表演提示与句内标签。
+- 在本机 CDP Chrome（9222，与 Flow 共用）开启 `--concurrency`（默认 `2`，上限 `4`）个**后台标签页**并发执行，不抢前台焦点：按音色聚簇派发任务并在同一标签页内**复用已打开的编辑器会话**（同音色、同 Style 直接跳过面板设置），Style 写入后直接核对芯片显示文本（仅不一致时才复开面板），Run 后校验 `stop` 标志/音频签名变化，下载阶段通过独立浏览器级控制连接 + 互斥锁串行落盘到 `<项目>/media/speech/<章三位>/<批次>/voices/<镜号>.wav` 与 `segments.json`。
+- **关键坑位沉淀（2026-12-03 优化）**：
+  - 点击前判断状态必须用瞬时 `evaluate`（不要复用带超时的 `waitFor`，否则每次未打开面板前都会白等满超时）。
+  - `Browser.setDownloadBehavior` 绑定在发起它的 CDP WebSocket 生命周期上：并发标签页结束后不能关闭绑定下载目录的那条连接，须由全程存活的浏览器级控制连接统一接管并在全部 worker 结束后再恢复默认。
   - **后台标签页里 CDP 的鼠标 / 按键事件靠不住**：`Input.dispatchMouseEvent` 点「Create new dialog」只触发埋点、路由不跳，坐标偏了还会点到编辑器自己的遮罩把编辑器整个关掉。脚本全部用页面内 `el.click()`。
   - 自定义 Style 的输入框在「Style」芯片弹出的下拉里（和预设项同一块面板），**要在输入框上派发 `blur` 才提交**，否则收起下拉就丢；收下拉用页面内点它的遮罩，Esc 不管用。写了自定义风格后芯片文案会变成风格内容，要按 `aria-label` 找它。
   - 短台词生成很快，`Stop` 只闪现一两秒，别拿它当「已开始」的唯一信号；后台标签页里 `audio` 不加载元数据（`duration` 一直是 null），时长要落盘后用 ffprobe 算。

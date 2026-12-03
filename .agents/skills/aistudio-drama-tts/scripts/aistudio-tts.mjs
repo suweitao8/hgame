@@ -241,12 +241,13 @@ const { values } = parseArgs({
   options: {
     slug: { type: 'string' }, chapter: { type: 'string' }, batch: { type: 'string' }, shots: { type: 'string' },
     styles: { type: 'string' }, texts: { type: 'string' }, 'data-root': { type: 'string' }, port: { type: 'string' },
-    force: { type: 'boolean' }, 'dry-run': { type: 'boolean' },
+    force: { type: 'boolean' }, 'dry-run': { type: 'boolean' }, 'fresh-dialog': { type: 'boolean' },
+    concurrency: { type: 'string' },
     group: { type: 'boolean', default: false }, 'group-by-voice': { type: 'boolean', default: false }, 'max-group': { type: 'string' },
   },
 });
 if (!values.slug || !values.chapter || !values.batch) {
-  console.error('Usage: node aistudio-tts.mjs --slug <slug> --chapter <n> --batch <batch> [--shots S01-01,S01-02] [--styles <json>] [--texts <json>] [--group | --group-by-voice] [--max-group 6] [--force] [--dry-run]');
+  console.error('Usage: node aistudio-tts.mjs --slug <slug> --chapter <n> --batch <batch> [--shots S01-01,S01-02] [--styles <json>] [--texts <json>] [--group | --group-by-voice] [--max-group 6] [--concurrency 2] [--fresh-dialog] [--force] [--dry-run]');
   process.exit(1);
 }
 const chPad = String(Number(values.chapter)).padStart(3, '0');
@@ -347,279 +348,457 @@ const HELPERS = () => {
     speakerBtn: () => h.byText(/^Speaker 1\b/),
     // 「Style」芯片（class attribute-chip、aria-label Style）：写了自定义风格后文案会变成风格内容，所以按 aria-label 找
     styleChip: () => [...document.querySelectorAll('button.attribute-chip')].find((b) => h.visible(b) && /style/i.test(clean(b.getAttribute('aria-label') || ''))) || null,
+    styleChipText: () => clean(h.styleChip()?.innerText || '').replace(/\s*arrow_drop_down$/i, '').trim(),
     speechBox: () => [...document.querySelectorAll('textarea')].find((t) => h.visible(t) && /Type '<' for tags/.test(t.placeholder || '')),
     styleBox: () => [...document.querySelectorAll('textarea')].find((t) => h.visible(t) && /Describe the voice style/.test(t.placeholder || '')),
     runBtn: () => h.byText(/^Run\b/) || h.byLabel(/^Run\b/) || document.querySelector('button[data-testid*="run" i]'),
-    // 最新一段音频的 data: WAV（后台标签页里 audio 不加载元数据，拿不到 duration，时长落盘后用 ffprobe 算）
-    wavData: () => { const list = document.querySelectorAll('audio'); const src = list[list.length - 1]?.currentSrc || list[list.length - 1]?.src || ''; return src.startsWith('data:audio/wav') ? src : null; },
+    audioSig: () => { const list = document.querySelectorAll('audio'); const last = list[list.length - 1]; const src = last?.currentSrc || last?.src || ''; return `${list.length}|${src.slice(0, 96)}|${src.length}`; },
     // Download 按钮文案前有图标（download Download）
     downloadBtn: () => h.byText(/download$/i) || h.byLabel(/^download$/i),
+    editorReady: () => Boolean(h.speakerBtn() && h.speechBox() && document.documentElement.textContent.includes('gemini-3.8-flash-tts')),
   };
   return true;
 };
 
 const SPEECH_URL = 'https://aistudio.google.com/generate-speech';
-const tab = await openTab(SPEECH_URL, { port: Number(values.port) || 9222 });
-// 点一个控件并确认它起了作用。只用页面内的 el.click()：后台标签页里 CDP 鼠标事件的坐标不可靠，点偏到遮罩上会把编辑器整个关掉。
-// effect 是「起了作用」的页面判断（已经成立就不点）；wait 是机器满载时等页面反应的时间；没反应就报错并附上可见控件
-const took = (effect, wait = 6000) => tab.waitFor(effect, { timeout: wait, interval: 500 }).then(() => true, () => false);
-const activate = async (label, effect, wait, finder, ...args) => {
-  if (await took(effect, wait)) return;
-  try { await tab.jsClick(finder, ...args); } catch (error) { log('click', label, 'failed:', error.message.split('\n')[0]); }
-  if (await took(effect, wait)) return;
-  const controls = await tab.evaluate(() => window.__h.controls()).catch(() => ['(页面不可达)']);
-  throw new Error(`点「${label}」后没有反应 | 可见控件：${controls.join(' ; ').slice(0, 1200)}`);
-};
-// 收掉 Style 下拉（下拉开着时 Run 点不动）：CDP 的按键 / 鼠标事件在后台标签页里送不到页面，Esc 不管用，
-// 所以在页面内点下拉自己的遮罩（最后一个 .cdk-overlay-backdrop）。编辑器自己也有遮罩，所以只在菜单条目可见时才点
-const menuOpen = () => tab.evaluate(() => Boolean(window.__h.menuItem(/./))).catch(() => false);
-const dismissMenu = async () => {
-  for (let i = 0; i < 2 && (await menuOpen()); i++) {
-    await tab.jsClick(() => [...document.querySelectorAll('.cdk-overlay-backdrop')].pop()).catch(() => {});
-    await sleep(1200);
-  }
-};
-// 下载落到批次的 download 目录（结束恢复浏览器默认行为）
+const port = Number(values.port) || 9222;
+const freshDialog = Boolean(values['fresh-dialog']);
 const downloadDir = path.join(batchDir, 'download');
 fs.mkdirSync(downloadDir, { recursive: true });
 const listDownloads = () => new Set(fs.readdirSync(downloadDir));
 
 const OPEN_ATTEMPTS = 5;
-const OPEN_RETRY_PAUSE = 20000;
+const OPEN_RETRY_PAUSE = 10000;
 const hasCreate = () => [...document.querySelectorAll('[role="button"]')].some((b) => /Create new dialog/.test(b.innerText || '') && b.getBoundingClientRect().width > 0);
+
+// 提前跳过已完成条目；按音色分桶派发到各并行标签页，最大化复用已选音色与编辑器会话
 const results = [];
-let freshTab = true;
+const pendingTasks = [];
+for (const line of tasks) {
+  if (line.skip) {
+    log(line.id, 'exists, skipping');
+    results.push({ id: line.id, ok: true, skipped: true });
+  } else {
+    pendingTasks.push(line);
+  }
+}
+
+const byVoiceBuckets = new Map();
+for (const task of pendingTasks) {
+  if (!byVoiceBuckets.has(task.voice)) byVoiceBuckets.set(task.voice, []);
+  byVoiceBuckets.get(task.voice).push(task);
+}
+const orderedQueue = [...byVoiceBuckets.values()].flat();
+const requestedConcurrency = Number(values.concurrency || 2);
+const workerCount = orderedQueue.length === 0 ? 0 : Math.max(1, Math.min(4, Number.isFinite(requestedConcurrency) ? requestedConcurrency : 2, orderedQueue.length));
+
+// 串行锁：分别保护共享 Chrome 下载目录与 segments.json 写入，避免 FunASR 切分阻塞其他并发标签页下载
+let dlLock = Promise.resolve();
+const withDownloadLock = (fn) => {
+  const next = dlLock.then(fn, fn);
+  dlLock = next.catch(() => {});
+  return next;
+};
+let segLock = Promise.resolve();
+const withSegmentsLock = (fn) => {
+  const next = segLock.then(fn, fn);
+  segLock = next.catch(() => {});
+  return next;
+};
 let downloadsDirected = false;
-try {
-  for (const line of tasks) {
-    if (line.skip) { log(line.id, 'exists, skipping'); results.push({ id: line.id, ok: true, skipped: true }); continue; }
-    // 单镜失败不中止整批：记下来继续下一条，末尾汇总（已有 WAV 的镜头下次自动跳过）
-    try {
-      const started = Date.now();
-      // 每条台词一个新对话：状态干净，播放器与 Download 只对应这一条。
-      // 落地页的引导和编辑器的懒加载分片都靠网络：到 Google 的网络不稳时落地页要几分钟才出来，点「新建对话」还会落到 /520 错误页。
-      // 所以以 Speaker 按钮出现为准，没出现就重新导航整镜重试。
-      let opened = false;
-      for (let attempt = 0; attempt < OPEN_ATTEMPTS && !opened; attempt++) {
-        if (attempt > 0) { log(line.id, `编辑器没打开，${OPEN_RETRY_PAUSE / 1000} 秒后重新加载（第 ${attempt + 1}/${OPEN_ATTEMPTS} 次）`); await sleep(OPEN_RETRY_PAUSE); }
-        // 刚打开的标签页已经在这一页，不用再导航一次
-        if (!freshTab) await tab.call('Page.navigate', { url: SPEECH_URL });
-        freshTab = false;
-        await sleep(2500);
-        const lastAttempt = attempt === OPEN_ATTEMPTS - 1;
-        const ready = await tab.waitFor(hasCreate, { timeout: 240000, interval: 2000, label: 'Create new dialog' }).then(() => true, () => false);
-        if (!ready) {
-          log(line.id, 'landing not ready, at', await tab.evaluate(() => location.pathname).catch(() => 'unreachable'));
-          if (lastAttempt) throw new Error(`重试 ${OPEN_ATTEMPTS} 次，落地页都没有就绪`);
-          continue;
-        }
-        log(line.id, 'page ready', Math.round((Date.now() - started) / 1000) + 's');
-        await tab.evaluate(HELPERS);
-        // 这张卡收不到 CDP 鼠标事件（埋点会触发、路由不跳），只认页面内 el.click()
-        await tab.jsClick(() => document.querySelector('[data-testid="create-new-dialog-card"]') || window.__h.byText(/Create new dialog/)).catch((error) => log(line.id, 'click failed', error.message));
-        opened = await tab.waitFor(() => Boolean(window.__h.speakerBtn()), { timeout: 90000, interval: 1000, label: 'Speaker 1' }).then(() => true, async () => {
-          log(line.id, 'editor not open, now at', await tab.evaluate(() => location.pathname).catch(() => 'unreachable'));
-          return false;
-        });
-      }
-      if (!opened) throw new Error(`重试 ${OPEN_ATTEMPTS} 次，编辑器都没有打开`);
-      await tab.evaluate(HELPERS);
-      // 运行设置面板里的模型列表也要等一次请求（实测编辑器打开后 3 秒还没有、13 秒才出现），网络慢时更久；用 textContent 核对模型
-      await tab.waitFor(() => document.documentElement.textContent.includes('gemini-3.8-flash-tts'), { timeout: 180000, interval: 1000, label: 'Gemini 3.8 Flash TTS' });
+let controlWs = null;
+let controlSeq = 0;
 
-      // 音色：打开 Speaker 面板 → 搜索 → 等列表停稳 → 点那张卡；以 Speaker 按钮文案为准，没变就再点一次（最多三次）
-      // 页面函数拿不到 Node 侧的变量：正则一律以 source 字符串传进去
-      const voiceRe = new RegExp(`^${escapeRe(line.voice)}\\b`);
-      const speakerSet = (src) => new RegExp(src).test(window.__h.speakerName());
-      const optionReady = (name, src) => Boolean(window.__h.voiceOption(name, src));
-      const voiceArgs = [line.voice, voiceRe.source];
-      let picked = await tab.evaluate(speakerSet, voiceRe.source);
-      for (let attempt = 0; attempt < 3 && !picked; attempt++) {
-        await tab.evaluate(HELPERS);
-        await activate('Speaker 面板', () => Boolean(window.__h.search()), 10000, () => window.__h.speakerBtn());
-        await tab.setValue(() => window.__h.search(), line.voice);
-        await tab.waitFor(optionReady, { timeout: 30000, label: `voice ${line.voice}`, args: voiceArgs });
-        await sleep(2500);
-        await tab.evaluate((src) => { window.__h.voiceSrc = src; }, voiceRe.source);
-        // 选中后 Speaker 按钮文案立刻变成音色名；面板会留着显示「Current voice」
-        await activate(`音色 ${line.voice}`, () => new RegExp(window.__h.voiceSrc).test(window.__h.speakerName()), 10000, (name, src) => window.__h.voiceOption(name, src), ...voiceArgs);
-        picked = await tab.evaluate(speakerSet, voiceRe.source);
-      }
-      await tab.evaluate(HELPERS);
-      if (await tab.evaluate(() => Boolean(window.__h.search()))) { await tab.jsClick(() => window.__h.closeVoicePanel()).catch(() => {}); await sleep(800); }
-      log(line.id, 'speaker', JSON.stringify(await tab.evaluate(() => window.__h.speakerBtn()?.innerText)));
+async function ensureControlWs() {
+  if (controlWs && controlWs.readyState === WebSocket.OPEN) return controlWs;
+  const version = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json();
+  const ws = new WebSocket(version.webSocketDebuggerUrl);
+  await new Promise((resolve, reject) => {
+    ws.onopen = resolve;
+    ws.onerror = () => reject(new Error('CDP 连接失败'));
+  });
+  controlWs = ws;
+  return ws;
+}
 
-      // Style：自定义 Style 的输入框在「Style」芯片弹出的下拉里（和预设项同一块面板），收起下拉就不可见。
-      // 写入后要在输入框上派发 blur 才提交（不提交的话收起就丢）；点遮罩收起（下拉开着时 Run 点不动），再点开核对值还在
-      const style = composeTtsStyle(line);
-      const styleReady = () => Boolean(window.__h.styleBox());
-      await activate('Style 下拉', styleReady, 10000, () => window.__h.styleChip());
-      await tab.setValue(() => window.__h.styleBox(), style);
-      await tab.evaluate(() => window.__h.styleBox().dispatchEvent(new Event('blur', { bubbles: true })));
-      await sleep(1000);
-      await dismissMenu();
-      await activate('Style 下拉', styleReady, 10000, () => window.__h.styleChip());
-      const kept = await tab.evaluate(() => window.__h.styleBox().value);
-      await dismissMenu();
-      if (kept !== style) throw new Error(`Style 没有保留下来的：${JSON.stringify(kept).slice(0, 80)}`);
-      log(line.id, 'style chip:', JSON.stringify(await tab.evaluate(() => window.__h.styleChip()?.innerText)));
-      await tab.waitFor(() => Boolean(window.__h.speechBox()), { timeout: 30000, label: 'speech textarea' });
-      await tab.setValue(() => window.__h.speechBox(), line.text);
-      await tab.evaluate(() => window.__h.speechBox().dispatchEvent(new Event('blur', { bubbles: true })));
-      await sleep(500);
-      const written = await tab.evaluate(() => window.__h.speechBox().value);
-      if (written.replace(/\r\n/g, '\n').trim() !== line.text.trim()) throw new Error(`台词没有写进输入框：${JSON.stringify(written)}`);
-      log(line.id, 'voice', line.voice, '| chars', line.text.length, '| style chars', style.length);
+async function setBrowserDownloadBehavior(params) {
+  const ws = await ensureControlWs();
+  const id = ++controlSeq;
+  await new Promise((resolve, reject) => {
+    const onMsg = (event) => {
+      const msg = JSON.parse(event.data);
+      if (msg.id !== id) return;
+      ws.removeEventListener('message', onMsg);
+      if (msg.error) reject(new Error(msg.error.message));
+      else resolve(msg.result);
+    };
+    ws.addEventListener('message', onMsg);
+    ws.send(JSON.stringify({ id, method: 'Browser.setDownloadBehavior', params }));
+  });
+}
 
-      // Run → 等播放器有完整时长。短台词的 Stop 只闪现一两秒，不拿它当唯一信号：
-      // 点完看 10 秒内有没有 Stop / 音频 / Download，都没有再在页面内发一次 Ctrl+Enter
-      const before = listDownloads();
-      await dismissMenu();
-      await tab.evaluate(HELPERS);
-      const signs = () => Boolean(window.__h.byText(/\bstop\b/i)) || Boolean(window.__h.byLabel(/\bstop\b/i)) || document.querySelectorAll('audio').length > 0 || Boolean(window.__h.downloadBtn());
-      await tab.jsClick(() => window.__h.runBtn());
-      if (!(await took(signs, 10000))) {
-        log(line.id, 'Run 没反应，改用 Ctrl+Enter');
-        await tab.evaluate(() => window.__h.speechBox().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, ctrlKey: true, bubbles: true })));
-        if (!(await took(signs, 10000))) {
-          const controls = await tab.evaluate(() => window.__h.controls()).catch(() => ['(页面不可达)']);
-          throw new Error(`按钮与 Ctrl+Enter 都没有开始生成 | 可见控件：${controls.join(' ; ').slice(0, 800)}`);
-        }
-      }
-      // 等生成结束：Stop 消失、Run 恢复、Download 可用，且播放器出现非零时长或 Play/Pause 按钮并连续稳定 2 秒
-      const waitDeadline = Date.now() + Math.max(180000, Math.min(600000, line.text.length * 700));
-      let stableTicks = 0;
-      let lastSig = '';
-      let ready = false;
-      while (Date.now() < waitDeadline) {
-        const snap = await tab.evaluate(() => {
-          const stop = Boolean(window.__h.byText(/\bstop\b/i)) || Boolean(window.__h.byLabel(/\bstop\b/i));
-          const run = window.__h.runBtn();
-          const runEnabled = Boolean(run && !run.disabled);
-          const dl = window.__h.downloadBtn();
-          const dlEnabled = Boolean(dl && !dl.disabled);
-          const hasPlayerToggle = Boolean(window.__h.byLabel(/^(play|pause)$/i) || window.__h.byText(/^(play_circle|pause_circle)$/i));
-          const clocks = document.body.innerText.match(/\b\d+:[0-5]\d\b/g) || [];
-          const hasNonZeroClock = clocks.some((c) => c !== '0:00');
-          return { stop, runEnabled, dlEnabled, hasPlayerToggle, hasNonZeroClock, clocks: clocks.join(',') };
-        });
-        if (!snap.stop && snap.runEnabled && snap.dlEnabled && (snap.hasNonZeroClock || snap.hasPlayerToggle)) {
-          const sig = `${snap.clocks}|${snap.hasPlayerToggle}`;
-          stableTicks = sig === lastSig ? stableTicks + 1 : 1;
-          lastSig = sig;
-          if (stableTicks >= 2) { ready = true; break; }
-        } else {
-          stableTicks = 0;
-          lastSig = '';
-        }
-        await sleep(1000);
-      }
-      if (!ready) {
-        const controls = await tab.evaluate(() => window.__h.controls()).catch(() => ['(页面不可达)']);
-        throw new Error(`等待超时：finished player | 可见控件：${controls.join(' ; ').slice(0, 600)}`);
-      }
-      // 落盘：始终走页面 Download 按钮（<audio> 的 data:audio/wav 只是 ~5KB 流式占位片断，不是完整音轨）
-      if (!downloadsDirected) {
-        await tab.browserCall('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: downloadDir, eventsEnabled: true });
-        downloadsDirected = true;
-      }
-      const beforeDl = listDownloads();
-      await tab.waitFor(() => Boolean(window.__h.downloadBtn()), { timeout: 30000, label: 'Download' });
-      await tab.jsClick(() => window.__h.downloadBtn());
-      let saved = null;
-      let prevFile = '';
-      let prevSize = -1;
-      for (const deadline = Date.now() + 120000; Date.now() < deadline && !saved;) {
-        await sleep(500);
-        const fresh = [...listDownloads()].filter((name) => !beforeDl.has(name) && !/\.crdownload$/i.test(name));
-        const wav = fresh.find((name) => /\.wav$/i.test(name));
-        if (!wav) continue;
-        const candidate = path.join(downloadDir, wav);
-        const size = fs.statSync(candidate).size;
-        if (size > 20000 && wav === prevFile && size === prevSize) {
-          saved = candidate;
-        } else {
-          prevFile = wav;
-          prevSize = size;
-        }
-      }
-      if (!saved) throw new Error('Download 后 120 秒内没有看到完整 WAV');
-      fs.copyFileSync(saved, line.out);
-      try { fs.unlinkSync(saved); } catch { /* keep */ }
-      const seconds = durationOf(line.out);
-      const minExpectedSec = line.isGroup
-        ? Math.min(20, line.children.reduce((s, c) => s + c.text.length, 0) * 0.08)
-        : Math.min(0.8, line.text.length * 0.08);
-      if (seconds < minExpectedSec) throw new Error(`音频时长可疑：${seconds.toFixed(2)} 秒`);
-      if (line.isGroup) {
-        log(line.id, 'SAVED group', path.basename(line.out), '|', seconds.toFixed(2), 's, splitting...');
-        const splitRes = splitBatchWav({
-          wavPath: line.out,
-          spec: {
-            batch: values.batch,
-            voice: line.voice,
-            style,
-            engine: MODEL,
-            lines: line.children.map((c) => ({
-              id: c.id,
-              fileBase: c.fileBase,
-              expected: c.dialogue,
-              ...(c.text !== c.dialogue ? { ttsText: c.text } : {}),
-            })),
-          },
-          outDir: voicesDir,
-          segmentsOut: segmentsFile,
-        });
-        const latestSegments = readJson(segmentsFile, []);
-        segments.length = 0;
-        segments.push(...latestSegments);
-        if (!splitRes.items?.length) {
-          throw new Error(`合批切分失败(${line.id}): ${splitRes.reason || '无切分结果'}`);
-        }
-        for (const item of splitRes.items) {
-          results.push({
-            id: item.id,
-            groupId: line.id,
-            ok: item.ok,
-            file: `voices/${item.fileBase || safeFileSlug(item.id)}.wav`,
-            seconds: item.clipDuration,
-            matchRatio: item.matchRatio,
-            transcript: item.transcript,
-            voice: line.voice,
-            ...(item.ok ? {} : { error: `切分对齐匹配度过低 (${item.matchRatio}): ${item.transcript}` }),
-          });
-          log(item.id, item.ok ? 'SPLIT OK' : 'SPLIT FAIL', `${item.clipStart}s..${item.clipEnd}s (${item.clipDuration}s)`, `match=${item.matchRatio}`);
-        }
-      } else {
-        const existing = segments.findIndex((s) => s.id === line.id);
-        const entry = {
-          id: line.id,
-          file: `voices/${line.fileBase}.wav`,
-          start: 0,
-          end: Number(seconds.toFixed(2)),
-          voice: line.voice,
-          expected: line.dialogue,
-          ...(line.text !== line.dialogue ? { ttsText: line.text } : {}),
-          engine: MODEL,
-          style,
-          batch: values.batch,
-          generatedAt: new Date().toISOString(),
-        };
-        if (existing >= 0) segments[existing] = entry; else segments.push(entry);
-        fs.writeFileSync(segmentsFile, JSON.stringify(segments, null, 2) + '\n');
-        results.push({ id: line.id, ok: true, file: entry.file, seconds: Number(seconds.toFixed(2)), voice: line.voice, wall: Math.round((Date.now() - started) / 1000) });
-        log(line.id, 'SAVED', path.basename(line.out), '|', seconds.toFixed(2), 's | wall', Math.round((Date.now() - started) / 1000) + 's');
-      }
-    } catch (error) {
-      const message = String(error?.message || error).slice(0, 500);
-      results.push({ id: line.id, ok: false, error: message });
-      log('FAILED', line.id, message);
-      await sleep(OPEN_RETRY_PAUSE);
+async function ensureDownloadsDirected() {
+  if (downloadsDirected) return;
+  await setBrowserDownloadBehavior({ behavior: 'allow', downloadPath: downloadDir, eventsEnabled: true });
+  downloadsDirected = true;
+}
+
+async function runWorker(workerIdx, queue) {
+  if (!queue.length) return;
+  const tab = await openTab(SPEECH_URL, { port });
+  const tag = workerCount > 1 ? `[W${workerIdx + 1}]` : '';
+  const took = (effect, wait = 6000, interval = 150) => tab.waitFor(effect, { timeout: wait, interval }).then(() => true, () => false);
+  const activate = async (label, effect, wait, finder, ...args) => {
+    if (await tab.evaluate(effect).catch(() => false)) return;
+    try { await tab.jsClick(finder, ...args); } catch (error) { log(tag, 'click', label, 'failed:', error.message.split('\n')[0]); }
+    if (await took(effect, wait, 150)) return;
+    const controls = await tab.evaluate(() => window.__h.controls()).catch(() => ['(页面不可达)']);
+    throw new Error(`点「${label}」后没有反应 | 可见控件：${controls.join(' ; ').slice(0, 1200)}`);
+  };
+  const menuOpen = () => tab.evaluate(() => Boolean(window.__h.menuItem(/./))).catch(() => false);
+  const dismissMenu = async () => {
+    for (let i = 0; i < 2 && (await menuOpen()); i++) {
+      await tab.jsClick(() => [...document.querySelectorAll('.cdk-overlay-backdrop')].pop()).catch(() => {});
+      await sleep(220);
     }
+  };
+
+  let freshTab = true;
+  let editorOpen = false;
+  let lastStyle = null;
+  let runCount = 0;
+
+  const openEditor = async (lineId, forceNav = false) => {
+    let opened = false;
+    for (let attempt = 0; attempt < OPEN_ATTEMPTS && !opened; attempt++) {
+      if (attempt > 0) {
+        log(tag, lineId, `编辑器没打开，${OPEN_RETRY_PAUSE / 1000} 秒后重新加载（第 ${attempt + 1}/${OPEN_ATTEMPTS} 次）`);
+        await sleep(OPEN_RETRY_PAUSE);
+      }
+      if (!freshTab && (attempt > 0 || forceNav)) await tab.call('Page.navigate', { url: SPEECH_URL });
+      freshTab = false;
+      const lastAttempt = attempt === OPEN_ATTEMPTS - 1;
+      const ready = await tab.waitFor(hasCreate, { timeout: 240000, interval: 400, label: 'Create new dialog' }).then(() => true, () => false);
+      if (!ready) {
+        log(tag, lineId, 'landing not ready, at', await tab.evaluate(() => location.pathname).catch(() => 'unreachable'));
+        if (lastAttempt) throw new Error(`重试 ${OPEN_ATTEMPTS} 次，落地页都没有就绪`);
+        continue;
+      }
+      await tab.evaluate(HELPERS);
+      await tab.jsClick(() => document.querySelector('[data-testid="create-new-dialog-card"]') || window.__h.byText(/Create new dialog/)).catch((error) => log(tag, lineId, 'click failed', error.message));
+      opened = await tab.waitFor(() => Boolean(window.__h.speakerBtn()), { timeout: 90000, interval: 250, label: 'Speaker 1' }).then(() => true, async () => {
+        log(tag, lineId, 'editor not open, now at', await tab.evaluate(() => location.pathname).catch(() => 'unreachable'));
+        return false;
+      });
+    }
+    if (!opened) throw new Error(`重试 ${OPEN_ATTEMPTS} 次，编辑器都没有打开`);
+    await tab.evaluate(HELPERS);
+    await tab.waitFor(() => document.documentElement.textContent.includes('gemini-3.8-flash-tts'), { timeout: 180000, interval: 250, label: 'Gemini 3.8 Flash TTS' });
+    editorOpen = true;
+    lastStyle = null;
+    runCount = 0;
+  };
+
+  try {
+    while (queue.length > 0) {
+      const line = queue.shift();
+      if (!line) break;
+      const started = Date.now();
+      try {
+        const canReuse = !freshDialog && editorOpen && (await tab.evaluate(() => Boolean(window.__h?.editorReady?.())).catch(() => false));
+        if (!canReuse) {
+          await openEditor(line.id, !freshTab);
+          log(tag, line.id, 'editor ready', Math.round((Date.now() - started) / 1000) + 's');
+        } else {
+          await tab.evaluate(HELPERS);
+        }
+
+        // 1. 音色：已在当前音色上时 0ms 跳过
+        const voiceRe = new RegExp(`^${escapeRe(line.voice)}\\b`);
+        const speakerSet = (src) => new RegExp(src).test(window.__h.speakerName());
+        const optionReady = (name, src) => Boolean(window.__h.voiceOption(name, src));
+        const voiceArgs = [line.voice, voiceRe.source];
+        let picked = await tab.evaluate(speakerSet, voiceRe.source);
+        for (let attempt = 0; attempt < 3 && !picked; attempt++) {
+          await activate('Speaker 面板', () => Boolean(window.__h.search()), 10000, () => window.__h.speakerBtn());
+          await tab.setValue(() => window.__h.search(), line.voice);
+          await tab.waitFor(optionReady, { timeout: 30000, interval: 150, label: `voice ${line.voice}`, args: voiceArgs });
+          await sleep(250);
+          await tab.evaluate((src) => { window.__h.voiceSrc = src; }, voiceRe.source);
+          await activate(`音色 ${line.voice}`, () => new RegExp(window.__h.voiceSrc).test(window.__h.speakerName()), 10000, (name, src) => window.__h.voiceOption(name, src), ...voiceArgs);
+          picked = await tab.evaluate(speakerSet, voiceRe.source);
+        }
+        if (!picked) throw new Error(`未能切换到音色 ${line.voice}`);
+        if (await tab.evaluate(() => Boolean(window.__h.search()))) {
+          await tab.jsClick(() => window.__h.closeVoicePanel()).catch(() => {});
+          await sleep(180);
+        }
+
+        // 2. Style：相同 Style 直接跳过；否则写入后直接读 chip 文案确认（仅不一致时才复开面板）
+        const style = composeTtsStyle(line);
+        if (lastStyle !== style) {
+          const styleReady = () => Boolean(window.__h.styleBox());
+          await activate('Style 下拉', styleReady, 10000, () => window.__h.styleChip());
+          await tab.setValue(() => window.__h.styleBox(), style);
+          await tab.evaluate(() => window.__h.styleBox().dispatchEvent(new Event('blur', { bubbles: true })));
+          await sleep(160);
+          await dismissMenu();
+          const chipText = await tab.evaluate(() => window.__h.styleChipText());
+          if (!chipText || !style.startsWith(chipText.slice(0, 12))) {
+            await activate('Style 下拉', styleReady, 10000, () => window.__h.styleChip());
+            const kept = await tab.evaluate(() => window.__h.styleBox().value);
+            await dismissMenu();
+            if (kept !== style) throw new Error(`Style 没有保留下来：${JSON.stringify(kept).slice(0, 80)}`);
+          }
+          lastStyle = style;
+        }
+
+        // 3. 写入台词
+        await tab.waitFor(() => Boolean(window.__h.speechBox()), { timeout: 30000, interval: 150, label: 'speech textarea' });
+        await tab.setValue(() => window.__h.speechBox(), line.text);
+        await tab.evaluate(() => window.__h.speechBox().dispatchEvent(new Event('blur', { bubbles: true })));
+        await sleep(120);
+        const written = await tab.evaluate(() => window.__h.speechBox().value);
+        if (written.replace(/\r\n/g, '\n').trim() !== line.text.trim()) throw new Error(`台词没有写进输入框：${JSON.stringify(written)}`);
+        log(tag, line.id, 'voice', line.voice, '| chars', line.text.length, canReuse ? '| reuse' : '| fresh');
+
+        // 4. Run → 等播放器更新并稳定完成
+        await dismissMenu();
+        const prevSnap = await tab.evaluate(() => ({
+          audioSig: window.__h.audioSig(),
+          clocks: (document.body.innerText.match(/\b\d+:[0-5]\d\b/g) || []).join(','),
+        }));
+        const startedSignal = (prev) => {
+          const stop = Boolean(window.__h.byText(/\bstop\b/i) || window.__h.byLabel(/\bstop\b/i));
+          const sig = window.__h.audioSig();
+          if (stop) return 'stop';
+          if (sig !== prev) return 'sig';
+          return false;
+        };
+        await tab.jsClick(() => window.__h.runBtn());
+        let beganKind = await tab.waitFor(startedSignal, { timeout: 4000, interval: 150, args: [prevSnap.audioSig] }).catch(() => false);
+        if (!beganKind) {
+          log(tag, line.id, 'Run 没反应，改用 Ctrl+Enter');
+          await tab.evaluate(() => window.__h.speechBox().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, ctrlKey: true, bubbles: true })));
+          beganKind = await tab.waitFor(startedSignal, { timeout: 8000, interval: 150, args: [prevSnap.audioSig] }).catch(() => false);
+          if (!beganKind) {
+            const controls = await tab.evaluate(() => window.__h.controls()).catch(() => ['(页面不可达)']);
+            throw new Error(`按钮与 Ctrl+Enter 都没有开始生成 | 可见控件：${controls.join(' ; ').slice(0, 800)}`);
+          }
+        }
+
+        const waitDeadline = Date.now() + Math.max(180000, Math.min(600000, line.text.length * 700));
+        let stableTicks = 0;
+        let lastSig = '';
+        let ready = false;
+        let sawRunning = beganKind === 'stop';
+        let lastSnap = null;
+        while (Date.now() < waitDeadline) {
+          const snap = await tab.evaluate(() => {
+            const stop = Boolean(window.__h.byText(/\bstop\b/i)) || Boolean(window.__h.byLabel(/\bstop\b/i));
+            const run = window.__h.runBtn();
+            const runEnabled = Boolean(run && !run.disabled);
+            const dl = window.__h.downloadBtn();
+            const dlEnabled = Boolean(dl && !dl.disabled);
+            const hasPlayerToggle = Boolean(window.__h.byLabel(/^(play|pause)$/i) || window.__h.byText(/^(play_circle|pause_circle)$/i));
+            const clocks = document.body.innerText.match(/\b\d+:[0-5]\d\b/g) || [];
+            const hasNonZeroClock = clocks.some((c) => c !== '0:00');
+            return { stop, runEnabled, dlEnabled, hasPlayerToggle, hasNonZeroClock, clocks: clocks.join(','), audioSig: window.__h.audioSig() };
+          });
+          lastSnap = snap;
+          if (snap.stop) sawRunning = true;
+          const freshOutput = runCount === 0 || sawRunning || snap.audioSig !== prevSnap.audioSig || snap.clocks !== prevSnap.clocks;
+          if (!snap.stop && snap.runEnabled && snap.dlEnabled && (snap.hasNonZeroClock || snap.hasPlayerToggle) && freshOutput) {
+            const sig = `${snap.clocks}|${snap.hasPlayerToggle}|${snap.audioSig}`;
+            stableTicks = sig === lastSig ? stableTicks + 1 : 1;
+            lastSig = sig;
+            if (stableTicks >= 2) { ready = true; break; }
+          } else {
+            stableTicks = 0;
+            lastSig = '';
+          }
+          await sleep(350);
+        }
+        if (!ready) {
+          const controls = await tab.evaluate(() => window.__h.controls()).catch(() => ['(页面不可达)']);
+          throw new Error(`等待超时：finished player | lastSnap=${JSON.stringify(lastSnap)} | 可见控件：${controls.join(' ; ').slice(0, 600)}`);
+        }
+        runCount += 1;
+
+        // 5. 落盘（加锁串行化 Download，避免并行标签页冲突；5 秒无响应自动补点一次）
+        await withDownloadLock(async () => {
+          await ensureDownloadsDirected();
+          const beforeDl = listDownloads();
+          await tab.waitFor(() => Boolean(window.__h.downloadBtn()), { timeout: 30000, interval: 150, label: 'Download' });
+          await tab.jsClick(() => window.__h.downloadBtn());
+          let saved = null;
+          let prevFile = '';
+          let prevSize = -1;
+          let retriedDl = false;
+          const dlStart = Date.now();
+          for (const deadline = dlStart + 60000; Date.now() < deadline && !saved;) {
+            await sleep(150);
+            const allNow = [...listDownloads()];
+            const freshAll = allNow.filter((name) => !beforeDl.has(name));
+            if (!retriedDl && freshAll.length === 0 && Date.now() - dlStart > 4500) {
+              retriedDl = true;
+              await tab.jsClick(() => window.__h.downloadBtn()).catch(() => {});
+            }
+            const fresh = freshAll.filter((name) => !/\.crdownload$/i.test(name));
+            const wav = fresh.find((name) => /\.wav$/i.test(name));
+            if (!wav) continue;
+            const candidate = path.join(downloadDir, wav);
+            const size = fs.statSync(candidate).size;
+            if (size > 20000 && wav === prevFile && size === prevSize) {
+              saved = candidate;
+            } else {
+              prevFile = wav;
+              prevSize = size;
+            }
+          }
+          if (!saved) throw new Error('Download 后 60 秒内没有看到完整 WAV');
+          fs.copyFileSync(saved, line.out);
+          try { fs.unlinkSync(saved); } catch { /* keep */ }
+        });
+
+        const seconds = durationOf(line.out);
+        const minExpectedSec = line.isGroup
+          ? Math.min(20, line.children.reduce((s, c) => s + c.text.length, 0) * 0.08)
+          : Math.min(0.8, line.text.length * 0.08);
+        if (seconds < minExpectedSec) throw new Error(`音频时长可疑：${seconds.toFixed(2)} 秒`);
+
+        if (line.isGroup) {
+          log(tag, line.id, 'SAVED group', path.basename(line.out), '|', seconds.toFixed(2), 's, splitting...');
+          const splitRes = splitBatchWav({
+            wavPath: line.out,
+            spec: {
+              batch: values.batch,
+              voice: line.voice,
+              style,
+              engine: MODEL,
+              lines: line.children.map((c) => ({
+                id: c.id,
+                fileBase: c.fileBase,
+                expected: c.dialogue,
+                ...(c.text !== c.dialogue ? { ttsText: c.text } : {}),
+              })),
+            },
+            outDir: voicesDir,
+          });
+          if (!splitRes.items?.length) {
+            throw new Error(`合批切分失败(${line.id}): ${splitRes.reason || '无切分结果'}`);
+          }
+          await withSegmentsLock(async () => {
+            const current = readJson(segmentsFile, []);
+            const nowIso = new Date().toISOString();
+            const groupName = path.basename(line.out);
+            for (const item of splitRes.items) {
+              const fileId = item.fileBase || safeFileSlug(item.id);
+              const entry = {
+                id: item.id,
+                file: `voices/${fileId}.wav`,
+                start: 0,
+                end: item.clipDuration,
+                voice: line.voice,
+                expected: item.expected,
+                ...(item.ttsText ? { ttsText: item.ttsText } : {}),
+                engine: MODEL,
+                style,
+                batch: values.batch,
+                sourceGroup: `voices/${groupName}`,
+                transcript: item.transcript,
+                matchRatio: item.matchRatio,
+                generatedAt: nowIso,
+              };
+              const idx = current.findIndex((s) => s.id === item.id);
+              if (idx >= 0) current[idx] = entry; else current.push(entry);
+            }
+            fs.writeFileSync(segmentsFile, JSON.stringify(current, null, 2) + '\n');
+            segments.length = 0;
+            segments.push(...current);
+          });
+          for (const item of splitRes.items) {
+            results.push({
+              id: item.id,
+              groupId: line.id,
+              ok: item.ok,
+              file: `voices/${item.fileBase || safeFileSlug(item.id)}.wav`,
+              seconds: item.clipDuration,
+              matchRatio: item.matchRatio,
+              transcript: item.transcript,
+              voice: line.voice,
+              ...(item.ok ? {} : { error: `切分对齐匹配度过低 (${item.matchRatio}): ${item.transcript}` }),
+            });
+            log(tag, item.id, item.ok ? 'SPLIT OK' : 'SPLIT FAIL', `${item.clipStart}s..${item.clipEnd}s (${item.clipDuration}s)`, `match=${item.matchRatio}`);
+          }
+        } else {
+          await withSegmentsLock(async () => {
+            const current = readJson(segmentsFile, []);
+            const existing = current.findIndex((s) => s.id === line.id);
+            const entry = {
+              id: line.id,
+              file: `voices/${line.fileBase}.wav`,
+              start: 0,
+              end: Number(seconds.toFixed(2)),
+              voice: line.voice,
+              expected: line.dialogue,
+              ...(line.text !== line.dialogue ? { ttsText: line.text } : {}),
+              engine: MODEL,
+              style,
+              batch: values.batch,
+              generatedAt: new Date().toISOString(),
+            };
+            if (existing >= 0) current[existing] = entry; else current.push(entry);
+            fs.writeFileSync(segmentsFile, JSON.stringify(current, null, 2) + '\n');
+            segments.length = 0;
+            segments.push(...current);
+          });
+          const wall = Math.round((Date.now() - started) / 1000);
+          results.push({ id: line.id, ok: true, file: `voices/${line.fileBase}.wav`, seconds: Number(seconds.toFixed(2)), voice: line.voice, wall });
+          log(tag, line.id, 'SAVED', path.basename(line.out), '|', seconds.toFixed(2), 's | wall', wall + 's');
+        }
+      } catch (error) {
+        const message = String(error?.message || error).slice(0, 500);
+        results.push({ id: line.id, ok: false, error: message });
+        log(tag, 'FAILED', line.id, message);
+        editorOpen = false;
+        lastStyle = null;
+        await sleep(3000);
+      }
+    }
+  } finally {
+    await tab.close().catch(() => {});
+  }
+}
+
+try {
+  // 按音色分组均匀分配给各 worker，避免相邻 worker 频繁切音色
+  const queues = Array.from({ length: workerCount }, () => []);
+  if (workerCount > 0) {
+    const voiceGroups = [...byVoiceBuckets.values()];
+    voiceGroups.sort((a, b) => b.length - a.length);
+    for (const grp of voiceGroups) {
+      let targetIdx = 0;
+      for (let w = 1; w < workerCount; w++) {
+        if (queues[w].length < queues[targetIdx].length) targetIdx = w;
+      }
+      queues[targetIdx].push(...grp);
+    }
+    // 如果某个大音色桶全塞到一个 worker 而其它 worker 空闲，把溢出部分均衡分摊
+    const avg = Math.ceil(orderedQueue.length / workerCount);
+    for (let w = 0; w < workerCount; w++) {
+      while (queues[w].length > avg) {
+        const emptyIdx = queues.findIndex((q) => q.length < avg);
+        if (emptyIdx < 0) break;
+        queues[emptyIdx].push(queues[w].pop());
+      }
+    }
+    log(`调度 ${orderedQueue.length} 项任务 → ${workerCount} 路并行后台标签页（按音色聚簇，复用编辑器）`);
+    await Promise.all(queues.map((q, idx) => runWorker(idx, q)));
   }
 } finally {
-  await tab.browserCall('Browser.setDownloadBehavior', { behavior: 'default' }).catch(() => {});
-  await tab.close();
+  if (downloadsDirected) await setBrowserDownloadBehavior({ behavior: 'default' }).catch(() => {});
+  if (controlWs) { try { controlWs.close(); } catch { /* ignore */ } controlWs = null; }
 }
 console.log(JSON.stringify({ ok: results.every((r) => r.ok), batch: values.batch, segments: path.relative(dir, segmentsFile).split(path.sep).join('/'), results }, null, 2));
 if (results.some((r) => !r.ok)) process.exitCode = 2;
