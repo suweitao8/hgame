@@ -879,6 +879,9 @@ function renderCharactersTableStage() {
         <td>
           <select class="drama-select drama-spec-select" data-row-field="color" aria-label="${esc(c.name)} 配色">${renderColorOptions(spec.color)}</select>
         </td>
+        <td>
+          <button type="button" class="drama-btn-mini" data-row-3d="${esc(c.id)}">3D</button>
+        </td>
       </tr>
     `;
   }).join('');
@@ -901,9 +904,10 @@ function renderCharactersTableStage() {
             <th>体型</th>
             <th>非人定制（宽 × 长 × 高 / 尾·头）</th>
             <th>配色</th>
+            <th>对照</th>
           </tr>
         </thead>
-        <tbody>${rowsHtml || '<tr><td colspan="6" class="drama-muted">无匹配角色</td></tr>'}</tbody>
+        <tbody>${rowsHtml || '<tr><td colspan="7" class="drama-muted">无匹配角色</td></tr>'}</tbody>
       </table>
     </div>
   `;
@@ -1012,9 +1016,34 @@ function renderCharactersTableStage() {
       get(field)?.addEventListener('change', () => void saveRow(field));
     }
     bindNonHumanListeners();
+    row.querySelector('[data-row-3d]')?.addEventListener('click', async (e) => {
+      const patch = buildSpecPatchFromInputs({
+        template: get('template')?.value,
+        heightRaw: get('height')?.value,
+        build: get('build')?.value,
+        color: get('color')?.value,
+        sizeWRaw: get('sizeW')?.value,
+        sizeLRaw: get('sizeL')?.value,
+        sizeHRaw: get('sizeH')?.value,
+        tailsRaw: get('tails')?.value,
+        headsRaw: get('heads')?.value,
+      });
+      await openCharSpecPreview3D({ ...ch, ...patch }, e.currentTarget);
+    });
   };
 
   stageBody.querySelectorAll('[data-char-row]').forEach(bindRowInputs);
+}
+
+async function openCharSpecPreview3D(primarySpec, opener) {
+  if (activeLightboxCleanup) activeLightboxCleanup();
+  const { openCharacterWhiteModelViewer } = await import('./hgame-drama-char-3d.js');
+  const all = (state.bundle?.characters || []).map((c) => ({ ...c, ...resolveEffectiveBodySpec(c, null) }));
+  activeLightboxCleanup = openCharacterWhiteModelViewer({
+    primary: primarySpec,
+    allCharacters: all,
+    opener,
+  });
 }
 
 function renderCharactersStage() {
@@ -1079,6 +1108,7 @@ function renderCharactersStage() {
           </div>
           <label class="drama-spec-field"><span>配色</span><select class="drama-select drama-spec-select" data-spec-field="color">${renderColorOptions(spec.color)}</select></label>
           <button type="submit" class="drama-btn-mini is-primary" id="dc-spec-save">保存规格</button>
+          <button type="button" class="drama-btn-mini" id="dc-preview-3d">3D对照</button>
           ${scope === 'variant' && variantOverrides ? '<button type="button" class="drama-btn-mini" id="dc-spec-clear">恢复默认</button>' : ''}
         </form>
       </header>
@@ -1198,6 +1228,22 @@ function renderCharactersStage() {
     } finally {
       if (saveBtn) saveBtn.disabled = false;
     }
+  });
+
+  form?.querySelector('#dc-preview-3d')?.addEventListener('click', async (e) => {
+    const patch = buildSpecPatchFromInputs({
+      template: getF('template')?.value,
+      heightRaw: getF('height')?.value,
+      build: getF('build')?.value,
+      color: getF('color')?.value,
+      sizeWRaw: getF('sizeW')?.value,
+      sizeLRaw: getF('sizeL')?.value,
+      sizeHRaw: getF('sizeH')?.value,
+      tailsRaw: getF('tails')?.value,
+      headsRaw: getF('heads')?.value,
+    });
+    const label = scope === 'variant' ? `${ch.name}（${activeVariant.name}）` : ch.name;
+    await openCharSpecPreview3D({ ...ch, ...patch, name: label }, e.currentTarget);
   });
 
   form?.querySelector('#dc-spec-clear')?.addEventListener('click', async () => {
