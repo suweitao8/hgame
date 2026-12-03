@@ -157,3 +157,35 @@ test('resolveLineVoice and composeTtsStyle prefer shot/override emotional styles
   assert.ok(!fullStyle.includes('不要加多余的语气词'));
   assert.ok(fullStyle.includes('垂暮极度虚弱沙哑'));
 });
+
+test('buildTasks merges consecutive lines within the same shot even when grouped=false', () => {
+  const sameShotLines = [
+    { id: 'S05-01#1', shotId: 'S05-01', sceneId: 'SC05', type: 'dialogue', speaker: '徐知远', voice: 'Schedar', style: '先呛咳后低语', text: '<cough>咳啊！<breath>呼——啊！<breath>', dialogue: '咳啊！呼—啊！', out: 'S05-01_L1.wav', skip: false },
+    { id: 'S05-01#2', shotId: 'S05-01', sceneId: 'SC05', type: 'dialogue', speaker: '徐知远', voice: 'Schedar', style: '先呛咳后低语', text: '活着？', dialogue: '活…着？', out: 'S05-01_L2.wav', skip: false },
+  ];
+  const tasks = buildTasks(sameShotLines, { grouped: false });
+  assert.equal(tasks.length, 1);
+  assert.equal(tasks[0].isGroup, true);
+  assert.equal(tasks[0].text, '<cough>咳啊！<breath>呼——啊！<breath>\n<long pause>\n活着？');
+});
+
+test('alignSegmentsToLines cuts at the <long pause> gap and anchors non-verbal cough/breath lines via spoken neighbors', () => {
+  const lines = [
+    { id: 'S05-01#1', expected: '咳啊！呼—啊！', ttsText: '<cough>咳啊！<breath>呼——啊！<breath>' },
+    { id: 'S05-01#2', expected: '活…着？', ttsText: '活着？' },
+  ];
+  const asrSegments = [
+    { start: 0.15, end: 2.30, text: '' },
+    { start: 2.55, end: 5.90, text: '啊' },
+    { start: 6.85, end: 8.10, text: '活着' },
+  ];
+  const res = alignSegmentsToLines(asrSegments, lines);
+  assert.equal(res.ok, true);
+  assert.equal(res.items.length, 2);
+  assert.equal(res.items[0].start, 0.15);
+  assert.equal(res.items[0].end, 5.90);
+  assert.equal(res.items[0].nonVerbal, true);
+  assert.equal(res.items[1].start, 6.85);
+  assert.equal(res.items[1].end, 8.10);
+  assert.equal(res.items[1].ok, true);
+});

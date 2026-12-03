@@ -16,6 +16,15 @@ const SEGMENTS_PY = path.join(REPO_ROOT, 'webasset/scripts/drama-speech-segments
 export const MIN_MATCH_RATIO = 0.65;
 const MAX_SEGMENTS_PER_LINE = 10;
 const EXEC_MAX_BUFFER = 128 * 1024 * 1024;
+const AUDIO_TAG_RE = /<\s*(?:cough|breath|sigh|gasp|laugh|cry|pant|groan|sob|yawn)\s*>/i;
+const INTERJECTION_ONLY_RE = /^[咳啊呼嗯唔呃唉哎哈哼嘶哇呜呀哦嘿啧喂呐呵哟]+$/u;
+
+export function isNonVerbalLine(line) {
+  const tts = String(line?.ttsText || '');
+  if (AUDIO_TAG_RE.test(tts)) return true;
+  const cleaned = cleanSpeechText(line?.expected || '');
+  return Boolean(cleaned && cleaned.length <= 6 && INTERJECTION_ONLY_RE.test(cleaned));
+}
 
 export function cleanSpeechText(text) {
   return String(text || '')
@@ -85,7 +94,11 @@ export function alignSegmentsToLines(asrSegments, lines) {
           if (!Number.isFinite(dp[i - 1][k])) continue;
           const mergedText = asrSegments.slice(k, j).map((s) => s.text || '').join('');
           const sim = similarityScore(alignTarget, mergedText);
-          const total = dp[i - 1][k] + sim * weight;
+          // 句间加入 <long pause> 时停顿更宽，优先在更宽的静音间隙处切分（小权重，不压倒台词文本匹配）
+          const gapBonus = i > 1 && k > 0
+            ? Math.min(1.5, Math.max(0, Number(asrSegments[k].start) - Number(asrSegments[k - 1].end))) * 0.25
+            : 0;
+          const total = dp[i - 1][k] + sim * weight + gapBonus;
           if (total > dp[i][j]) {
             dp[i][j] = total;
             back[i][j] = k;
@@ -112,25 +125,37 @@ export function alignSegmentsToLines(asrSegments, lines) {
     cur = k;
   }
 
-  const items = ranges.map(([k, j], i) => {
+  const rawItems = ranges.map(([k, j], i) => {
     const line = lines[i];
     const slice = asrSegments.slice(k, j);
     const transcript = slice.map((s) => s.text || '').join('');
     const alignTarget = line.ttsText || line.expected;
     const matchRatio = Number(similarityScore(alignTarget, transcript).toFixed(3));
+    const nonVerbal = isNonVerbalLine(line);
+    const start = Number(slice[0].start);
+    const end = Number(slice[slice.length - 1].end);
     return {
       id: line.id,
       ...(line.fileBase ? { fileBase: line.fileBase } : {}),
       expected: line.expected,
       ...(line.ttsText ? { ttsText: line.ttsText } : {}),
+      ...(nonVerbal ? { nonVerbal: true } : {}),
       transcript,
-      start: Number(slice[0].start),
-      end: Number(slice[slice.length - 1].end),
+      start,
+      end,
       segmentCount: slice.length,
       matchRatio,
       ok: matchRatio >= MIN_MATCH_RATIO,
     };
   });
+
+  // 含咳嗽/喘息等拟声段的合批，只要有清晰对白邻句通过文本锚定且本段有实际发声时长，即允许按静音谷底切分
+  const hasVerbalAnchor = rawItems.some((item) => !item.nonVerbal && item.ok);
+  const items = rawItems.map((item) => (
+    item.nonVerbal && !item.ok && item.end > item.start && hasVerbalAnchor
+      ? { ...item, ok: true }
+      : item
+  ));
 
   return {
     ok: items.every((item) => item.ok),

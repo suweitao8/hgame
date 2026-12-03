@@ -44,6 +44,7 @@ export function resolveLineVoice(item, { project = {}, characters = [], styleOve
   return {
     voice: character?.voiceId,
     style: styleOverrides[item.id]
+      || (item.shotId ? styleOverrides[item.shotId] : '')
       || item.voiceStyle
       || variant?.voiceStyle
       || styleOverrides[character?.id]
@@ -69,6 +70,7 @@ export function expandShotLines(shot) {
     const first = raw?.[0];
     return [{
       id: shot.id,
+      shotId: shot.id,
       fileBase: safeFileSlug(shot.id),
       sceneId: shot.sceneId || '',
       audioType: first?.audioType || shot.audioType,
@@ -83,6 +85,7 @@ export function expandShotLines(shot) {
     const id = `${shot.id}#${idx + 1}`;
     return {
       id,
+      shotId: shot.id,
       fileBase: `${safeFileSlug(shot.id)}_L${idx + 1}`,
       sceneId: shot.sceneId || '',
       audioType: entry?.audioType || shot.audioType,
@@ -108,11 +111,21 @@ function makeGroupTask(chunk, voicesDir = '') {
     sceneId: first.sceneId,
     voice: first.voice,
     style: first.style,
-    text: chunk.map((l) => l.text).join(sep),
+    text: chunk.map((l) => String(l.text || '').trim()).join(sep),
     out: voicesDir ? path.join(voicesDir, `${groupId}.wav`) : `${groupId}.wav`,
     children: chunk,
     skip: false,
   };
+}
+
+function canMergeSameShotLine(first, next) {
+  return !next.skip
+    && Boolean(first.shotId)
+    && next.shotId === first.shotId
+    && next.type === first.type
+    && next.voice === first.voice
+    && (next.style || '') === (first.style || '')
+    && (first.type === 'narration' || (next.speaker || '') === (first.speaker || ''));
 }
 
 function canMergeDialogueRun(first, next) {
@@ -126,11 +139,32 @@ function canMergeDialogueRun(first, next) {
 
 /**
  * 构建合成任务列表：
+ * - 未开 `grouped` 时，同一分镜内同角色同风格的多句（`shot.lines`）仍会合并为一次请求，保证语气连贯后再按停顿切分；
  * - 旁白（narration）：`byVoice` 时全章按音色+Style 合批，`grouped` 时同场景连续合批；
- * - 角色对话（非 narration）：因需强烈情感表演，禁止跨场景/跨镜合批，仅同场景同角色连续对白（且同 Style）可合并。
+ * - 角色对话（非 narration）：因需强烈情感表演，禁止跨场景合批，仅同场景同角色连续对白（且同 Style）可合并。
  */
 export function buildTasks(rawLines, { grouped = false, byVoice = false, maxGroup = Infinity, voicesDir = '' } = {}) {
-  if (!grouped) return rawLines;
+  if (!grouped) {
+    const tasks = [];
+    let i = 0;
+    while (i < rawLines.length) {
+      const first = rawLines[i];
+      if (first.skip || !first.shotId) {
+        tasks.push(first);
+        i += 1;
+        continue;
+      }
+      const chunk = [first];
+      let j = i + 1;
+      while (j < rawLines.length && chunk.length < maxGroup && canMergeSameShotLine(first, rawLines[j])) {
+        chunk.push(rawLines[j]);
+        j += 1;
+      }
+      tasks.push(makeGroupTask(chunk, voicesDir));
+      i = j;
+    }
+    return tasks;
+  }
   if (byVoice) {
     const narrationBuckets = new Map();
     for (const line of rawLines) {
@@ -243,6 +277,7 @@ const lines = storyboard.shots
     const out = path.join(voicesDir, `${item.fileBase}.wav`);
     return {
       id: item.id,
+      shotId: item.shotId,
       fileBase: item.fileBase,
       sceneId: item.sceneId || '',
       speaker: String(item.speaker ?? '').trim(),
@@ -268,12 +303,13 @@ const maxGroup = byVoice
 const tasks = buildTasks(lines, { grouped, byVoice, maxGroup, voicesDir });
 
 if (values['dry-run']) {
+  const showGroups = grouped || tasks.some((t) => t.isGroup);
   const payload = {
     ok: true,
     dryRun: true,
     batchDir,
     lines: lines.map(({ id, type, speaker, dialogue, text, voice, style, skip }) => ({ id, type, speaker, dialogue, text, voice, style, skip })),
-    ...(grouped ? {
+    ...(showGroups ? {
       groups: tasks.map((t) => (t.isGroup
         ? { id: t.id, type: t.type, count: t.children.length, chars: t.text.length, shots: t.children.map((c) => c.id), voice: t.voice, style: t.style, text: t.text }
         : { id: t.id, type: t.type, speaker: t.speaker, count: 1, chars: t.text.length, shots: [t.id], voice: t.voice, style: t.style, text: t.text, skip: t.skip })),
