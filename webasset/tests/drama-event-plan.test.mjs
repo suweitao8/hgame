@@ -80,9 +80,10 @@ test('a character shot whose visual skips pose, hands, gaze or face detail is li
     // 「看见」只是在交代画面里有什么，不算视线。
     shot('S02-01', { characterIds: cast, visual: '窗边能看见远处的山。' }),
     shot('S03-01', { characterIds: cast, visual: '女孩站在门槛内侧，身体侧对镜头，双手把竹篮捧在腰前；眉头微蹙、嘴抿成一条线，目光落在老人脸上。' }),
-    // 空镜不查；特写镜的体态在画外，只报缺手。
+    // 空镜不查；特写镜的体态在画外，只报缺手（shotType 或 visual 写明特写都识别）。
     shot('S04-01', { visual: '阴雨的盘山公路上，一辆银色 SUV 驶向远处弯道。' }),
     shot('S05-01', { shotType: '特写', characterIds: cast, visual: '老人沟壑纵横的脸占满画面，双眼半睁，眉头紧锁，嘴角向下撇。' }),
+    shot('S05-02', { characterIds: cast, visual: '特写，老人沟壑纵横的脸占满画面，双眼半睁，眉头紧锁，嘴角向下撇。' }),
   ] });
   assert.deepEqual(rows.thinVisuals, [
     { shotId: 'S01-01', missing: ['hands', 'gaze'], chars: 31 },
@@ -90,6 +91,7 @@ test('a character shot whose visual skips pose, hands, gaze or face detail is li
     { shotId: 'S02-03', missing: ['gaze'], chars: 23 },
     { shotId: 'S02-01', missing: ['pose', 'hands', 'gaze', 'face'], chars: 10 },
     { shotId: 'S05-01', missing: ['hands'], chars: 29 },
+    { shotId: 'S05-02', missing: ['hands'], chars: 32 },
   ]);
   assert.equal(rows.needsReview, 0);
 });

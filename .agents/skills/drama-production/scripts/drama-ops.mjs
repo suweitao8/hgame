@@ -250,8 +250,9 @@ async function cmdAudit(args) {
     }
 
     const totalSec = shots.reduce((sum, s) => sum + (Number(s.durationSec) || 0), 0);
-    const over10Shots = shots.filter((s) => Number(s.durationSec) > MAX_SHOT_SECONDS).map((s) => s.id);
-    const speechTimingIssues = shots.flatMap((shot) => {
+    const videoShots = shots.filter((s) => Boolean(s.videoUrl));
+    const over10Shots = videoShots.filter((s) => Number(s.durationSec) > MAX_SHOT_SECONDS).map((s) => s.id);
+    const speechTimingIssues = videoShots.flatMap((shot) => {
       const minimumSec = minimumShotSeconds(shot.dialogue, shot.audioType);
       return minimumSec > Math.max(3, Math.ceil(Number(shot.durationSec))) || minimumSec > MAX_SHOT_SECONDS
         ? [{ shotId: shot.id, durationSec: shot.durationSec, minimumSec }]
@@ -777,7 +778,7 @@ async function cmdRefreshPrompts(args) {
       project: proj, shot, characters: chars, scenes, props, chapterId: Number(args.chapter),
       continuity: shotContinuityText(byShot.get(shot.id), shot.id, 'keyframes'),
     });
-    if (Number(shot.durationSec) > 10) over10.push(shot.id);
+    if (shot.videoUrl && Number(shot.durationSec) > 10) over10.push(shot.id);
   }
 
   sb.updatedAt = new Date().toISOString();

@@ -268,6 +268,7 @@ test('composeShotPrompt merges project style, scene state, character variant, an
   assert.match(prompt, /bamboo mist/);
   assert.match(prompt, /young swordsman/);
   assert.match(prompt, /三花聚顶/);
+  assert.doesNotMatch(prompt, /slow dolly push-in/);
 });
 
 test('composeShotPrompt injects bound props between characters and camera, skipping unknown ids', () => {
@@ -639,10 +640,19 @@ test('drama API imports package, persists variants & storyboards, serves media, 
       body: JSON.stringify({ ...sb, shots: [shot] }),
     });
     const narration = '等到天色破晓时，老人终于慢慢睁开了眼睛。';
-    const tooLong = await saveSpeech({ ...sb.shots[0], durationSec: 8, dialogue: narration.repeat(3) });
-    assert.equal(tooLong.status, 400);
-    const beyondCap = await saveSpeech({ ...sb.shots[0], durationSec: 12, dialogue: narration });
-    assert.equal(beyondCap.status, 400);
+    // Comic mode (no videoUrl) does not cap shot duration or speech length at 10s
+    const comicLong = await saveSpeech({ ...sb.shots[0], durationSec: 8, dialogue: narration.repeat(3), videoUrl: '' });
+    assert.equal(comicLong.status, 200);
+    const [comicLongShot] = (await comicLong.json()).shots;
+    assert.equal(comicLongShot.durationSec, minimumShotSeconds(narration.repeat(3)));
+    const comicBeyondCap = await saveSpeech({ ...sb.shots[0], durationSec: 12, dialogue: narration, videoUrl: '' });
+    assert.equal(comicBeyondCap.status, 200);
+    assert.equal((await comicBeyondCap.json()).shots[0].durationSec, 12);
+    // Shots with videoUrl still enforce the 10s Flow video cap
+    const videoTooLong = await saveSpeech({ ...sb.shots[0], durationSec: 8, dialogue: narration.repeat(3), videoUrl: '/files/drama/test-drama/media/clip.mp4' });
+    assert.equal(videoTooLong.status, 400);
+    const videoBeyondCap = await saveSpeech({ ...sb.shots[0], durationSec: 12, dialogue: narration, videoUrl: '/files/drama/test-drama/media/clip.mp4' });
+    assert.equal(videoBeyondCap.status, 400);
     const retimed = await saveSpeech({ ...sb.shots[0], durationSec: 3, dialogue: narration, motionPrompt: '' });
     assert.equal(retimed.status, 200);
     const [timedShot] = (await retimed.json()).shots;
@@ -668,15 +678,17 @@ test('drama API imports package, persists variants & storyboards, serves media, 
     const badFile = await fetch(`${baseUrl}/files/drama/test-drama/../../package.json`);
     assert.ok(badFile.status === 403 || badFile.status === 404);
 
-    // 8. Frontend script exposes storyboard params, voice tags, and the bare media lightbox
+    // 8. Frontend script exposes voice tags, name-only entity chips, no params column, and the bare media lightbox
     const dramaJs = await (await fetch(`${baseUrl}/js/hgame-drama.js`)).text();
     assert.match(dramaJs, /resolveShotVoiceInfo/);
-    assert.match(dramaJs, /drama-sb-params/);
+    assert.doesNotMatch(dramaJs, /drama-sb-params|col-params/);
     // 画面 column click only enlarges the keyframe image; 视频 column opens the clip with a progress bar and nothing else
     assert.match(dramaJs, /col-wm/);
     assert.match(dramaJs, /col-video/);
     assert.match(dramaJs, /const SHOW_STORYBOARD_VIDEO = false;/);
-    assert.ok(dramaJs.includes('colspan="${SHOW_STORYBOARD_VIDEO ? 8 : 7}"'));
+    assert.ok(dramaJs.includes('colspan="${SHOW_STORYBOARD_VIDEO ? 7 : 6}"'));
+    assert.ok(dramaJs.includes('label: group.scene.name'));
+    assert.ok(dramaJs.includes('label: ch.name'));
     assert.match(dramaJs, /openMediaLightbox/);
     assert.match(dramaJs, /drama-lightbox-bar/);
     assert.doesNotMatch(dramaJs, /openStoryboardPreviewModal|openVideoPopup|drama-preview-scrubber|drama-preview-pill/);

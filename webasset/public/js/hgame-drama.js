@@ -873,16 +873,16 @@ function sceneGroupLabel({ scene, state: sceneState, section }) {
 
 function resolveShotCharactersInfo(shot) {
   const characters = state.bundle?.characters || [];
+  const seen = new Set();
   const out = [];
   for (const b of shot.characterIds || []) {
     const cid = typeof b === 'string' ? b : b?.characterId;
-    const vid = typeof b === 'object' ? b?.variantId : '';
     const ch = characters.find((c) => c.id === cid || c.name === cid);
-    if (!ch) continue;
-    const v = (ch.variants || []).find((x) => x.id === vid);
+    if (!ch || seen.has(ch.id)) continue;
+    seen.add(ch.id);
     out.push({
       charId: ch.id,
-      label: v?.name && v.id !== 'v_default' ? `${ch.name}（${v.name}）` : ch.name,
+      label: ch.name,
     });
   }
   return out;
@@ -1253,7 +1253,7 @@ function sceneRowHtml(group, collapsed) {
   const timeLabel = group.scene?.timeOfDay ? String(group.scene.timeOfDay).trim() : '';
   return `
             <tr class="drama-scene-row" data-scene-row="${group.startIndex}">
-              <td colspan="${SHOW_STORYBOARD_VIDEO ? 8 : 7}">
+              <td colspan="${SHOW_STORYBOARD_VIDEO ? 7 : 6}">
                 <div class="drama-scene-row-inner">
                   <div class="drama-scene-row-info">
                     <button type="button" class="drama-scene-toggle" aria-expanded="${!collapsed}" aria-controls="drama-scene-shots-${group.startIndex}">
@@ -1286,7 +1286,7 @@ function renderStoryboardStage() {
     const info = group.scene ? {
       sceneId: group.scene.id,
       stateId: group.state?.id || '',
-      label: sceneGroupLabel(group),
+      label: group.scene.name,
       bandIndex: index % 6,
     } : null;
     return group.shots.map(() => info);
@@ -1297,18 +1297,6 @@ function renderStoryboardStage() {
     const charInfos = resolveShotCharactersInfo(sh);
     const propInfos = resolveShotPropsInfo(sh);
     const voiceInfo = resolveShotVoiceInfo(sh);
-    const audioCls = sh.audioType === 'telepathy'
-      ? 'drama-tok-tel'
-      : sh.audioType === 'narration'
-        ? 'drama-tok-nar'
-        : 'drama-tok-dlg';
-    const audioLabel = sh.audioType === 'narration'
-      ? '旁白'
-      : sh.audioType === 'telepathy'
-        ? '传音'
-        : sh.audioType === 'dialogue'
-          ? '台词'
-          : '无声';
     // 白模与画面列：自动带章节 updatedAt 版本参数，避免改图后浏览器缓存旧图
     const wmMedia = sh.whiteModelUrl
       ? `<img src="${esc(mediaBust(sh.whiteModelUrl))}" alt="白模 ${idx + 1}">`
@@ -1354,14 +1342,6 @@ function renderStoryboardStage() {
         </button>
       </td>
       ${SHOW_STORYBOARD_VIDEO ? `<td class="col-video" data-video-status="${esc(sh.videoStatus || '')}">${videoThumb}${sh.videoUrl ? `<span class="drama-muted">${videoStatusLabels[sh.videoStatus] || ''}</span>` : ''}</td>` : ''}
-      <td class="col-params">
-        <div class="drama-sb-params">
-          <span class="drama-param-pill">${esc(sh.shotType || '中景')}</span>
-          <span class="drama-param-pill">${esc(sh.camera || '固定')}</span>
-          <span class="drama-param-pill num">${esc(String(Number(sh.durationSec) || 0))}s</span>
-          <span class="drama-param-pill is-audio">${audioLabel}</span>
-        </div>
-      </td>
       <td class="${entitiesCls}">
         ${sceneInfo ? `<div class="drama-sb-tags"><button type="button" class="drama-chip drama-chip-loc drama-chip-link" data-jump-scene="${esc(sceneInfo.sceneId)}" data-jump-state="${esc(sceneInfo.stateId)}">${esc(sceneInfo.label)}</button></div>` : ''}
         ${charInfos.length ? `<div class="drama-sb-tags">${charInfos.map((c) => `<button type="button" class="drama-chip drama-chip-link" data-jump-char="${esc(c.charId)}">${esc(c.label)}</button>`).join('')}</div>` : ''}
@@ -1385,7 +1365,6 @@ function renderStoryboardStage() {
             <th class="col-wm">白模</th>
             <th class="col-img">画面</th>
             ${SHOW_STORYBOARD_VIDEO ? '<th class="col-video">视频</th>' : ''}
-            <th class="col-params">参数</th>
             <th>场景 / 角色</th>
             <th>画面描述</th>
             <th>对话旁白</th>

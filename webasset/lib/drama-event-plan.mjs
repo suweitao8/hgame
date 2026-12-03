@@ -97,7 +97,7 @@ function findThinVisuals(shots) {
   for (const shot of shots) {
     if (!shot || !Array.isArray(shot.characterIds) || !shot.characterIds.length) continue;
     const visual = fieldText(shot, 'visual');
-    const closeUp = /特写/u.test(String(shot.shotType || ''));
+    const closeUp = /特写/u.test(String(shot.shotType || '')) || /特写/u.test(visual);
     const missing = VISUAL_DETAIL_TERMS
       .filter(([key]) => !(closeUp && key === 'pose'))
       .filter(([, re]) => !re.test(visual))

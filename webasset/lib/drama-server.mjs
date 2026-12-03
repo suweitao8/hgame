@@ -320,9 +320,7 @@ export function composeShotPrompt({ project = {}, shot = {}, characters = [], sc
 
   if (shot.vfxCue) parts.push(String(shot.vfxCue).trim());
   const shotTypeEn = SHOT_TYPE_EN[shot.shotType] || shot.shotType;
-  const cameraEn = CAMERA_EN[shot.camera] || shot.camera;
   if (shotTypeEn) parts.push(shotTypeEn);
-  if (cameraEn) parts.push(cameraEn);
   // 机位与空间约束：机位在主体哪一侧、看到哪一面、主体朝向与行进方向——首帧构图必须先站对边，成片才不会「倒着开」
   if (shot.directing) parts.push(String(shot.directing).trim());
   if (continuity) parts.push(continuity);
@@ -1011,35 +1009,38 @@ function sanitizeStoryboardPayload(payload, chapterMeta, project, characters, sc
     const status = SHOT_STATUSES.has(sh?.status) ? sh.status : 'draft';
     const id = String(sh?.id || `S01-${String(idx + 1).padStart(2, '0')}`);
     const speech = String(sh?.dialogue ?? (lines ? lines.map((line) => line.dialogue).join(' ') : ''));
-    const multiLineComic = Boolean(lines && lines.length > 1 && !sh?.videoUrl);
-    const maxAllowedSec = multiLineComic ? 120 : MAX_SHOT_SECONDS;
+    const hasVideo = Boolean(String(sh?.videoUrl || '').trim());
     const minimum = lines && lines.length > 1
       ? lines.reduce((sum, line) => {
           const lineMin = line.audioType === 'silent' ? 0 : minimumShotSeconds(line.dialogue, line.audioType);
-          if (lineMin > MAX_SHOT_SECONDS) {
+          if (hasVideo && lineMin > MAX_SHOT_SECONDS) {
             throw new HttpError(400, `分镜 ${id} 单句念白预计需要 ${lineMin} 秒，请拆分为多句或短句。`, 'SHOT_SPEECH_TOO_LONG');
           }
           return sum + lineMin;
         }, 0)
       : minimumShotSeconds(speech, audioType);
     const requested = Number(sh?.durationSec ?? 3);
-    if (!Number.isFinite(requested) || requested <= 0 || requested > maxAllowedSec) {
-      throw new HttpError(400, `分镜 ${id} 的时长必须在 0–${maxAllowedSec} 秒内。`, 'SHOT_DURATION_INVALID');
+    if (!Number.isFinite(requested) || requested <= 0 || (hasVideo && requested > MAX_SHOT_SECONDS)) {
+      throw new HttpError(
+        400,
+        hasVideo ? `分镜 ${id} 的时长必须在 0–${MAX_SHOT_SECONDS} 秒内。` : `分镜 ${id} 的时长必须大于 0 秒。`,
+        'SHOT_DURATION_INVALID',
+      );
     }
-    if (minimum > maxAllowedSec) {
+    if (hasVideo && minimum > MAX_SHOT_SECONDS) {
       throw new HttpError(400, `分镜 ${id} 念白预计需要 ${minimum} 秒，请先按意群拆镜。`, 'SHOT_SPEECH_TOO_LONG');
     }
     const hasSpeech = audioType !== 'silent' && speech.trim();
     const speechCheck = normalizeSpeechCheck(sh?.speechCheck);
-    const durationSec = hasSpeech ? Math.max(requested, Math.min(maxAllowedSec, minimum)) : Math.max(1, requested);
-    if (durationSec !== requested && sh?.videoUrl) {
+    const durationSec = hasSpeech ? Math.max(requested, hasVideo ? Math.min(MAX_SHOT_SECONDS, minimum) : minimum) : Math.max(1, requested);
+    if (durationSec !== requested && hasVideo) {
       throw new HttpError(400, `分镜 ${id} 的现有视频短于念白预算，请先重做视频。`, 'SHOT_VIDEO_TOO_SHORT');
     }
     const shot = {
       id,
       sceneId: String(sh?.sceneId || cleanScenes[0]?.id || 'SC01'),
-      shotType: String(sh?.shotType || '中景'),
-      camera: String(sh?.camera || '固定'),
+      ...(sh?.shotType ? { shotType: String(sh.shotType) } : {}),
+      ...(sh?.camera ? { camera: String(sh.camera) } : {}),
       // 机位与空间约束（可选）：机位在主体哪一侧、看到哪一面、主体朝向与行进方向；拼进首帧与视频提示词
       ...(sh?.directing ? { directing: String(sh.directing) } : {}),
       durationSec,
