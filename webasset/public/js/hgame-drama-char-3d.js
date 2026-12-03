@@ -202,17 +202,31 @@ function addRingPrism(group, c0, u0, v0, c1, u1, v1, mat, segments = 8) {
   };
   const r0 = ring(c0, u0, v0);
   const r1 = ring(c1, u1, v1);
+  const cross0 = new THREE.Vector3().crossVectors(u0, v0);
+  const cross1 = new THREE.Vector3().crossVectors(u1, v1);
+  const refCross = cross0.lengthSq() >= cross1.lengthSq() ? cross0 : cross1;
+  const flip = refCross.dot(c1.clone().sub(c0)) < 0;
   const pushTri = (a, b, c) => {
     positions.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
   };
   for (let i = 0; i < segments; i++) {
     const ni = (i + 1) % segments;
-    pushTri(r0[i], r0[ni], r1[ni]);
-    pushTri(r0[i], r1[ni], r1[i]);
+    if (flip) {
+      pushTri(r0[i], r1[ni], r0[ni]);
+      pushTri(r0[i], r1[i], r1[ni]);
+    } else {
+      pushTri(r0[i], r0[ni], r1[ni]);
+      pushTri(r0[i], r1[ni], r1[i]);
+    }
   }
   for (let i = 1; i < segments - 1; i++) {
-    pushTri(r0[0], r0[i + 1], r0[i]);
-    pushTri(r1[0], r1[i], r1[i + 1]);
+    if (flip) {
+      pushTri(r0[0], r0[i], r0[i + 1]);
+      pushTri(r1[0], r1[i + 1], r1[i]);
+    } else {
+      pushTri(r0[0], r0[i + 1], r0[i]);
+      pushTri(r1[0], r1[i], r1[i + 1]);
+    }
   }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));

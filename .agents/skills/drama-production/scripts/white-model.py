@@ -276,6 +276,11 @@ def ring_prism(name, c0, u0, v0, c1, u1, v1, mat, coll, segments=8):
     faces = [(i, (i + 1) % segments, segments + (i + 1) % segments, segments + i) for i in range(segments)]
     faces.append(tuple(reversed(range(segments))))
     faces.append(tuple(range(segments, 2 * segments)))
+    cross_ref = u0.cross(v0)
+    if cross_ref.length_squared < u1.cross(v1).length_squared:
+        cross_ref = u1.cross(v1)
+    if cross_ref.dot(c1 - c0) < 0:
+        faces = [tuple(reversed(f)) for f in faces]
     return mesh_object(name, verts, faces, mat, coll, smooth=False)
 
 
