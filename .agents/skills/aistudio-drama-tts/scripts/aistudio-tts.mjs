@@ -4,18 +4,204 @@
 // <项目>/media/speech/<章三位>/<batch>/voices/<镜号>.wav，并写 segments.json（供 render-preview.py / voice-consistency.py）。
 // 用法：node aistudio-tts.mjs --slug <slug> --chapter <n> --batch <批次名> [--shots S01-01,S01-02] [--styles <json>] [--force] [--dry-run]
 //   前置：本机 CDP Chrome（9222）已登录 AI Studio（与 Flow 共用），全程在后台标签页操作，不抢前台标签页焦点。
-//   Style：旁白用 project.narratorVoiceStyle，角色用 characters.json 的 voiceStyle（整场同一条基线，不逐句改写）；
-//   --styles {"CHAR_01": "…"} 按角色覆盖。已有同名 WAV 的镜头跳过（--force 重出）。网页免密钥额度用尽时 Run 会报错，原样抛出。
+//   Style：旁白用 project.narratorVoiceStyle，角色用 characters.json 的 voiceStyle 或逐镜 --styles 覆盖；
+//   角色对白默认按镜/按句独立生成以保留强烈情感，仅同场景同角色连续对白（且同 Style）才合批；旁白可用 --group / --group-by-voice 合批。
+//   已有同名 WAV 的镜头跳过（--force 重出）。网页免密钥额度用尽时 Run 会报错，原样抛出。
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { openTab } from './cdp-tab.mjs';
 import { splitBatchWav } from './split-batch-wav.mjs';
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(SCRIPT_DIR, '../../../..');
+export const MODEL = 'gemini-3.8-flash-tts';
+export const STYLE_BASELINE = '用普通话念出下面的台词，语气自然、像真人说话，不要加多余的语气词';
+export const DIALOGUE_STYLE_BASELINE = '用普通话表演下面的台词，贴合角色当下的情绪、年龄与呼吸状态';
+
+export const safeFileSlug = (id) => String(id).replace(/[^A-Za-z0-9_-]/g, '_');
+
+export function resolveLineVoice(item, { project = {}, characters = [], styleOverrides = {} } = {}) {
+  if (item.audioType === 'narration' || item.speaker === '旁白') {
+    return {
+      voice: project.defaultNarratorVoice,
+      style: styleOverrides[item.id] || styleOverrides['旁白'] || item.voiceStyle || project.narratorVoiceStyle || '',
+    };
+  }
+  const speaker = String(item.speaker ?? '').trim();
+  const firstCharRef = item.characterIds?.[0];
+  const firstCharId = typeof firstCharRef === 'string' ? firstCharRef : firstCharRef?.characterId;
+  const character = (speaker && characters.find((c) => c.id === speaker || c.name === speaker || c.aliases?.includes(speaker)))
+    || (firstCharId && characters.find((c) => c.id === firstCharId));
+  const variantRef = Array.isArray(item.characterIds)
+    ? item.characterIds.find((ref) => typeof ref === 'object' && ref?.characterId === character?.id)
+    : null;
+  const variant = variantRef?.variantId
+    ? character?.variants?.find((v) => v.id === variantRef.variantId)
+    : null;
+  return {
+    voice: character?.voiceId,
+    style: styleOverrides[item.id]
+      || item.voiceStyle
+      || variant?.voiceStyle
+      || styleOverrides[character?.id]
+      || styleOverrides[speaker]
+      || character?.voiceStyle
+      || '',
+  };
+}
+
+export function composeTtsStyle(line) {
+  if (line.type === 'narration') {
+    return [STYLE_BASELINE, line.style].filter(Boolean).join('；');
+  }
+  if (line.style) {
+    return [DIALOGUE_STYLE_BASELINE, line.style].join('；');
+  }
+  return STYLE_BASELINE;
+}
+
+export function expandShotLines(shot) {
+  const raw = Array.isArray(shot.lines) && shot.lines.length > 0 ? shot.lines : null;
+  if (!raw || raw.length === 1) {
+    const first = raw?.[0];
+    return [{
+      id: shot.id,
+      fileBase: safeFileSlug(shot.id),
+      sceneId: shot.sceneId || '',
+      audioType: first?.audioType || shot.audioType,
+      speaker: first?.speaker ?? shot.speaker,
+      characterIds: shot.characterIds,
+      dialogue: first?.dialogue ?? shot.dialogue,
+      ttsText: first?.ttsText ?? shot.ttsText,
+      voiceStyle: first?.voiceStyle ?? shot.voiceStyle,
+    }];
+  }
+  return raw.map((entry, idx) => {
+    const id = `${shot.id}#${idx + 1}`;
+    return {
+      id,
+      fileBase: `${safeFileSlug(shot.id)}_L${idx + 1}`,
+      sceneId: shot.sceneId || '',
+      audioType: entry?.audioType || shot.audioType,
+      speaker: entry?.speaker ?? shot.speaker,
+      characterIds: shot.characterIds,
+      dialogue: entry?.dialogue ?? '',
+      ttsText: entry?.ttsText,
+      voiceStyle: entry?.voiceStyle ?? shot.voiceStyle,
+    };
+  });
+}
+
+function makeGroupTask(chunk, voicesDir = '') {
+  if (chunk.length === 1) return chunk[0];
+  const first = chunk[0];
+  const safeVoice = safeFileSlug(first.voice);
+  const groupId = `group-${safeVoice}-${safeFileSlug(first.id)}-${safeFileSlug(chunk[chunk.length - 1].id)}`;
+  const sep = chunk.length > 4 ? '\n<long pause> <long pause>\n' : '\n<long pause>\n';
+  return {
+    id: groupId,
+    isGroup: true,
+    type: first.type,
+    sceneId: first.sceneId,
+    voice: first.voice,
+    style: first.style,
+    text: chunk.map((l) => l.text).join(sep),
+    out: voicesDir ? path.join(voicesDir, `${groupId}.wav`) : `${groupId}.wav`,
+    children: chunk,
+    skip: false,
+  };
+}
+
+function canMergeDialogueRun(first, next) {
+  return !next.skip
+    && next.type !== 'narration'
+    && next.sceneId === first.sceneId
+    && (next.speaker || '') === (first.speaker || '')
+    && next.voice === first.voice
+    && (next.style || '') === (first.style || '');
+}
+
+/**
+ * 构建合成任务列表：
+ * - 旁白（narration）：`byVoice` 时全章按音色+Style 合批，`grouped` 时同场景连续合批；
+ * - 角色对话（非 narration）：因需强烈情感表演，禁止跨场景/跨镜合批，仅同场景同角色连续对白（且同 Style）可合并。
+ */
+export function buildTasks(rawLines, { grouped = false, byVoice = false, maxGroup = Infinity, voicesDir = '' } = {}) {
+  if (!grouped) return rawLines;
+  if (byVoice) {
+    const narrationBuckets = new Map();
+    for (const line of rawLines) {
+      if (line.skip || line.type !== 'narration') continue;
+      const key = `${line.voice}\0${line.style || ''}`;
+      if (!narrationBuckets.has(key)) narrationBuckets.set(key, []);
+      narrationBuckets.get(key).push(line);
+    }
+    const flushedBuckets = new Set();
+    const tasks = [];
+    let i = 0;
+    while (i < rawLines.length) {
+      const line = rawLines[i];
+      if (line.skip) {
+        tasks.push(line);
+        i += 1;
+        continue;
+      }
+      if (line.type === 'narration') {
+        const key = `${line.voice}\0${line.style || ''}`;
+        if (!flushedBuckets.has(key)) {
+          flushedBuckets.add(key);
+          const bucket = narrationBuckets.get(key) || [];
+          for (let offset = 0; offset < bucket.length; offset += maxGroup) {
+            tasks.push(makeGroupTask(bucket.slice(offset, offset + maxGroup), voicesDir));
+          }
+        }
+        i += 1;
+        continue;
+      }
+      const chunk = [line];
+      let j = i + 1;
+      while (j < rawLines.length && chunk.length < maxGroup && canMergeDialogueRun(line, rawLines[j])) {
+        chunk.push(rawLines[j]);
+        j += 1;
+      }
+      tasks.push(makeGroupTask(chunk, voicesDir));
+      i = j;
+    }
+    return tasks;
+  }
+
+  const tasks = [];
+  let i = 0;
+  while (i < rawLines.length) {
+    const first = rawLines[i];
+    if (first.skip) {
+      tasks.push(first);
+      i += 1;
+      continue;
+    }
+    const chunk = [first];
+    let j = i + 1;
+    while (j < rawLines.length && chunk.length < maxGroup) {
+      const next = rawLines[j];
+      if (next.skip || next.sceneId !== first.sceneId || next.type !== first.type || next.voice !== first.voice || (next.style || '') !== (first.style || '')) {
+        break;
+      }
+      if (first.type !== 'narration' && (next.speaker || '') !== (first.speaker || '')) {
+        break;
+      }
+      chunk.push(next);
+      j += 1;
+    }
+    tasks.push(makeGroupTask(chunk, voicesDir));
+    i = j;
+  }
+  return tasks;
+}
+
+async function main() {
 const { values } = parseArgs({
   args: process.argv.slice(2),
   options: {
@@ -39,21 +225,6 @@ const characters = readJson(path.join(dir, 'characters.json'), []);
 const styleOverrides = values.styles ? JSON.parse(fs.readFileSync(values.styles, 'utf8')) : {};
 const textOverrides = values.texts ? JSON.parse(fs.readFileSync(values.texts, 'utf8')) : {};
 const only = values.shots ? new Set(values.shots.split(',').map((s) => s.trim()).filter(Boolean)) : null;
-const MODEL = 'gemini-3.8-flash-tts';
-const STYLE_BASELINE = '用普通话念出下面的台词，语气自然、像真人说话，不要加多余的语气词';
-const voiceOf = (shot) => {
-  if (shot.audioType === 'narration' || shot.speaker === '旁白') {
-    return {
-      voice: project.defaultNarratorVoice,
-      style: styleOverrides[shot.id] || styleOverrides['旁白'] || project.narratorVoiceStyle || '',
-    };
-  }
-  const character = characters.find((c) => c.id === shot.speaker || c.name === shot.speaker);
-  return {
-    voice: character?.voiceId,
-    style: styleOverrides[shot.id] || styleOverrides[character?.id] || styleOverrides[shot.speaker] || character?.voiceStyle || '',
-  };
-};
 
 const batchDir = path.join(dir, 'media', 'speech', chPad, values.batch);
 const voicesDir = path.join(batchDir, 'voices');
@@ -64,13 +235,27 @@ const durationOf = (file) => Number(execFileSync('ffprobe', ['-v', 'error', '-sh
 
 const lines = storyboard.shots
   .filter((shot) => !only || only.has(shot.id))
-  .map((shot) => {
-    const { voice, style } = voiceOf(shot);
-    const text = String(textOverrides[shot.id] ?? shot.dialogue ?? '').trim();
-    const out = path.join(voicesDir, `${shot.id}.wav`);
-    return { id: shot.id, sceneId: shot.sceneId || '', text, voice, style, type: shot.audioType, out, skip: fs.existsSync(out) && !values.force };
+  .flatMap(expandShotLines)
+  .map((item) => {
+    const { voice, style } = resolveLineVoice(item, { project, characters, styleOverrides });
+    const dialogue = String(item.dialogue ?? '').trim();
+    const text = String(textOverrides[item.id] ?? item.ttsText ?? dialogue).trim();
+    const out = path.join(voicesDir, `${item.fileBase}.wav`);
+    return {
+      id: item.id,
+      fileBase: item.fileBase,
+      sceneId: item.sceneId || '',
+      speaker: String(item.speaker ?? '').trim(),
+      dialogue,
+      text,
+      voice,
+      style,
+      type: item.audioType,
+      out,
+      skip: fs.existsSync(out) && !values.force,
+    };
   })
-  .filter((line) => line.text);
+  .filter((line) => line.text && line.type !== 'silent');
 for (const line of lines) if (!line.voice) throw new Error(`${line.id}: 没有绑定音色（旁白取 defaultNarratorVoice，对白取说话者的 voiceId）`);
 
 const byVoice = Boolean(values['group-by-voice']);
@@ -80,80 +265,18 @@ const maxGroup = byVoice
   ? (explicitMaxGroup && explicitMaxGroup > 0 ? Math.max(2, explicitMaxGroup) : Infinity)
   : Math.max(2, explicitMaxGroup || 6);
 
-function makeGroupTask(chunk) {
-  if (chunk.length === 1) return chunk[0];
-  const first = chunk[0];
-  const safeVoice = String(first.voice).replace(/[^A-Za-z0-9_-]/g, '');
-  const groupId = `group-${safeVoice}-${first.id}-${chunk[chunk.length - 1].id}`;
-  const sep = chunk.length > 4 ? '\n<long pause> <long pause>\n' : '\n<long pause>\n';
-  return {
-    id: groupId,
-    isGroup: true,
-    sceneId: first.sceneId,
-    voice: first.voice,
-    style: first.style,
-    text: chunk.map((l) => l.text).join(sep),
-    out: path.join(voicesDir, `${groupId}.wav`),
-    children: chunk,
-    skip: false,
-  };
-}
-
-function buildTasks(rawLines) {
-  if (!grouped) return rawLines;
-  if (byVoice) {
-    const tasks = [];
-    const buckets = new Map();
-    for (const line of rawLines) {
-      if (line.skip) {
-        tasks.push(line);
-        continue;
-      }
-      const key = `${line.voice}\0${line.style}`;
-      if (!buckets.has(key)) buckets.set(key, []);
-      buckets.get(key).push(line);
-    }
-    for (const bucket of buckets.values()) {
-      for (let i = 0; i < bucket.length; i += maxGroup) {
-        tasks.push(makeGroupTask(bucket.slice(i, i + maxGroup)));
-      }
-    }
-    return tasks;
-  }
-  const tasks = [];
-  let i = 0;
-  while (i < rawLines.length) {
-    const first = rawLines[i];
-    if (first.skip) {
-      tasks.push(first);
-      i += 1;
-      continue;
-    }
-    const chunk = [first];
-    let j = i + 1;
-    while (j < rawLines.length && chunk.length < maxGroup) {
-      const next = rawLines[j];
-      if (next.skip || next.sceneId !== first.sceneId || next.voice !== first.voice || next.style !== first.style) break;
-      chunk.push(next);
-      j += 1;
-    }
-    tasks.push(makeGroupTask(chunk));
-    i = j;
-  }
-  return tasks;
-}
-const tasks = buildTasks(lines);
+const tasks = buildTasks(lines, { grouped, byVoice, maxGroup, voicesDir });
 
 if (values['dry-run']) {
   const payload = {
     ok: true,
     dryRun: true,
     batchDir,
-    lines: lines.map(({ id, text, voice, style, skip }) => ({ id, text, voice, style, skip })),
+    lines: lines.map(({ id, type, speaker, dialogue, text, voice, style, skip }) => ({ id, type, speaker, dialogue, text, voice, style, skip })),
     ...(grouped ? {
       groups: tasks.map((t) => (t.isGroup
-        ? { id: t.id, count: t.children.length, chars: t.text.length, shots: t.children.map((c) => c.id), voice: t.voice, style: t.style, text: t.text }
-        : { id: t.id, count: 1, chars: t.text.length, shots: [t.id], voice: t.voice, style: t.style, text: t.text, skip: t.skip })),
+        ? { id: t.id, type: t.type, count: t.children.length, chars: t.text.length, shots: t.children.map((c) => c.id), voice: t.voice, style: t.style, text: t.text }
+        : { id: t.id, type: t.type, speaker: t.speaker, count: 1, chars: t.text.length, shots: [t.id], voice: t.voice, style: t.style, text: t.text, skip: t.skip })),
     } : {}),
   };
   console.log(JSON.stringify(payload, null, 2));
@@ -292,7 +415,7 @@ try {
 
       // Style：自定义 Style 的输入框在「Style」芯片弹出的下拉里（和预设项同一块面板），收起下拉就不可见。
       // 写入后要在输入框上派发 blur 才提交（不提交的话收起就丢）；点遮罩收起（下拉开着时 Run 点不动），再点开核对值还在
-      const style = [STYLE_BASELINE, line.style].filter(Boolean).join('；');
+      const style = composeTtsStyle(line);
       const styleReady = () => Boolean(window.__h.styleBox());
       await activate('Style 下拉', styleReady, 10000, () => window.__h.styleChip());
       await tab.setValue(() => window.__h.styleBox(), style);
@@ -401,7 +524,12 @@ try {
             voice: line.voice,
             style,
             engine: MODEL,
-            lines: line.children.map((c) => ({ id: c.id, expected: c.text })),
+            lines: line.children.map((c) => ({
+              id: c.id,
+              fileBase: c.fileBase,
+              expected: c.dialogue,
+              ...(c.text !== c.dialogue ? { ttsText: c.text } : {}),
+            })),
           },
           outDir: voicesDir,
           segmentsOut: segmentsFile,
@@ -417,7 +545,7 @@ try {
             id: item.id,
             groupId: line.id,
             ok: item.ok,
-            file: `voices/${item.id}.wav`,
+            file: `voices/${item.fileBase || safeFileSlug(item.id)}.wav`,
             seconds: item.clipDuration,
             matchRatio: item.matchRatio,
             transcript: item.transcript,
@@ -428,7 +556,19 @@ try {
         }
       } else {
         const existing = segments.findIndex((s) => s.id === line.id);
-        const entry = { id: line.id, file: `voices/${line.id}.wav`, start: 0, end: Number(seconds.toFixed(2)), voice: line.voice, expected: line.text, engine: MODEL, style, batch: values.batch, generatedAt: new Date().toISOString() };
+        const entry = {
+          id: line.id,
+          file: `voices/${line.fileBase}.wav`,
+          start: 0,
+          end: Number(seconds.toFixed(2)),
+          voice: line.voice,
+          expected: line.dialogue,
+          ...(line.text !== line.dialogue ? { ttsText: line.text } : {}),
+          engine: MODEL,
+          style,
+          batch: values.batch,
+          generatedAt: new Date().toISOString(),
+        };
         if (existing >= 0) segments[existing] = entry; else segments.push(entry);
         fs.writeFileSync(segmentsFile, JSON.stringify(segments, null, 2) + '\n');
         results.push({ id: line.id, ok: true, file: entry.file, seconds: Number(seconds.toFixed(2)), voice: line.voice, wall: Math.round((Date.now() - started) / 1000) });
@@ -447,3 +587,8 @@ try {
 }
 console.log(JSON.stringify({ ok: results.every((r) => r.ok), batch: values.batch, segments: path.relative(dir, segmentsFile).split(path.sep).join('/'), results }, null, 2));
 if (results.some((r) => !r.ok)) process.exitCode = 2;
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+  await main();
+}

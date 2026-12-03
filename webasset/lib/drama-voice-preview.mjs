@@ -1,7 +1,18 @@
 import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
+import { normalizeShotLines } from './drama-shot-timing.mjs';
 
 export const VOICE_PREVIEW_DIRECTORY = 'tts-preview';
+
+const resolveLineVoice = (audioType, speakerRaw, shot, { project, characters, cast }) => {
+  if (audioType === 'silent') return null;
+  if (audioType === 'narration') return String(project.defaultNarratorVoice ?? '').trim() || null;
+  const speaker = String(speakerRaw ?? '').trim();
+  const first = shot.characterIds?.[0];
+  const character = (speaker && characters.find(item => item.name === speaker || item.aliases?.includes(speaker)))
+    || cast.get(typeof first === 'string' ? first : first?.characterId);
+  return String(character?.voiceId ?? '').trim() || null;
+};
 
 async function optionalFile(file, read) {
   try {
@@ -29,14 +40,19 @@ export async function voicePreviewSource({ projectDir, slug, project, characters
     const safePath = relative && relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative);
     const image = safePath ? await optionalFile(file, item => stat(item, { bigint: true })) : null;
     const silent = shot.audioType === 'silent';
-    const speaker = String(shot.speaker ?? '').trim();
-    const first = shot.characterIds?.[0];
-    const character = (speaker && characters.find(item => item.name === speaker || item.aliases?.includes(speaker)))
-      || cast.get(typeof first === 'string' ? first : first?.characterId);
-    const voice = shot.audioType === 'narration' ? project.defaultNarratorVoice : character?.voiceId;
+    const voice = resolveLineVoice(shot.audioType, shot.speaker, shot, { project, characters, cast });
+    const lines = normalizeShotLines(shot.lines);
     const entry = [shot.id, shot.sceneId, shot.camera ?? null, shot.shotType ?? null, shot.audioType, shot.speaker ?? null,
-      shot.dialogue, silent ? null : String(voice ?? '').trim() || null, url,
+      shot.dialogue, silent ? null : voice, url,
       image?.isFile() ? [Number(image.size), Number(image.mtimeNs / 1000000n)] : null];
+    if (lines) {
+      entry.push(lines.map(line => [
+        line.audioType,
+        line.speaker || null,
+        line.dialogue,
+        resolveLineVoice(line.audioType, line.speaker, shot, { project, characters, cast }),
+      ]));
+    }
     if (silent) entry.push(shot.durationSec);
     return entry;
   }));

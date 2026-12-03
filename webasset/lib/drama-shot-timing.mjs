@@ -101,3 +101,21 @@ export function planFlowShot(shot) {
   }
   return Math.max(3, Math.ceil(duration));
 }
+
+export function normalizeShotLines(rawLines, allowedTypes = SPEECH_RATES) {
+  if (!Array.isArray(rawLines) || rawLines.length === 0) return null;
+  const cleaned = rawLines
+    .map((line) => {
+      const rawType = typeof line?.audioType === 'string' ? line.audioType.trim() : '';
+      const audioType = rawType === 'silent' || allowedTypes[rawType] || (allowedTypes instanceof Set && allowedTypes.has(rawType))
+        ? rawType
+        : 'dialogue';
+      return {
+        audioType,
+        speaker: String(line?.speaker ?? '').trim(),
+        dialogue: String(line?.dialogue ?? ''),
+      };
+    })
+    .filter((line) => line.dialogue.trim() || line.audioType === 'silent');
+  return cleaned.length ? cleaned : null;
+}

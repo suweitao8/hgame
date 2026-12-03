@@ -77,13 +77,14 @@ export function alignSegmentsToLines(asrSegments, lines) {
 
     for (let i = 1; i <= N; i++) {
       const line = lines[i - 1];
-      const weight = Math.max(1, cleanSpeechText(line.expected).length);
+      const alignTarget = line.ttsText || line.expected;
+      const weight = Math.max(1, cleanSpeechText(alignTarget).length);
       for (let j = i; j <= M - (N - i); j++) {
         const minK = maxSegsPerLine > 0 ? Math.max(i - 1, j - maxSegsPerLine) : i - 1;
         for (let k = minK; k < j; k++) {
           if (!Number.isFinite(dp[i - 1][k])) continue;
           const mergedText = asrSegments.slice(k, j).map((s) => s.text || '').join('');
-          const sim = similarityScore(line.expected, mergedText);
+          const sim = similarityScore(alignTarget, mergedText);
           const total = dp[i - 1][k] + sim * weight;
           if (total > dp[i][j]) {
             dp[i][j] = total;
@@ -115,10 +116,13 @@ export function alignSegmentsToLines(asrSegments, lines) {
     const line = lines[i];
     const slice = asrSegments.slice(k, j);
     const transcript = slice.map((s) => s.text || '').join('');
-    const matchRatio = Number(similarityScore(line.expected, transcript).toFixed(3));
+    const alignTarget = line.ttsText || line.expected;
+    const matchRatio = Number(similarityScore(alignTarget, transcript).toFixed(3));
     return {
       id: line.id,
+      ...(line.fileBase ? { fileBase: line.fileBase } : {}),
       expected: line.expected,
+      ...(line.ttsText ? { ttsText: line.ttsText } : {}),
       transcript,
       start: Number(slice[0].start),
       end: Number(slice[slice.length - 1].end),
@@ -254,7 +258,8 @@ export function splitBatchWav({ wavPath, spec, outDir, segmentsOut, pythonExe })
     const clipEnd = i === alignment.items.length - 1
       ? Math.min(totalDuration, item.end + 0.18)
       : Math.min(cuts[i], item.end + 0.08);
-    const outFile = path.join(outDir, `${item.id}.wav`);
+    const fileId = String(item.fileBase || item.id).replace(/[^A-Za-z0-9_-]/g, '_');
+    const outFile = path.join(outDir, `${fileId}.wav`);
     const clipLen = Math.max(0.05, clipEnd - clipStart);
     execFileSync('ffmpeg', [
       '-v', 'error', '-y',
@@ -271,11 +276,12 @@ export function splitBatchWav({ wavPath, spec, outDir, segmentsOut, pythonExe })
 
     const entry = {
       id: item.id,
-      file: `voices/${item.id}.wav`,
+      file: `voices/${fileId}.wav`,
       start: 0,
       end: clipDuration,
       voice: spec.voice,
       expected: item.expected,
+      ...(item.ttsText ? { ttsText: item.ttsText } : {}),
       engine: spec.engine || 'gemini-3.8-flash-tts',
       style: spec.style || '',
       batch: spec.batch || '',

@@ -4,7 +4,7 @@ import { copyFile, mkdir, readdir, readFile, rename, stat, writeFile } from 'nod
 import path from 'node:path';
 import { createStaticHandler } from './server-core.mjs';
 import { resolveDramaSceneState } from '../public/js/hgame-drama-scene-state.mjs';
-import { MAX_SHOT_SECONDS, minimumShotSeconds, spokenLineForFlow, splitSpeechToMaxDuration } from './drama-shot-timing.mjs';
+import { MAX_SHOT_SECONDS, minimumShotSeconds, normalizeShotLines, spokenLineForFlow, splitSpeechToMaxDuration } from './drama-shot-timing.mjs';
 import { normalizeSpeechCheck } from './drama-speech-trim.mjs';
 import { GOOGLE_FLOW_VOICE_MAP } from './google-flow-voices.mjs';
 import { DEFAULT_CHARACTER_VIEW_ID, listCharacterViews, resolveCharacterView } from './drama-character-views.mjs';
@@ -1005,21 +1005,33 @@ function sanitizeStoryboardPayload(payload, chapterMeta, project, characters, sc
     videoMergedAt: String(sc?.videoMergedAt || ''),
   }));
   const cleanShots = rawShots.map((sh, idx) => {
-    const audioType = AUDIO_TYPES.has(sh?.audioType) ? sh.audioType : 'silent';
+    const lines = normalizeShotLines(sh?.lines, AUDIO_TYPES);
+    const firstLine = lines?.[0];
+    const audioType = AUDIO_TYPES.has(sh?.audioType) ? sh.audioType : (firstLine?.audioType || 'silent');
     const status = SHOT_STATUSES.has(sh?.status) ? sh.status : 'draft';
     const id = String(sh?.id || `S01-${String(idx + 1).padStart(2, '0')}`);
-    const speech = String(sh?.dialogue || '');
-    const minimum = minimumShotSeconds(speech, audioType);
+    const speech = String(sh?.dialogue ?? (lines ? lines.map((line) => line.dialogue).join(' ') : ''));
+    const multiLineComic = Boolean(lines && lines.length > 1 && !sh?.videoUrl);
+    const maxAllowedSec = multiLineComic ? 120 : MAX_SHOT_SECONDS;
+    const minimum = lines && lines.length > 1
+      ? lines.reduce((sum, line) => {
+          const lineMin = line.audioType === 'silent' ? 0 : minimumShotSeconds(line.dialogue, line.audioType);
+          if (lineMin > MAX_SHOT_SECONDS) {
+            throw new HttpError(400, `分镜 ${id} 单句念白预计需要 ${lineMin} 秒，请拆分为多句或短句。`, 'SHOT_SPEECH_TOO_LONG');
+          }
+          return sum + lineMin;
+        }, 0)
+      : minimumShotSeconds(speech, audioType);
     const requested = Number(sh?.durationSec ?? 3);
-    if (!Number.isFinite(requested) || requested <= 0 || requested > MAX_SHOT_SECONDS) {
-      throw new HttpError(400, `分镜 ${id} 的时长必须在 0–${MAX_SHOT_SECONDS} 秒内。`, 'SHOT_DURATION_INVALID');
+    if (!Number.isFinite(requested) || requested <= 0 || requested > maxAllowedSec) {
+      throw new HttpError(400, `分镜 ${id} 的时长必须在 0–${maxAllowedSec} 秒内。`, 'SHOT_DURATION_INVALID');
     }
-    if (minimum > MAX_SHOT_SECONDS) {
+    if (minimum > maxAllowedSec) {
       throw new HttpError(400, `分镜 ${id} 念白预计需要 ${minimum} 秒，请先按意群拆镜。`, 'SHOT_SPEECH_TOO_LONG');
     }
     const hasSpeech = audioType !== 'silent' && speech.trim();
     const speechCheck = normalizeSpeechCheck(sh?.speechCheck);
-    const durationSec = hasSpeech ? Math.max(requested, minimum) : Math.max(1, requested);
+    const durationSec = hasSpeech ? Math.max(requested, Math.min(maxAllowedSec, minimum)) : Math.max(1, requested);
     if (durationSec !== requested && sh?.videoUrl) {
       throw new HttpError(400, `分镜 ${id} 的现有视频短于念白预算，请先重做视频。`, 'SHOT_VIDEO_TOO_SHORT');
     }
@@ -1040,8 +1052,9 @@ function sanitizeStoryboardPayload(payload, chapterMeta, project, characters, sc
       vfxCue: String(sh?.vfxCue || ''),
       visual: String(sh?.visual || ''),
       audioType,
-      speaker: String(sh?.speaker || ''),
+      speaker: String(sh?.speaker ?? firstLine?.speaker ?? ''),
       dialogue: speech,
+      ...(lines ? { lines } : {}),
       reverb: Boolean(sh?.reverb || audioType === 'telepathy'),
       sfx: String(sh?.sfx || ''),
       bgm: String(sh?.bgm || ''),

@@ -19,6 +19,7 @@ FRAME_SAMPLES = RATE // FPS
 TARGET = -19.0
 CEILING = -2.5
 LEAD = 0.10
+LINE_GAP = 0.14
 TAIL = 0.16
 SCENE_END_EXTRA = 0.45
 MIN_SHOT_SEC = {"全景": 2.2, "远景": 2.2, "大远景": 2.2, "中景": 1.8, "近景": 1.4, "特写": 1.4}
@@ -122,8 +123,13 @@ def render_storyboard(work, shots, tracks, images):
         image = images[shot["id"]]
         filename = f"frame-{index}{image.suffix.lower()}"
         shutil.copyfile(image, public / filename)
-        inputs.append({"id": shot["id"], "frames": track["frames"], "image": filename,
-                       "camera": shot.get("camera"), "dialogue": re.sub(r"\s+", " ", shot["dialogue"]).strip()})
+        item = {
+            "id": shot["id"], "frames": track["frames"], "image": filename,
+            "camera": shot.get("camera"), "dialogue": re.sub(r"\s+", " ", shot["dialogue"]).strip(),
+        }
+        if track.get("cues"):
+            item["cues"] = track["cues"]
+        inputs.append(item)
     props = work / "storyboard.json"
     props.write_text(json.dumps({"shots": inputs}, ensure_ascii=False), encoding="utf-8")
     output = work / "storyboard.mp4"
@@ -199,10 +205,12 @@ def decode_loudness(video, tracks, *, no_level=False):
     for track in tracks:
         end = cursor + track["frames"] * FRAME_SAMPLES
         samples = pcm[cursor:end]
-        if track["voice"]:
-            start = cursor + track["speechStart"]
-            stop = min(len(pcm), start + track["speechSamples"])
-            pieces.append((track, pcm[start:stop]))
+        spans = track.get("speechSpans") or ([(track["speechStart"], track["speechSamples"])] if track["voice"] else [])
+        if spans:
+            for span_start, span_samples in spans:
+                start = cursor + span_start
+                stop = min(len(pcm), start + span_samples)
+                pieces.append((track, pcm[start:stop]))
         elif float(np.max(np.abs(samples))) > 0.015:
             raise ValueError(f"{track['id']}: expected a silent audio track")
         else:
@@ -210,11 +218,19 @@ def decode_loudness(video, tracks, *, no_level=False):
         cursor = end
     if abs(len(pcm) - cursor) >= 1024:
         raise ValueError("Encoded audio does not match the storyboard timeline")
+    track_results = {}
     with ThreadPoolExecutor(max_workers=4) as pool:
         for (track, _), (loudness, peak) in zip(pieces, pool.map(levels, (samples for _, samples in pieces))):
             if not no_level and (not -20 <= loudness <= -18 or peak > -1):
                 raise ValueError(f"{track['id']}: decoded audio was {loudness} LUFS, {peak} dBTP")
-            track.update(encodedLUFS=loudness, encodedTruePeak=peak)
+            bucket = track_results.setdefault(track["id"], {"track": track, "lufs": [], "peaks": []})
+            bucket["lufs"].append(loudness)
+            bucket["peaks"].append(peak)
+    for bucket in track_results.values():
+        bucket["track"].update(
+            encodedLUFS=round(sum(bucket["lufs"]) / len(bucket["lufs"]), 2),
+            encodedTruePeak=max(bucket["peaks"]),
+        )
 
 
 def load_scope(project, chapter, scene_id):
@@ -238,6 +254,37 @@ def load_scope(project, chapter, scene_id):
     return shots, groups
 
 
+def shot_speech_lines(shot):
+    raw = shot.get("lines")
+    if isinstance(raw, list) and raw:
+        cleaned = []
+        for entry in raw:
+            audio_type = (entry.get("audioType") or shot["audioType"]).strip()
+            speaker = entry.get("speaker") if entry.get("speaker") is not None else shot.get("speaker")
+            text = entry.get("dialogue") or ""
+            if str(text).strip() or audio_type == "silent":
+                cleaned.append({"audioType": audio_type, "speaker": speaker, "dialogue": text})
+        if cleaned:
+            return cleaned, True
+    return [{"audioType": shot["audioType"], "speaker": shot.get("speaker"), "dialogue": shot["dialogue"]}], False
+
+
+def resolve_line_voice(audio_type, speaker_raw, shot, meta, characters, by_id):
+    if audio_type == "silent":
+        return None, None
+    speaker = (speaker_raw or "").strip()
+    character = next((c for c in characters
+                      if speaker and (c["name"] == speaker or speaker in (c.get("aliases") or []))), {})
+    if not character and shot.get("characterIds"):
+        first = shot["characterIds"][0]
+        character = by_id.get(first if isinstance(first, str) else first.get("characterId"), {})
+    profile = {"voiceId": meta.get("defaultNarratorVoice"), "voiceStyle": meta.get("narratorVoiceStyle")}
+    if audio_type != "narration":
+        profile = character
+    expected_voice = (profile.get("voiceId") or "").strip() or None
+    return expected_voice, profile.get("voiceStyle")
+
+
 def prepare_audio(project, shots, segments, *, strict=False):
     edits = json.loads(segments.read_text(encoding="utf-8-sig")) if segments else []
     replacements = {entry["id"]: entry for entry in edits}
@@ -249,100 +296,139 @@ def prepare_audio(project, shots, segments, *, strict=False):
     media_sources = {}
     spans = {}
     jobs = []
+    shot_meta = {}
     for shot in shots:
         shot_id = shot["id"]
-        entry = replacements.get(shot_id)
-        speaker = (shot.get("speaker") or "").strip()
-        character = next((character for character in characters
-                          if speaker and (character["name"] == speaker or speaker in (character.get("aliases") or []))), {})
-        if not character and shot.get("characterIds"):
-            first = shot["characterIds"][0]
-            character = by_id.get(first if isinstance(first, str) else first.get("characterId"), {})
-        silent = shot["audioType"] == "silent"
-        profile = {"voiceId": meta.get("defaultNarratorVoice"), "voiceStyle": meta.get("narratorVoiceStyle")}
-        if shot["audioType"] != "narration":
-            profile = character
-        expected_voice = (profile.get("voiceId") or "").strip() or None
-        if silent:
-            expected_voice = None
-        job = {"id": shot_id, "scene": shot["sceneId"], "speaker": shot.get("speaker"),
-               "text": shot["dialogue"], "voice": expected_voice, "style": profile.get("voiceStyle") if not silent else None,
-               "requiresSpeech": not silent}
         if not re.fullmatch(r"[A-Za-z0-9_-]+", shot_id):
             raise ValueError(f"Invalid storyboard shot ID: {shot_id}")
-        try:
-            if silent:
-                if entry is not None:
-                    raise ValueError("Silent shot must not have a speech segment")
+        lines, has_explicit_lines = shot_speech_lines(shot)
+        shot_voice, _ = resolve_line_voice(shot["audioType"], shot.get("speaker"), shot, meta, characters, by_id)
+        multi = len(lines) > 1
+        line_infos = []
+        for idx, line in enumerate(lines, 1):
+            job_id = f"{shot_id}#{idx}" if multi else shot_id
+            audio_type = line["audioType"]
+            silent = audio_type == "silent"
+            expected_voice, voice_style = resolve_line_voice(audio_type, line.get("speaker"), shot, meta, characters, by_id)
+            line_infos.append((job_id, audio_type, line.get("speaker"), line["dialogue"], expected_voice))
+            entry = replacements.get(job_id)
+            job = {"id": job_id, "shotId": shot_id, "scene": shot["sceneId"], "speaker": line.get("speaker"),
+                   "text": line["dialogue"], "voice": expected_voice, "style": voice_style if not silent else None,
+                   "requiresSpeech": not silent}
+            try:
+                if silent:
+                    if entry is not None:
+                        raise ValueError("Silent shot must not have a speech segment")
+                    job["ready"] = True
+                    jobs.append(job)
+                    continue
+                if not expected_voice:
+                    raise ValueError("No voice assigned")
+                if entry is None:
+                    raise ValueError("No audio segment")
+                if entry["voice"] != expected_voice or entry["expected"] != line["dialogue"]:
+                    raise ValueError("Voice or script differs from the storyboard")
+                name = entry["file"]
+                file = (segments.parent / name).resolve()
+                if Path(name).is_absolute() or not file.is_relative_to(segments.parent) or file.suffix.lower() != ".wav":
+                    raise ValueError("WAV must be relative to the segment manifest")
+                if name not in media_sources:
+                    media_sources[name] = sf.read(file, dtype="float32")
+                pcm, rate = media_sources[name]
+                if not 0 <= entry["start"] < entry["end"] <= len(pcm) / rate + 0.001:
+                    raise ValueError("Segment outside the audio file")
+                start = round(entry["start"] * rate)
+                end = round(entry["end"] * rate)
+                spans[job_id] = (speech_span(pcm[start:end], rate), rate)
                 job["ready"] = True
-                jobs.append(job)
-                continue
-            if not expected_voice:
-                raise ValueError("No voice assigned")
-            if entry is None:
-                raise ValueError("No audio segment")
-            if entry["voice"] != expected_voice or entry["expected"] != shot["dialogue"]:
-                raise ValueError("Voice or script differs from the storyboard")
-            name = entry["file"]
-            file = (segments.parent / name).resolve()
-            if Path(name).is_absolute() or not file.is_relative_to(segments.parent) or file.suffix.lower() != ".wav":
-                raise ValueError("WAV must be relative to the segment manifest")
-            if name not in media_sources:
-                media_sources[name] = sf.read(file, dtype="float32")
-            pcm, rate = media_sources[name]
-            if not 0 <= entry["start"] < entry["end"] <= len(pcm) / rate + 0.001:
-                raise ValueError("Segment outside the audio file")
-            start = round(entry["start"] * rate)
-            end = round(entry["end"] * rate)
-            spans[shot_id] = (speech_span(pcm[start:end], rate), rate)
-            job["ready"] = True
-        except (OSError, RuntimeError, ValueError, KeyError, TypeError) as error:
-            if strict:
-                raise ValueError(f"{shot_id}: {error}") from error
-            job.update(ready=False, reason=str(error))
-        jobs.append(job)
-    return jobs, replacements, spans
+            except (OSError, RuntimeError, ValueError, KeyError, TypeError) as error:
+                if strict:
+                    raise ValueError(f"{job_id}: {error}") from error
+                job.update(ready=False, reason=str(error))
+            jobs.append(job)
+        shot_meta[shot_id] = {
+            "shotVoice": shot_voice,
+            "hasExplicitLines": has_explicit_lines,
+            "lines": line_infos,
+        }
+    return jobs, replacements, spans, shot_meta
 
 
 def render(project, chapter, scene_id, segments, export, work, *, no_level=False):
     shots, groups = load_scope(project, chapter, scene_id)
-    jobs, replacements, spans = prepare_audio(project, shots, segments, strict=True)
+    jobs, replacements, spans, shot_meta = prepare_audio(project, shots, segments, strict=True)
     if not scene_id and set(replacements) != {job["id"] for job in jobs if job["requiresSpeech"]}:
-        raise ValueError("Expected exactly one audio segment per storyboard shot")
+        raise ValueError("Expected exactly one audio segment per storyboard speech line")
     images = {shot["id"]: keyframe_path(project, shot) for shot in shots}
     def source_image(shot_id):
         image = images[shot_id].stat()
         return [image.st_size, image.st_mtime_ns // 1_000_000]
 
-    source = {"scenes": list(groups), "shots": [
-        [shot["id"], shot["sceneId"], shot.get("camera"), shot.get("shotType"), shot["audioType"], shot.get("speaker"),
-         shot["dialogue"], job["voice"], shot["keyframeUrl"], source_image(shot["id"])]
-        + ([shot["durationSec"]] if not job["requiresSpeech"] else [])
-        for shot, job in zip(shots, jobs)
-    ]}
+    def source_row(shot):
+        meta_info = shot_meta[shot["id"]]
+        row = [
+            shot["id"], shot["sceneId"], shot.get("camera"), shot.get("shotType"), shot["audioType"], shot.get("speaker"),
+            shot["dialogue"], meta_info["shotVoice"], shot["keyframeUrl"], source_image(shot["id"]),
+        ]
+        if meta_info["hasExplicitLines"]:
+            row.append([
+                [audio_type, (speaker or None), text, voice]
+                for _, audio_type, speaker, text, voice in meta_info["lines"]
+            ])
+        if shot["audioType"] == "silent":
+            row.append(shot["durationSec"])
+        return row
+
+    source = {"scenes": list(groups), "shots": [source_row(shot) for shot in shots]}
     scene_ends = {group[-1] for _, group in groups.values()}
 
     def compose(shot):
         shot_id = shot["id"]
-        entry = replacements.get(shot_id)
-        if entry:
-            performance = retain_performance(*spans[shot_id])
-            if not no_level:
-                performance = level_clip(performance)
+        line_infos = shot_meta[shot_id]["lines"]
+        spoken_takes = []
+        for job_id, audio_type, _, text, voice in line_infos:
+            entry = replacements.get(job_id)
+            if audio_type != "silent" and entry:
+                performance = retain_performance(*spans[job_id])
+                if not no_level:
+                    performance = level_clip(performance)
+                spoken_takes.append((job_id, performance, re.sub(r"\s+", " ", text).strip(), voice, entry["file"]))
+        if spoken_takes:
             lead = round(LEAD * RATE)
+            gap = round(LINE_GAP * RATE)
             tail = TAIL + (SCENE_END_EXTRA if shot_id in scene_ends else 0)
-            spoken = lead + len(performance) + round(tail * RATE)
-            frames = math.ceil(max(spoken, MIN_SHOT_SEC.get(shot.get("shotType"), DEFAULT_MIN_SHOT_SEC) * RATE) / FRAME_SAMPLES)
-            pcm = np.pad(performance, (lead, frames * FRAME_SAMPLES - lead - len(performance)))
-            speech_samples = len(performance)
-        else:
-            frames = math.ceil(max(1.0, float(shot["durationSec"])) * FPS)
+            cursor = lead
+            placed = []
+            for idx, (job_id, performance, text, voice, file) in enumerate(spoken_takes):
+                if idx > 0:
+                    cursor += gap
+                placed.append((job_id, cursor, performance, text, voice, file))
+                cursor += len(performance)
+            total_needed = cursor + round(tail * RATE)
+            frames = math.ceil(max(total_needed, MIN_SHOT_SEC.get(shot.get("shotType"), DEFAULT_MIN_SHOT_SEC) * RATE) / FRAME_SAMPLES)
             pcm = np.zeros(frames * FRAME_SAMPLES, dtype=np.float32)
-            lead = 0
-            speech_samples = 0
+            speech_spans = []
+            cues = []
+            for idx, (_, start_sample, performance, text, _, _) in enumerate(placed):
+                pcm[start_sample:start_sample + len(performance)] = performance
+                speech_spans.append((start_sample, len(performance)))
+                from_frame = round(start_sample / FRAME_SAMPLES)
+                to_frame = round(placed[idx + 1][1] / FRAME_SAMPLES) if idx + 1 < len(placed) else frames
+                if to_frame <= from_frame:
+                    to_frame = min(frames, from_frame + 1)
+                if text:
+                    cues.append({"from": from_frame, "to": to_frame, "text": text})
+            return {
+                "id": shot_id, "frames": frames, "pcm": pcm,
+                "speechStart": speech_spans[0][0], "speechSamples": speech_spans[0][1],
+                "speechSpans": speech_spans, "cues": cues,
+                "voice": placed[0][4], "audioSource": placed[0][5] if len(placed) == 1 else [p[5] for p in placed],
+            }
+        frames = math.ceil(max(1.0, float(shot["durationSec"])) * FPS)
+        pcm = np.zeros(frames * FRAME_SAMPLES, dtype=np.float32)
         return {"id": shot_id, "frames": frames, "pcm": pcm,
-                "speechStart": lead, "speechSamples": speech_samples,
-                "voice": entry["voice"] if entry else None, "audioSource": entry["file"] if entry else None}
+                "speechStart": 0, "speechSamples": 0, "speechSpans": [], "cues": [],
+                "voice": None, "audioSource": None}
 
     with ThreadPoolExecutor(max_workers=4) as pool:
         tracks = list(pool.map(compose, shots))
@@ -363,7 +449,8 @@ def render(project, chapter, scene_id, segments, export, work, *, no_level=False
     if any(row[9] != source_image(row[0]) for row in source["shots"]):
         raise ValueError("Storyboard image changed while rendering")
     evidence = {"renderer": "remotion", "source": source, "scenes": scene_outputs, "chapter": chapter_output, "tracks": [
-        {key: value for key, value in track.items() if key not in ("pcm", "startFrame", "speechStart", "speechSamples")} for track in tracks
+        {key: value for key, value in track.items() if key not in ("pcm", "startFrame", "speechStart", "speechSamples", "speechSpans", "cues")}
+        for track in tracks
     ]}
     (export / "mix-evidence.json").write_text(json.dumps(evidence, ensure_ascii=False, indent=2), encoding="utf-8")
     files = [*scene_outputs.values(), chapter_output] if chapter_output else scene_outputs.values()
@@ -393,7 +480,7 @@ def main():
         segments = args.segments.resolve() if args.segments else None
         if args.plan:
             shots, _ = load_scope(project, chapter, args.scene)
-            jobs, _, _ = prepare_audio(project, shots, segments)
+            jobs, _, _, _ = prepare_audio(project, shots, segments)
             print(json.dumps({"jobs": jobs}, ensure_ascii=False))
             return
         if not (args.out and segments):

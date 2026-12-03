@@ -951,7 +951,7 @@ function syncChapterPreview() {
     const preview = state.storyboard?.voicePreview;
     voicePreviewBtn.hidden = !preview;
     voicePreviewBtn.disabled = !preview?.upToDate;
-    voicePreviewBtn.textContent = preview?.upToDate ? '▶ 漫画预览' : '预览待更新';
+    voicePreviewBtn.textContent = preview?.upToDate ? '▶ 章节预览' : '预览待更新';
   }
   if (!chapterPreviewBtn) return;
   chapterPreviewBtn.hidden = !SHOW_STORYBOARD_VIDEO;
@@ -1041,7 +1041,7 @@ async function openVoicePreview(button, group = null) {
     board.voicePreview = current.voicePreview;
     const sameShots = !group || group.shots.every((shot, index) => current.shots?.[group.startIndex + index]?.id === shot.id);
     if (!current.voicePreview?.upToDate || !sameShots) {
-      setStatus('漫画预览待更新');
+      setStatus(group ? '场景预览待更新' : '章节预览待更新');
       return;
     }
     const playback = group ? await sceneVoicePlayback(current.voicePreview, group) : { src: current.voicePreview.videoUrl };
@@ -1265,7 +1265,7 @@ function sceneRowHtml(group, collapsed) {
                     ${SHOW_STORYBOARD_VIDEO && missing.length ? `<span class="drama-scene-row-missing">缺 ${esc(missing.join(' / '))}</span>` : ''}
                   </div>
                   ${canPlayVoice || showSceneMerge ? `<div class="drama-scene-row-actions">
-                    ${canPlayVoice ? '<button type="button" class="drama-preview-launch drama-scene-voice-btn">▶ 漫画预览</button>' : ''}
+                    ${canPlayVoice ? '<button type="button" class="drama-preview-launch drama-scene-voice-btn">▶ 场景预览</button>' : ''}
                     ${showSceneMerge ? '<button type="button" class="drama-preview-launch drama-scene-merge-btn" title="合并本组已有成片并连播预览">▶ 场景预览</button>' : ''}
                   </div>` : ''}
                 </div>
@@ -1328,6 +1328,18 @@ function renderStoryboardStage() {
       : '<div class="drama-shot-thumb drama-shot-thumb-empty" title="尚未生成视频"><span>缺成片</span></div>';
     const band = sceneInfo?.bandIndex ?? -1;
     const entitiesCls = band >= 0 ? `col-entities drama-scene-band drama-scene-band-${band}` : 'col-entities';
+    const linesList = Array.isArray(sh.lines) && sh.lines.length > 0 ? sh.lines : null;
+    const renderSpeechLine = (entry, fallbackSpeaker) => {
+      const aType = entry?.audioType || sh.audioType;
+      const cls = aType === 'telepathy' ? 'drama-tok-tel' : aType === 'narration' ? 'drama-tok-nar' : 'drama-tok-dlg';
+      const spk = entry?.speaker ?? fallbackSpeaker ?? '';
+      const txt = entry?.dialogue ?? '';
+      if (!txt) return '';
+      return `<div class="drama-sb-audio">${spk ? `<b class="${cls}">${esc(spk)}：</b>` : ''}<span class="${cls}">${esc(txt)}</span></div>`;
+    };
+    const audioHtml = linesList
+      ? linesList.map((entry) => renderSpeechLine(entry, sh.speaker)).filter(Boolean).join('') || '<span class="drama-muted">—</span>'
+      : (sh.dialogue ? renderSpeechLine({ audioType: sh.audioType, speaker: sh.speaker, dialogue: sh.dialogue }) : '<span class="drama-muted">—</span>');
     return `
     <tr>
       <td class="col-idx num">${idx + 1}</td>
@@ -1359,9 +1371,7 @@ function renderStoryboardStage() {
       <td class="col-visual"><div class="drama-sb-visual">${esc(sh.visual || '—')}</div></td>
       <td class="col-audio">
         ${voiceInfo ? `<div class="drama-voice-row"><span class="drama-voice-tag" title="${esc(voiceInfo.style || voiceInfo.label)}">${esc(voiceInfo.label)}</span></div>` : ''}
-        ${sh.dialogue
-          ? `<div class="drama-sb-audio">${sh.speaker ? `<b class="${audioCls}">${esc(sh.speaker)}：</b>` : ''}<span class="${audioCls}">${esc(sh.dialogue)}</span></div>`
-          : '<span class="drama-muted">—</span>'}
+        ${audioHtml}
       </td>
     </tr>`;
   });
