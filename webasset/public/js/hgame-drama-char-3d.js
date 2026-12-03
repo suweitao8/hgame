@@ -131,10 +131,10 @@ function parseColor(raw) {
 
 function makeMaterials(colorRaw) {
   const base = parseColor(colorRaw);
-  const face = base.clone().lerp(new THREE.Color(0xe6e6e6), 0.55);
+  const face = base.clone().lerp(new THREE.Color(0xeaecef), 0.58);
   const dark = base.clone().multiplyScalar(0.65);
   const opts = (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.85, metalness: 0.04, flatShading: true });
-  return { body: opts(base), face: opts(face), dark: opts(dark) };
+  return { body: opts(base), face: opts(face), dark: opts(dark), hair: opts(new THREE.Color(0x222630)) };
 }
 
 // Blender 局部系 (fwd=+X, left=+Y, up=+Z) -> Three.js (left=+X, up=+Y, fwd=+Z)
@@ -681,10 +681,34 @@ function applyNodeEulerDeg(root, nodeName, degs) {
   n.rotation.z += THREE.MathUtils.degToRad(Number(degs[2]) || 0);
 }
 
+function inferHumanStyle(spec, buildKey) {
+  const variants = Array.isArray(spec?.variants) ? spec.variants : [];
+  const text = [spec?.name, spec?.role, spec?.origin, spec?.description, ...variants.map((v) => v?.prompt || '')].filter(Boolean).join(' ');
+  let hair = String(spec?.hair || '').trim().toLowerCase();
+  if (!hair) {
+    if (/长发|披肩|秀发|少女|仙子|夫人|女性|女/.test(text) || buildKey === 'female') hair = 'long';
+    else if (/短发|寸头|现代|平头|西装|夹克|孩童|少年/.test(text) || buildKey === 'child') hair = 'short';
+    else hair = 'bun';
+  }
+  let outfit = String(spec?.outfit || '').trim().toLowerCase();
+  if (!outfit) {
+    outfit = /西装|夹克|长裤|现代|便装|军绿|耐磨长裤/.test(text) ? 'pants' : 'robe';
+  }
+  const beard = spec?.beard != null
+    ? Boolean(spec.beard)
+    : (buildKey === 'elder' || /胡须|长须|白须|老者|老人/.test(text));
+  return { hair, outfit, beard };
+}
+
 function applyRigBodyScaleThree(tpl, spec, clone, posesSpec) {
   const scaleMeshes = (prefix, sx, sy, sz) => {
     clone.traverse((o) => {
       if (o.isMesh && o.name.startsWith(prefix)) o.scale.set(sx, sy, sz);
+    });
+  };
+  const hideMeshes = (...prefixes) => {
+    clone.traverse((o) => {
+      if (o.isMesh && prefixes.some((p) => o.name.startsWith(p))) o.visible = false;
     });
   };
   const shiftNodeX = (name, dx) => {
@@ -698,14 +722,26 @@ function applyRigBodyScaleThree(tpl, spec, clone, posesSpec) {
   if (tpl === 'humanoid') {
     const buildKey = String(spec?.build || (H <= 1.35 ? 'child' : 'average')).toLowerCase();
     const b = BUILD_PRESETS[buildKey] || BUILD_PRESETS.average;
+    const { hair, outfit, beard } = inferHumanStyle(spec, buildKey);
+    if (hair !== 'short') hideMeshes('Mesh_hair_short');
+    if (hair !== 'bun') hideMeshes('Mesh_hair_bun', 'Mesh_hair_pin');
+    if (hair !== 'long') hideMeshes('Mesh_hair_long');
+    if (!beard) hideMeshes('Mesh_beard');
+    if (outfit === 'pants') hideMeshes('Mesh_robe_');
+
     scaleMeshes('Mesh_pelvis', b.hip, 1, 1);
+    scaleMeshes('Mesh_belt', b.waist, 1, b.chestD);
+    scaleMeshes('Mesh_buckle', b.waist, 1, b.chestD);
     scaleMeshes('Mesh_waist', b.waist, 1, b.chestD);
     scaleMeshes('Mesh_torso', b.sh, 1, b.chestD);
     scaleMeshes('Mesh_collar', (b.sh + b.limb) * 0.5, 1, b.chestD);
+    scaleMeshes('Mesh_lapel', (b.sh + b.waist) * 0.5, 1, b.chestD);
     scaleMeshes('Mesh_neck', b.limb, 1, b.limb);
-    scaleMeshes('Mesh_head', b.head, b.head, b.head);
-    scaleMeshes('Mesh_face', b.head, b.head, b.head);
-    for (const p of ['Mesh_sh_', 'Mesh_uarm_', 'Mesh_elb_', 'Mesh_larm_', 'Mesh_hand_', 'Mesh_thigh_', 'Mesh_knee_', 'Mesh_calf_', 'Mesh_foot_']) {
+    for (const p of ['Mesh_head', 'Mesh_nose', 'Mesh_brow', 'Mesh_eye_', 'Mesh_hair_', 'Mesh_beard']) {
+      scaleMeshes(p, b.head, b.head, b.head);
+    }
+    for (const p of ['Mesh_sh_', 'Mesh_uarm_', 'Mesh_elb_', 'Mesh_larm_', 'Mesh_cuff_', 'Mesh_hand_',
+      'Mesh_thigh_', 'Mesh_knee_', 'Mesh_calf_', 'Mesh_boot_', 'Mesh_foot_', 'Mesh_robe_']) {
       scaleMeshes(p, b.limb, b.limb, b.limb);
     }
     for (const [s, sx] of [['l', 1], ['r', -1]]) {
@@ -747,7 +783,7 @@ function applyRigBodyScaleThree(tpl, spec, clone, posesSpec) {
       const heads = Math.max(1, Math.min(4, Number(spec?.heads ?? (tpl === 'hydra' ? 2 : 1)) || 1));
       clone.traverse((o) => {
         if (!o.isMesh) return;
-        for (const tok of ['Mesh_br_', 'Mesh_head_b_', 'Mesh_head_f_', 'Mesh_tongue_']) {
+        for (const tok of ['Mesh_br_', 'Mesh_head_b_', 'Mesh_head_f_', 'Mesh_tongue_', 'Mesh_nostril_', 'Mesh_eye_', 'Mesh_crest_', 'Mesh_fang_']) {
           if (o.name.startsWith(tok)) {
             const k = Number(o.name.slice(tok.length).split('_')[0]);
             if (k >= heads) o.visible = false;
@@ -783,7 +819,7 @@ async function buildRiggedWhiteModelGroup(spec, pose) {
   clone.traverse((o) => {
     if (!o.isMesh) return;
     const mname = String(o.material?.name || '');
-    o.material = mname.startsWith('wm_face') ? mats.face : mname.startsWith('wm_dark') ? mats.dark : mats.body;
+    o.material = mname.startsWith('wm_face') ? mats.face : mname.startsWith('wm_dark') ? mats.dark : mname.startsWith('wm_hair') ? mats.hair : mats.body;
     o.castShadow = true;
     o.receiveShadow = true;
   });

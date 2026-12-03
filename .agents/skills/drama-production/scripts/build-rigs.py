@@ -33,8 +33,9 @@ def clear_scene():
 def make_materials():
     specs = {
         'wm_body': (0.42, 0.56, 0.76, 1.0),
-        'wm_face': (0.78, 0.83, 0.90, 1.0),
+        'wm_face': (0.82, 0.85, 0.90, 1.0),
         'wm_dark': (0.27, 0.36, 0.49, 1.0),
+        'wm_hair': (0.14, 0.16, 0.21, 1.0),
     }
     mats = {}
     for name, rgba in specs.items():
@@ -200,10 +201,16 @@ def build_humanoid_rig():
         ])
     add_bones(arm, arm_data, bones)
 
-    # Torso segments (front = -Y, left = +X)
+    # Torso segments + Polygon clothing cues (front = -Y, left = +X)
     attach_bmesh('Mesh_pelvis', bm_ring_prism((0, 0, 0.470), (hw, 0, 0), (0, -wd, 0),
                                               (0, 0, 0.560), (ww, 0, 0), (0, -wd * 0.94, 0)),
                  (0, 0, 0.515), mats['wm_dark'], arm, 'pelvis')
+    attach_bmesh('Mesh_belt', bm_ring_prism((0, 0, 0.532), (ww * 1.05, 0, 0), (0, -wd * 1.03, 0),
+                                            (0, 0, 0.562), (ww * 1.05, 0, 0), (0, -wd * 1.02, 0)),
+                 (0, 0, 0.547), mats['wm_hair'], arm, 'pelvis')
+    attach_bmesh('Mesh_buckle', bm_box((0.0, -wd * 1.06, 0.547), (0.036, 0.014, 0.028)),
+                 (0, 0, 0.547), mats['wm_face'], arm, 'pelvis')
+
     attach_bmesh('Mesh_waist', bm_ring_prism((0, 0, 0.560), (ww, 0, 0), (0, -wd * 0.94, 0),
                                              (0, 0, 0.650), (ww * 1.06, 0, 0), (0, -cd * 0.92, 0)),
                  (0, 0, 0.605), mats['wm_body'], arm, 'spine_01')
@@ -213,14 +220,42 @@ def build_humanoid_rig():
     attach_bmesh('Mesh_collar', bm_ring_prism((0, 0, 0.765), (cw, 0, 0), (0, -cd, 0),
                                               (0, 0, 0.818), (nw, 0, 0), (0, -nd, 0)),
                  (0, 0, 0.790), mats['wm_body'], arm, 'chest')
-    attach_bmesh('Mesh_neck', bm_limb((0, 0, 0.818), (0, 0, 0.862), 0.033, 0.029),
-                 (0, 0, 0.818), mats['wm_body'], arm, 'neck_01')
+    # 胸前交领/开襟领片（-Y 正面强方向识别）
+    attach_bmesh('Mesh_lapel', bm_ring_prism((0, -cd * 0.72, 0.695), (0.020, 0, 0), (0, -0.016, 0),
+                                             (0, -nd * 0.85, 0.816), (0.044, 0, 0), (0, -0.020, 0), segments=4),
+                 (0, 0, 0.765), mats['wm_face'], arm, 'chest')
+    attach_bmesh('Mesh_neck', bm_limb((0, 0, 0.818), (0, 0, 0.862), 0.032, 0.028),
+                 (0, 0, 0.818), mats['wm_face'], arm, 'neck_01')
 
-    # Head + Faceted face mask facing -Y
+    # Head: Polygon/Minecraft 风格清晰面部（亮肤脸 + 鼻梁楔 + 浓眉 + 双眼块 + 后脑深色头发 + 多种发髻/长发/短发/胡须）
     hc = (0.0, -0.008, 0.922)
-    attach_bmesh('Mesh_head', bm_ellipsoid(hc, (0.055, 0.062, 0.074), subdiv=2),
-                 hc, mats['wm_body'], arm, 'head')
-    attach_bmesh('Mesh_face', bm_ellipsoid((0.0, -0.057, 0.916), (0.033, 0.013, 0.038), subdiv=1),
+    attach_bmesh('Mesh_head', bm_ellipsoid(hc, (0.053, 0.060, 0.070), subdiv=2),
+                 hc, mats['wm_face'], arm, 'head')
+    attach_bmesh('Mesh_nose', bm_box((0.0, -0.067, 0.918), (0.012, 0.016, 0.022)),
+                 hc, mats['wm_face'], arm, 'head')
+    attach_bmesh('Mesh_brow', bm_box((0.0, -0.062, 0.942), (0.064, 0.014, 0.012)),
+                 hc, mats['wm_hair'], arm, 'head')
+    for s, sx in (('l', 1.0), ('r', -1.0)):
+        attach_bmesh(f'Mesh_eye_{s}', bm_box((sx * 0.020, -0.064, 0.926), (0.015, 0.012, 0.011)),
+                     hc, mats['wm_hair'], arm, 'head')
+
+    # Hair layers (cap covers top + back +Y + temples; variants add short bangs / Daoist bun / long back hair / elder beard)
+    attach_bmesh('Mesh_hair_cap', bm_ring_prism((0, 0.012, 0.908), (0.058, 0, 0), (0, -0.046, 0),
+                                                (0, 0.004, 0.996), (0.048, 0, 0), (0, -0.044, 0), segments=8),
+                 hc, mats['wm_hair'], arm, 'head')
+    attach_bmesh('Mesh_hair_back', bm_box((0.0, 0.044, 0.916), (0.088, 0.042, 0.082)),
+                 hc, mats['wm_hair'], arm, 'head')
+    attach_bmesh('Mesh_hair_short', bm_box((0.0, -0.040, 0.968), (0.086, 0.036, 0.030)),
+                 hc, mats['wm_hair'], arm, 'head')
+    attach_bmesh('Mesh_hair_bun', bm_ellipsoid((0.0, 0.008, 1.006), (0.026, 0.026, 0.024), subdiv=1),
+                 hc, mats['wm_hair'], arm, 'head')
+    attach_bmesh('Mesh_hair_pin', bm_box((0.0, 0.008, 1.008), (0.082, 0.008, 0.007)),
+                 hc, mats['wm_face'], arm, 'head')
+    attach_bmesh('Mesh_hair_long', bm_ring_prism((0, 0.056, 0.920), (0.052, 0, 0), (0, -0.022, 0),
+                                                 (0, 0.072, 0.775), (0.042, 0, 0), (0, -0.016, 0), segments=6),
+                 hc, mats['wm_hair'], arm, 'head')
+    attach_bmesh('Mesh_beard', bm_ring_prism((0, -0.048, 0.888), (0.028, 0, 0), (0, -0.014, 0),
+                                             (0, -0.056, 0.818), (0.012, 0, 0), (0, -0.008, 0), segments=5),
                  hc, mats['wm_face'], arm, 'head')
 
     for s, sx in (('l', 1.0), ('r', -1.0)):
@@ -233,8 +268,11 @@ def build_humanoid_rig():
                      sh, mats['wm_body'], arm, f'upperarm_{s}')
         attach_bmesh(f'Mesh_elb_{s}', bm_ellipsoid(elb, (0.025, 0.025, 0.025), subdiv=1),
                      elb, mats['wm_dark'], arm, f'lowerarm_{s}')
-        attach_bmesh(f'Mesh_larm_{s}', bm_limb(elb, hd, 0.024, 0.019),
+        attach_bmesh(f'Mesh_larm_{s}', bm_limb(elb, hd, 0.024, 0.021),
                      elb, mats['wm_body'], arm, f'lowerarm_{s}')
+        cuff_p = (sx * (sw + 0.013), -0.019, 0.488)
+        attach_bmesh(f'Mesh_cuff_{s}', bm_limb((cuff_p[0], cuff_p[1] + 0.004, cuff_p[2] + 0.020), cuff_p, 0.025, 0.026, segments=8),
+                     elb, mats['wm_face'], arm, f'lowerarm_{s}')
         attach_bmesh(f'Mesh_hand_{s}', bm_ellipsoid(hd, (0.014, 0.024, 0.036), subdiv=1),
                      hd, mats['wm_face'], arm, f'hand_{s}')
 
@@ -245,12 +283,17 @@ def build_humanoid_rig():
         ft1 = (sx * hip_x, -0.075, 0.023)
         attach_bmesh(f'Mesh_thigh_{s}', bm_limb(hp, kn, 0.046, 0.035),
                      hp, mats['wm_dark'], arm, f'thigh_{s}')
+        attach_bmesh(f'Mesh_robe_{s}', bm_ring_prism((sx * hip_x, 0.0, 0.490), (0.056, 0, 0), (0, -0.068, 0),
+                                                     (sx * hip_x, -0.006, 0.340), (0.062, 0, 0), (0, -0.074, 0), segments=6),
+                     hp, mats['wm_body'], arm, f'thigh_{s}')
         attach_bmesh(f'Mesh_knee_{s}', bm_ellipsoid(kn, (0.034, 0.034, 0.034), subdiv=1),
                      kn, mats['wm_dark'], arm, f'calf_{s}')
         attach_bmesh(f'Mesh_calf_{s}', bm_limb(kn, ak, 0.034, 0.024),
                      kn, mats['wm_dark'], arm, f'calf_{s}')
-        attach_bmesh(f'Mesh_foot_{s}', bm_limb(ft0, ft1, 0.026, 0.021, segments=6),
-                     ak, mats['wm_dark'], arm, f'foot_{s}')
+        attach_bmesh(f'Mesh_boot_{s}', bm_limb((sx * hip_x, -0.006, 0.145), ak, 0.032, 0.028, segments=8),
+                     kn, mats['wm_hair'], arm, f'calf_{s}')
+        attach_bmesh(f'Mesh_foot_{s}', bm_limb(ft0, ft1, 0.027, 0.022, segments=6),
+                     ak, mats['wm_hair'], arm, f'foot_{s}')
 
     export_rig(arm, os.path.join(OUT_DIR, 'humanoid.glb'))
 
@@ -331,13 +374,19 @@ def build_fox_rig():
     snout_tip = head_c + Vector((0.0, -0.16 * l, -0.03))
     attach_bmesh('Mesh_snout', bm_limb(head_c + Vector((0.0, -0.04 * l, -0.01)), snout_tip, 0.072 * w, 0.024 * w, segments=6),
                  tuple(head_c), mats['wm_face'], arm, 'head')
+    attach_bmesh('Mesh_nose', bm_ellipsoid(snout_tip, (0.024 * w, 0.018 * l, 0.018)),
+                 tuple(head_c), mats['wm_hair'], arm, 'head')
     for s, sx in (('l', 1.0), ('r', -1.0)):
+        attach_bmesh(f'Mesh_eye_{s}', bm_box(head_c + Vector((sx * 0.062 * w, -0.076 * l, 0.026)), (0.028 * w, 0.024 * l, 0.024)),
+                     tuple(head_c), mats['wm_hair'], arm, 'head')
         attach_bmesh(f'Mesh_fox_cheek_{s}', bm_ellipsoid(head_c + Vector((sx * 0.095 * w, 0.01 * l, -0.015)), (0.055 * w, 0.055 * l, 0.05)),
                      tuple(head_c), mats['wm_face'], arm, 'head')
         eb = head_c + Vector((sx * 0.065 * w, 0.01 * l, 0.06))
         et = eb + Vector((sx * 0.035 * w, 0.01 * l, 0.175))
         attach_bmesh(f'Mesh_ear_{s}', bm_limb(eb, et, 0.048 * w, 0.008 * w, segments=4),
                      tuple(eb), mats['wm_dark'], arm, f'ear_{s}')
+        attach_bmesh(f'Mesh_ear_in_{s}', bm_limb(eb + Vector((0, -0.020 * l, 0.01)), et + Vector((0, -0.012 * l, -0.02)), 0.026 * w, 0.005 * w, segments=4),
+                     tuple(eb), mats['wm_face'], arm, f'ear_{s}')
 
         sh = Vector((sx * sh_x, chest.y, chest.z - 0.04))
         elb = Vector((sx * sh_x, chest.y + 0.04, 0.22))
@@ -411,13 +460,18 @@ def build_golem_rig():
     attach_bmesh('Mesh_core_rim', bm_limb(core0, core1, 0.11, 0.105, segments=12), (0, 0, 0.706), mats['wm_dark'], arm, 'chest')
     attach_bmesh('Mesh_core_disc', bm_limb(core1, core2, 0.08, 0.075, segments=12), (0, 0, 0.706), mats['wm_face'], arm, 'chest')
 
-    # Square wooden mask head
+    # Square wooden mask head with dark visor cavity & glowing eye blocks (-Y front)
     hc = (0.0, -0.05 * l, 0.92)
     attach_bmesh('Mesh_neck', bm_limb((0, -0.03 * l, 0.85), (0, -0.05 * l, 0.87), 0.09 * w, 0.08 * w, segments=6),
                  (0, -0.04 * l, 0.86), mats['wm_dark'], arm, 'head')
     attach_bmesh('Mesh_head', bm_box(hc, (0.17 * w, 0.18 * l, 0.135)), hc, mats['wm_body'], arm, 'head')
-    attach_bmesh('Mesh_face', bm_box((0.0, -0.145 * l, 0.92), (0.15 * w, 0.04 * l, 0.113)), hc, mats['wm_face'], arm, 'head')
-    attach_bmesh('Mesh_brow', bm_box((0.0, -0.13 * l, 0.98), (0.18 * w, 0.08 * l, 0.03)), hc, mats['wm_dark'], arm, 'head')
+    attach_bmesh('Mesh_face', bm_box((0.0, -0.145 * l, 0.916), (0.15 * w, 0.04 * l, 0.108)), hc, mats['wm_face'], arm, 'head')
+    attach_bmesh('Mesh_visor', bm_box((0.0, -0.160 * l, 0.935), (0.14 * w, 0.025 * l, 0.032)), hc, mats['wm_hair'], arm, 'head')
+    for s, sx in (('l', 1.0), ('r', -1.0)):
+        attach_bmesh(f'Mesh_eye_{s}', bm_box((sx * 0.042 * w, -0.174 * l, 0.935), (0.036 * w, 0.016 * l, 0.018)),
+                     hc, mats['wm_face'], arm, 'head')
+    attach_bmesh('Mesh_jaw', bm_box((0.0, -0.152 * l, 0.868), (0.12 * w, 0.04 * l, 0.026)), hc, mats['wm_dark'], arm, 'head')
+    attach_bmesh('Mesh_brow', bm_box((0.0, -0.138 * l, 0.980), (0.185 * w, 0.09 * l, 0.030)), hc, mats['wm_dark'], arm, 'head')
 
     for s, sx in (('l', 1.0), ('r', -1.0)):
         sh = (sx * sw, -0.02 * l, 0.80)
@@ -502,6 +556,15 @@ def build_hydra_rig():
         attach_bmesh(f'Mesh_head_f_{k}', bm_ring_prism(hm, (0.145 * w, 0, 0), (0, 0, 0.072),
                                                        ht, (0.040 * w, 0, 0), (0, 0, 0.028), segments=6),
                      tuple(neck_top), mats['wm_face'], arm, f'head_{k}')
+        attach_bmesh(f'Mesh_nostril_{k}', bm_box(ht + Vector((0.0, 0.02 * l, 0.022)), (0.046 * w, 0.025 * l, 0.016)),
+                     tuple(neck_top), mats['wm_hair'], arm, f'head_{k}')
+        for s_tag, sx in (('l', 1.0), ('r', -1.0)):
+            attach_bmesh(f'Mesh_eye_{k}_{s_tag}', bm_box(hm + Vector((sx * 0.092 * w, -0.045 * l, 0.038)), (0.044 * w, 0.048 * l, 0.028)),
+                         tuple(neck_top), mats['wm_hair'], arm, f'head_{k}')
+            attach_bmesh(f'Mesh_crest_{k}_{s_tag}', bm_box(hm + Vector((sx * 0.085 * w, 0.020 * l, 0.068)), (0.036 * w, 0.085 * l, 0.024)),
+                         tuple(neck_top), mats['wm_body'], arm, f'head_{k}')
+            attach_bmesh(f'Mesh_fang_{k}_{s_tag}', bm_limb(ht + Vector((sx * 0.026 * w, 0.03 * l, -0.01)), ht + Vector((sx * 0.026 * w, 0.03 * l, -0.048)), 0.012 * w, 0.003 * w, segments=4),
+                         tuple(neck_top), mats['wm_face'], arm, f'head_{k}')
         tb = ht + Vector((0.0, 0.0, -0.015))
         tm = tb + Vector((0.0, -0.08 * l, 0.0))
         attach_bmesh(f'Mesh_tongue_{k}_m', bm_limb(tb, tm, 0.016 * w, 0.010 * w, segments=4), tuple(neck_top), mats['wm_face'], arm, f'head_{k}')
@@ -553,6 +616,11 @@ def build_flying_rig():
                  (0, -0.18 * l, bz + 0.04), mats['wm_body'], arm, 'neck')
     attach_bmesh('Mesh_head', bm_ellipsoid(head_c, (0.055 * w, 0.07 * l, 0.06), subdiv=1),
                  head_c, mats['wm_body'], arm, 'head')
+    attach_bmesh('Mesh_crest', bm_limb((head_c[0], head_c[1], head_c[2] + 0.04), (head_c[0], head_c[1] + 0.14 * l, head_c[2] + 0.09), 0.030 * w, 0.008 * w, segments=4),
+                 head_c, mats['wm_dark'], arm, 'head')
+    for s, sx in (('l', 1.0), ('r', -1.0)):
+        attach_bmesh(f'Mesh_eye_{s}', bm_box((sx * 0.042 * w, head_c[1] - 0.042 * l, head_c[2] + 0.016), (0.018 * w, 0.020 * l, 0.018)),
+                     head_c, mats['wm_hair'], arm, 'head')
     attach_bmesh('Mesh_beak', bm_limb(head_c, beak_t, 0.04 * w, 0.010 * w, segments=6),
                  head_c, mats['wm_face'], arm, 'head')
 

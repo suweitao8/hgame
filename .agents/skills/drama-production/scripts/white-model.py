@@ -1041,12 +1041,45 @@ def _pose_bone_add_euler(arm, bname, degs):
     ), 'XYZ')
 
 
+def _infer_human_style(spec, build_name):
+    """依据角色档案自动推断默认发型/服饰/胡须，强化分镜面部朝向与轮廓区分。"""
+    text = ' '.join(str(x or '') for x in (
+        spec.get('name'), spec.get('role'), spec.get('origin'), spec.get('description'),
+        *(v.get('prompt', '') for v in (spec.get('variants') or []) if isinstance(v, dict)),
+    ))
+    hair = str(spec.get('hair') or '').strip().lower()
+    if not hair:
+        if any(k in text for k in ('长发', '披肩', '秀发', '少女', '仙子', '夫人', '女性', '女')) or build_name == 'female':
+            hair = 'long'
+        elif any(k in text for k in ('短发', '寸头', '现代', '平头', '西装', '夹克', '孩童', '少年')) or build_name == 'child':
+            hair = 'short'
+        else:
+            hair = 'bun'
+    outfit = str(spec.get('outfit') or '').strip().lower()
+    if not outfit:
+        if any(k in text for k in ('西装', '夹克', '长裤', '现代', '便装', '军绿', '耐磨长裤')):
+            outfit = 'pants'
+        else:
+            outfit = 'robe'
+    beard = spec.get('beard')
+    if beard is None:
+        beard = build_name == 'elder' or any(k in text for k in ('胡须', '长须', '白须', '老者', '老人'))
+    return hair, outfit, bool(beard)
+
+
 def _apply_rig_body_scale(template, spec, arm, meshes):
     """在骨架 Rest Pose 下按体型预设或宽高长比例微调子网格/关节偏移，绝不产生剪裁畸变。"""
     def scale_mesh(prefix, sx, sy, sz):
         for m in meshes:
             if m.name.split('.')[0].startswith(prefix):
                 m.scale = (sx, sy, sz)
+
+    def drop_meshes(*prefixes):
+        for m in list(meshes):
+            base = m.name.split('.')[0]
+            if any(base.startswith(p) for p in prefixes):
+                bpy.data.objects.remove(m, do_unlink=True)
+                meshes.remove(m)
 
     def shift_bone_x(bname, dx):
         pb = arm.pose.bones.get(bname)
@@ -1059,14 +1092,30 @@ def _apply_rig_body_scale(template, spec, arm, meshes):
         b = BUILD_PRESETS.get(build_name, BUILD_PRESETS['average'])
         sh, ww, hw = b['shoulder_w'], b['waist_w'], b['hip_w']
         cd, hs, ls = b['chest_d'], b['head_scale'], b.get('limb_scale', 1.0)
+        hair, outfit, has_beard = _infer_human_style(spec, build_name)
+        if hair != 'short':
+            drop_meshes('Mesh_hair_short')
+        if hair != 'bun':
+            drop_meshes('Mesh_hair_bun', 'Mesh_hair_pin')
+        if hair != 'long':
+            drop_meshes('Mesh_hair_long')
+        if not has_beard:
+            drop_meshes('Mesh_beard')
+        if outfit == 'pants':
+            drop_meshes('Mesh_robe_')
+
         scale_mesh('Mesh_pelvis', hw, 1.0, 1.0)
+        scale_mesh('Mesh_belt', ww, cd, 1.0)
+        scale_mesh('Mesh_buckle', ww, cd, 1.0)
         scale_mesh('Mesh_waist', ww, cd, 1.0)
         scale_mesh('Mesh_torso', sh, cd, 1.0)
         scale_mesh('Mesh_collar', (sh + ls) * 0.5, cd, 1.0)
+        scale_mesh('Mesh_lapel', (sh + ww) * 0.5, cd, 1.0)
         scale_mesh('Mesh_neck', ls, ls, 1.0)
-        scale_mesh('Mesh_head', hs, hs, hs)
-        scale_mesh('Mesh_face', hs, hs, hs)
-        for p in ('Mesh_sh_', 'Mesh_uarm_', 'Mesh_elb_', 'Mesh_larm_', 'Mesh_hand_', 'Mesh_thigh_', 'Mesh_knee_', 'Mesh_calf_', 'Mesh_foot_'):
+        for p in ('Mesh_head', 'Mesh_nose', 'Mesh_brow', 'Mesh_eye_', 'Mesh_hair_', 'Mesh_beard'):
+            scale_mesh(p, hs, hs, hs)
+        for p in ('Mesh_sh_', 'Mesh_uarm_', 'Mesh_elb_', 'Mesh_larm_', 'Mesh_cuff_', 'Mesh_hand_',
+                  'Mesh_thigh_', 'Mesh_knee_', 'Mesh_calf_', 'Mesh_boot_', 'Mesh_foot_', 'Mesh_robe_'):
             scale_mesh(p, ls, ls, ls)
         for s, sx in (('l', 1.0), ('r', -1.0)):
             shift_bone_x(f'clavicle_{s}', sx * 0.042 * (sh - 1.0))
@@ -1113,7 +1162,7 @@ def _apply_rig_body_scale(template, spec, arm, meshes):
             heads = max(1, min(4, int(spec.get('heads', 2 if template == 'hydra' else 1))))
             for m in list(meshes):
                 base = m.name.split('.')[0]
-                for tok in ('Mesh_br_', 'Mesh_head_b_', 'Mesh_head_f_', 'Mesh_tongue_'):
+                for tok in ('Mesh_br_', 'Mesh_head_b_', 'Mesh_head_f_', 'Mesh_tongue_', 'Mesh_nostril_', 'Mesh_eye_', 'Mesh_crest_', 'Mesh_fang_'):
                     if base.startswith(tok) and int(base.replace(tok, '').split('_')[0]) >= heads:
                         bpy.data.objects.remove(m, do_unlink=True)
                         meshes.remove(m)
@@ -1163,6 +1212,7 @@ def spawn_rigged_actor(actor, template, spec, at, pose, yaw, ctx, suffix, gestur
 
     root = _make_actor_root(actor, template, H, size, p, at, yaw, ctx, suffix)
     body_mat, face_mat, dark_mat = actor_materials(actor, spec_mat)
+    hair_mat = _make_solid_mat('wm_actor_hair_ink', (0.14, 0.16, 0.21))
 
     before = set(bpy.data.objects)
     bpy.ops.import_scene.gltf(filepath=glb_path)
@@ -1193,6 +1243,8 @@ def spawn_rigged_actor(actor, template, spec, at, pose, yaw, ctx, suffix, gestur
                 m.data.materials[idx] = face_mat
             elif mname.startswith('wm_dark'):
                 m.data.materials[idx] = dark_mat
+            elif mname.startswith('wm_hair'):
+                m.data.materials[idx] = hair_mat
             else:
                 m.data.materials[idx] = body_mat
 
