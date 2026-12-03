@@ -3517,7 +3517,7 @@ button { color: inherit; }
 .drama-sb-table {
   table-layout: fixed;
   width: 100%;
-  min-width: 1056px;
+  min-width: 1020px;
 }
 .drama-sb-table td { vertical-align: middle; }
 .drama-sb-table th.col-idx,
@@ -3568,9 +3568,13 @@ button { color: inherit; }
 }
 .drama-sb-table th.col-entities,
 .drama-sb-table td.col-entities {
-  width: 180px;
-  min-width: 180px;
-  max-width: 180px;
+  width: 132px;
+  min-width: 132px;
+  max-width: 132px;
+}
+.drama-sb-table th.col-audio,
+.drama-sb-table td.col-audio {
+  width: max(200px, calc((100% - 528px) * 0.25));
 }
 .drama-sb-tags {
   display: flex;
