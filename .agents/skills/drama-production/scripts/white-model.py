@@ -1011,149 +1011,238 @@ def cmd_export(args):
     print('WHITE_MODEL_OK ' + json.dumps({'mode': 'export', 'bytes': size}))
 
 
-# ---------- 分镜摆位 ----------
+# ---------- 真实骨骼绑定白模加载与摆位 ----------
+
+RIGS_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..', '..', 'webasset', 'public', 'models', 'drama-rigs'))
+_RIG_POSES_CACHE = None
+
+
+def _load_rig_poses():
+    global _RIG_POSES_CACHE
+    if _RIG_POSES_CACHE is None:
+        poses_path = os.path.join(RIGS_DIR, 'poses.json')
+        if not os.path.exists(poses_path):
+            fail(f'缺少骨骼白模动作表：{poses_path}（请先运行 build-rigs.py）')
+        with open(poses_path, 'r', encoding='utf-8') as f:
+            _RIG_POSES_CACHE = json.load(f)['templates']
+    return _RIG_POSES_CACHE
+
+
+def _pose_bone_add_euler(arm, bname, degs):
+    pb = arm.pose.bones.get(bname)
+    if not pb:
+        return
+    pb.rotation_mode = 'XYZ'
+    cur = Vector(pb.rotation_euler)
+    pb.rotation_euler = Euler((
+        cur.x + math.radians(degs[0]),
+        cur.y + math.radians(degs[1]),
+        cur.z + math.radians(degs[2]),
+    ), 'XYZ')
+
+
+def _apply_rig_body_scale(template, spec, arm, meshes):
+    """在骨架 Rest Pose 下按体型预设或宽高长比例微调子网格/关节偏移，绝不产生剪裁畸变。"""
+    def scale_mesh(prefix, sx, sy, sz):
+        for m in meshes:
+            if m.name.split('.')[0].startswith(prefix):
+                m.scale = (sx, sy, sz)
+
+    def shift_bone_x(bname, dx):
+        pb = arm.pose.bones.get(bname)
+        if pb:
+            pb.location.x += dx
+
+    if template == 'humanoid':
+        H = float(spec.get('height', 1.7))
+        build_name = str(spec.get('build') or ('child' if H <= 1.35 else 'average')).lower()
+        b = BUILD_PRESETS.get(build_name, BUILD_PRESETS['average'])
+        sh, ww, hw = b['shoulder_w'], b['waist_w'], b['hip_w']
+        cd, hs, ls = b['chest_d'], b['head_scale'], b.get('limb_scale', 1.0)
+        scale_mesh('Mesh_pelvis', hw, 1.0, 1.0)
+        scale_mesh('Mesh_waist', ww, cd, 1.0)
+        scale_mesh('Mesh_torso', sh, cd, 1.0)
+        scale_mesh('Mesh_collar', (sh + ls) * 0.5, cd, 1.0)
+        scale_mesh('Mesh_neck', ls, ls, 1.0)
+        scale_mesh('Mesh_head', hs, hs, hs)
+        scale_mesh('Mesh_face', hs, hs, hs)
+        for p in ('Mesh_sh_', 'Mesh_uarm_', 'Mesh_elb_', 'Mesh_larm_', 'Mesh_hand_', 'Mesh_thigh_', 'Mesh_knee_', 'Mesh_calf_', 'Mesh_foot_'):
+            scale_mesh(p, ls, ls, ls)
+        for s, sx in (('l', 1.0), ('r', -1.0)):
+            shift_bone_x(f'clavicle_{s}', sx * 0.042 * (sh - 1.0))
+            shift_bone_x(f'upperarm_{s}', sx * (0.114 - 0.042) * (sh - 1.0))
+            shift_bone_x(f'thigh_{s}', sx * 0.056 * (hw - 1.0))
+        if build_name == 'elder':
+            _pose_bone_add_euler(arm, 'spine_01', [4, 0, 0])
+            _pose_bone_add_euler(arm, 'spine_02', [5, 0, 0])
+            _pose_bone_add_euler(arm, 'neck_01', [-6, 0, 0])
+    else:
+        size = resolve_actor_size(spec, template)
+        h_val = max(0.2, float(size[2]))
+        ref = TEMPLATE_ASPECTS.get(template, (0.8, 1.0))
+        rw = max(0.35, min(2.8, (float(size[0]) / h_val) / ref[0]))
+        rl = max(0.35, min(2.8, (float(size[1]) / h_val) / ref[1]))
+        if template in ('fox', 'quadruped'):
+            is_fox = template == 'fox'
+            tails = max(1, min(9, int(spec.get('tails', 3 if is_fox else 1))))
+            for m in list(meshes):
+                base = m.name.split('.')[0]
+                if not is_fox and (base == 'Mesh_fox_ruff' or base.startswith('Mesh_fox_cheek_')):
+                    bpy.data.objects.remove(m, do_unlink=True)
+                    meshes.remove(m)
+                    continue
+                if base.startswith('Mesh_tail_'):
+                    k = int(base.split('_')[2])
+                    if k >= tails:
+                        bpy.data.objects.remove(m, do_unlink=True)
+                        meshes.remove(m)
+                        continue
+            if not is_fox:
+                scale_mesh('Mesh_ear_', 0.9, 0.9, 0.72)
+            for p in ('Mesh_rump', 'Mesh_chest', 'Mesh_fox_ruff'):
+                scale_mesh(p, rw, rl, 1.0)
+            spread = 30.0 if tails <= 3 else 20.0
+            for k in range(tails):
+                _pose_bone_add_euler(arm, f'tail_{k}_0', [0, (k - (tails - 1) / 2.0) * spread, 0])
+        elif template == 'golem':
+            for p in ('Mesh_pelvis', 'Mesh_waist', 'Mesh_torso', 'Mesh_pauldron_'):
+                scale_mesh(p, rw, rl, 1.0)
+            for s, sx in (('l', 1.0), ('r', -1.0)):
+                shift_bone_x(f'sh_{s}', sx * 0.17 * (rw - 1.0))
+        elif template in ('hydra', 'serpent'):
+            heads = max(1, min(4, int(spec.get('heads', 2 if template == 'hydra' else 1))))
+            for m in list(meshes):
+                base = m.name.split('.')[0]
+                for tok in ('Mesh_br_', 'Mesh_head_b_', 'Mesh_head_f_', 'Mesh_tongue_'):
+                    if base.startswith(tok) and int(base.replace(tok, '').split('_')[0]) >= heads:
+                        bpy.data.objects.remove(m, do_unlink=True)
+                        meshes.remove(m)
+                        break
+            for p in ('Mesh_coil_',):
+                scale_mesh(p, rw, rl, 1.0)
+            for k in range(heads):
+                off = 0.0 if heads == 1 else (k - (heads - 1) / 2.0) * 26.0
+                _pose_bone_add_euler(arm, f'neck_br_{k}', [0, off * 0.95, -off * 0.45])
+                _pose_bone_add_euler(arm, f'head_{k}', [0, -off * 0.25, off * 0.45])
+        elif template == 'flying':
+            for p in ('Mesh_body_', 'Mesh_tail', 'Mesh_wing_'):
+                scale_mesh(p, rw, rl, 1.0)
+            for s, sx in (('l', 1.0), ('r', -1.0)):
+                shift_bone_x(f'wing_in_{s}', sx * 0.145 * (rw - 1.0))
+
+
+def spawn_rigged_actor(actor, template, spec, at, pose, yaw, ctx, suffix, gesture=None, member=None):
+    """基于 Blender Armature + glTF 骨骼模板摆位：骨长恒定、外法线校验、支持自定义身高/体型/多尾多头/姿势/手势。"""
+    rig_key = 'fox' if template in ('fox', 'quadruped') else 'hydra' if template in ('hydra', 'serpent') else template
+    poses_all = _load_rig_poses()
+    rig_spec = poses_all.get(rig_key)
+    if not rig_spec:
+        fail(f"{actor} {suffix}: 未定义骨骼白模模板 {rig_key!r}")
+    p = str(pose or ('coiled' if rig_key == 'hydra' else 'standing')).lower()
+    if p not in rig_spec['poses']:
+        avail = ' / '.join(rig_spec['poses'].keys())
+        fail(f"{actor} {suffix}: {template} 不支持姿势 {pose!r}（可用：{avail}）")
+
+    glb_path = os.path.join(RIGS_DIR, rig_spec['glb'])
+    if not os.path.exists(glb_path):
+        fail(f"找不到骨骼白模 {glb_path}")
+
+    H = float(spec.get('height', rig_spec['defaultHeight']))
+    size = resolve_actor_size(spec, template) if template != 'humanoid' else [0.36 * H, 0.24 * H, H]
+    spec_mat = dict(spec)
+    if template == 'fox':
+        spec_mat.setdefault('color', 'coral')
+    elif template == 'quadruped':
+        spec_mat.setdefault('color', 'slate')
+    elif template == 'golem':
+        spec_mat.setdefault('color', 'olive')
+    elif template in ('hydra', 'serpent'):
+        spec_mat.setdefault('color', 'coral')
+    elif template == 'flying':
+        spec_mat.setdefault('color', 'teal')
+
+    root = _make_actor_root(actor, template, H, size, p, at, yaw, ctx, suffix)
+    body_mat, face_mat, dark_mat = actor_materials(actor, spec_mat)
+
+    before = set(bpy.data.objects)
+    bpy.ops.import_scene.gltf(filepath=glb_path)
+    added = [o for o in bpy.data.objects if o not in before]
+    arm = next((o for o in added if o.type == 'ARMATURE'), None)
+    if not arm:
+        fail(f"{glb_path}: 未包含 Armature")
+    meshes = [o for o in added if o.type == 'MESH' and o.parent == arm]
+    for o in list(added):
+        if o != arm and o.parent != arm:
+            bpy.data.objects.remove(o, do_unlink=True)
+    for o in [arm, *meshes]:
+        for col in list(o.users_collection):
+            col.objects.unlink(o)
+        ctx.cast.objects.link(o)
+    arm.name = f'{actor} {suffix} rig'
+    arm.parent = root
+    arm.rotation_mode = 'XYZ'
+    arm.rotation_euler = (0.0, 0.0, math.radians(90.0))
+    arm.scale = (H, H, H)
+
+    # 替换材质为角色区分色
+    for m in meshes:
+        m.name = f'{actor} {suffix} {m.name.split(".")[0]}'
+        for idx, slot in enumerate(m.data.materials):
+            mname = slot.name if slot else ''
+            if mname.startswith('wm_face'):
+                m.data.materials[idx] = face_mat
+            elif mname.startswith('wm_dark'):
+                m.data.materials[idx] = dark_mat
+            else:
+                m.data.materials[idx] = body_mat
+
+    _apply_rig_body_scale(template, spec, arm, meshes)
+
+    for bname, degs in rig_spec['poses'].get(p, {}).items():
+        _pose_bone_add_euler(arm, bname, degs)
+    g = str(gesture or 'rest').lower()
+    for bname, degs in rig_spec.get('gestures', {}).get(g, {}).items():
+        _pose_bone_add_euler(arm, bname, degs)
+
+    head_yaw = float((member or {}).get('headYaw', 0.0))
+    head_pitch = float((member or {}).get('headPitch', 0.0))
+    if abs(head_yaw) > 1e-3 or abs(head_pitch) > 1e-3:
+        head_bones = [f'head_{k}' for k in range(4)] if rig_key == 'hydra' else ['head']
+        for hb in head_bones:
+            _pose_bone_add_euler(arm, hb, [head_pitch, head_yaw, 0.0])
+
+    # 评估贴地偏移：sitting 保持臀部坐面贴齐 at.z（与既有家具坐面兼容）；其余姿势底面贴地 min_z = at.z
+    bpy.context.view_layer.update()
+    dg = bpy.context.evaluated_depsgraph_get()
+    if p == 'sitting' and rig_key in ('humanoid', 'golem'):
+        pelvis_h = 0.468 if rig_key == 'humanoid' else 0.358
+        arm.location.z = -pelvis_h * H
+    else:
+        min_z = float('inf')
+        for m in meshes:
+            ev = m.evaluated_get(dg)
+            me = ev.to_mesh()
+            mw = ev.matrix_world
+            for v in me.vertices:
+                min_z = min(min_z, (mw @ v.co).z)
+            ev.to_mesh_clear()
+        if math.isfinite(min_z):
+            arm.location.z -= (min_z - Vector(at).z)
+    bpy.context.view_layer.update()
+
+    inv_root = root.matrix_world.inverted()
+    head_pb = arm.pose.bones.get('head') or arm.pose.bones.get('head_0')
+    torso_pb = arm.pose.bones.get('spine_02') or arm.pose.bones.get('chest') or arm.pose.bones.get('body') or arm.pose.bones.get('neck_0')
+    head_w = (arm.matrix_world @ head_pb.matrix.translation) if head_pb else Vector((0, 0, H * 0.9))
+    torso_w = (arm.matrix_world @ torso_pb.matrix.translation) if torso_pb else Vector((0, 0, H * 0.55))
+    root['wm_head'] = list(inv_root @ head_w)
+    root['wm_torso'] = list(inv_root @ torso_w)
+    return root, meshes
+
 
 def mannequin(actor, spec, at, pose, yaw, ctx, suffix, gesture=None):
-    """程序化 Low-Poly 关节素体 + 角色区分色：局部 +X 为面朝方向，+Y 为左侧，+Z 向上。
-    支持 standing / sitting / lying / crouching，build 体型预设与 gesture 手势（rest / hold / raise）。"""
-    H = float(spec.get('height', 1.7))
-    build_name = str(spec.get('build') or ('child' if H <= 1.35 else 'average')).lower()
-    b = BUILD_PRESETS.get(build_name, BUILD_PRESETS['average'])
-    body_mat, face_mat, dark_mat = actor_materials(actor, spec)
-
-    root = bpy.data.objects.new(f'{actor} {suffix}', None)
-    root.empty_display_type = 'PLAIN_AXES'
-    root.empty_display_size = 0.3
-    root.location = at
-    root.rotation_euler = (0.0, 0.0, math.radians(yaw or 0.0))
-    root.scale = (1.0, 1.0, 1.0)
-    root.lock_scale = (True, True, True)
-    ctx.cast.objects.link(root)
-    root['wm_actor'] = actor
-    root['wm_template'] = 'humanoid'
-    root['wm_height'] = H
-    root['wm_pose'] = pose
-
-    # 统一在「脚底为 0、头朝 +Z、脸朝 +X」局部原型系内定义关键点（对齐 Anim58 / Synty Polygon 人形比例）
-    hs = b['head_scale']
-    ls = b.get('limb_scale', 1.0)
-    sw = 0.114 * b['shoulder_w'] * H
-    cw = 0.104 * b['shoulder_w'] * H
-    ww = 0.088 * b['waist_w'] * H
-    hw = 0.098 * b['hip_w'] * H
-    cd = 0.082 * b['chest_d'] * H
-    wd = 0.072 * H
-    nw = 0.044 * ls * H
-    nd = 0.046 * ls * H
-    hip_y = 0.056 * b['hip_w'] * H
-
-    if pose == 'sitting':
-        # sitting：at 为坐面（z=0 对应臀部坐面），头与胸上移，大腿前伸，小腿垂于坐面以下
-        pelvis_b, pelvis_t = Vector((0.0, 0.0, 0.00 * H)), Vector((0.0, 0.0, 0.09 * H))
-        chest_b, chest_t = pelvis_t, Vector((0.0, 0.0, 0.30 * H))
-        collar_t = Vector((0.0, 0.0, 0.355 * H))
-        neck_t = Vector((0.0, 0.0, 0.395 * H))
-        head_c = Vector((0.01 * H, 0.0, 0.46 * H))
-        sh_l, sh_r = Vector((0.0, sw, 0.308 * H)), Vector((0.0, -sw, 0.308 * H))
-        hip_l, hip_r = Vector((0.015 * H, hip_y, 0.045 * H)), Vector((0.015 * H, -hip_y, 0.045 * H))
-        knee_l, knee_r = Vector((0.21 * H, hip_y * 1.05, 0.045 * H)), Vector((0.21 * H, -hip_y * 1.05, 0.045 * H))
-        ank_l, ank_r = Vector((0.21 * H, hip_y, -0.35 * H)), Vector((0.21 * H, -hip_y, -0.35 * H))
-        toe_off = Vector((0.075 * H, 0.0, -0.022 * H))
-    elif pose == 'crouching':
-        pelvis_b, pelvis_t = Vector((-0.04 * H, 0.0, 0.30 * H)), Vector((-0.01 * H, 0.0, 0.39 * H))
-        chest_b, chest_t = pelvis_t, Vector((0.06 * H, 0.0, 0.59 * H))
-        collar_t = Vector((0.075 * H, 0.0, 0.64 * H))
-        neck_t = Vector((0.08 * H, 0.0, 0.68 * H))
-        head_c = Vector((0.095 * H, 0.0, 0.745 * H))
-        sh_l, sh_r = Vector((0.055 * H, sw, 0.595 * H)), Vector((0.055 * H, -sw, 0.595 * H))
-        hip_l, hip_r = Vector((-0.03 * H, hip_y, 0.32 * H)), Vector((-0.03 * H, -hip_y, 0.32 * H))
-        knee_l, knee_r = Vector((0.15 * H, hip_y * 1.18, 0.215 * H)), Vector((0.15 * H, -hip_y * 1.18, 0.215 * H))
-        ank_l, ank_r = Vector((0.0, hip_y, 0.04 * H)), Vector((0.0, -hip_y, 0.04 * H))
-        toe_off = Vector((0.075 * H, 0.0, -0.022 * H))
-    else:
-        # standing 与 lying 共用直立人体拓扑，lying 通过坐标映射倒向 +X、脸朝 +Z
-        lean = 0.02 * H if build_name == 'elder' else 0.0
-        pelvis_b, pelvis_t = Vector((0.0, 0.0, 0.47 * H)), Vector((0.0, 0.0, 0.56 * H))
-        chest_b, chest_t = pelvis_t, Vector((lean, 0.0, 0.765 * H))
-        collar_t = Vector((lean * 1.15, 0.0, 0.818 * H))
-        neck_t = Vector((lean * 1.2, 0.0, 0.858 * H))
-        head_c = Vector((lean * 1.25 + 0.008 * H, 0.0, 0.922 * H))
-        sh_l, sh_r = Vector((lean, sw, 0.775 * H)), Vector((lean, -sw, 0.775 * H))
-        hip_l, hip_r = Vector((0.0, hip_y, 0.49 * H)), Vector((0.0, -hip_y, 0.49 * H))
-        knee_l, knee_r = Vector((0.015 * H, hip_y, 0.275 * H)), Vector((0.015 * H, -hip_y, 0.275 * H))
-        ank_l, ank_r = Vector((0.0, hip_y, 0.045 * H)), Vector((0.0, -hip_y, 0.045 * H))
-        toe_off = Vector((0.075 * H, 0.0, -0.022 * H))
-
-    # 手臂姿态（gesture）：rest 自然微曲 / hold 双手胸前托举 / raise 右手前举遮挡
-    g = str(gesture or 'rest').lower()
-    if g == 'hold':
-        elb_l = sh_l + Vector((0.07 * H, 0.02 * H, -0.15 * H))
-        elb_r = sh_r + Vector((0.07 * H, -0.02 * H, -0.15 * H))
-        hand_l = sh_l + Vector((0.21 * H, -0.06 * H, -0.13 * H))
-        hand_r = sh_r + Vector((0.21 * H, 0.06 * H, -0.13 * H))
-    elif g == 'raise':
-        elb_l = sh_l + Vector((-0.015 * H, 0.022 * H, -0.155 * H))
-        hand_l = elb_l + Vector((0.045 * H, -0.006 * H, -0.155 * H))
-        elb_r = sh_r + Vector((0.14 * H, -0.02 * H, -0.03 * H))
-        hand_r = elb_r + Vector((0.08 * H, 0.05 * H, 0.14 * H))
-    else:
-        elb_l = sh_l + Vector((-0.015 * H, 0.022 * H, -0.155 * H))
-        elb_r = sh_r + Vector((-0.015 * H, -0.022 * H, -0.155 * H))
-        hand_l = elb_l + Vector((0.045 * H, -0.006 * H, -0.155 * H))
-        hand_r = elb_r + Vector((0.045 * H, 0.006 * H, -0.155 * H))
-
-    is_lying = pose == 'lying'
-
-    def X(p):
-        p = Vector(p)
-        return Vector((p.z, p.y, p.x + 0.095 * H)) if is_lying else p
-
-    def V(dx, dy, dz):
-        return Vector((dz, dy, dx)) if is_lying else Vector((dx, dy, dz))
-
-    objs = []
-    # 1. 骨盆 + 胸廓 + 斜方肌肩斜坡领口
-    objs.append(ring_prism(f'{actor} {suffix} pelvis', X(pelvis_b), V(wd, 0, 0), V(0, hw, 0),
-                           X(pelvis_t), V(wd * 0.94, 0, 0), V(0, ww, 0), dark_mat, ctx.cast))
-    objs.append(ring_prism(f'{actor} {suffix} torso', X(chest_b), V(wd * 0.94, 0, 0), V(0, ww, 0),
-                           X(chest_t), V(cd, 0, 0), V(0, cw, 0), body_mat, ctx.cast))
-    objs.append(ring_prism(f'{actor} {suffix} collar', X(chest_t), V(cd, 0, 0), V(0, cw, 0),
-                           X(collar_t), V(nd, 0, 0), V(0, nw, 0), body_mat, ctx.cast))
-    # 2. 颈部 & 头部（削面椭球：正面三角形直接涂浅色面部材质标示朝向，表面平整无凸块）
-    objs.append(limb_segment(f'{actor} {suffix} neck', X(collar_t), X(neck_t), 0.033 * ls * H, 0.029 * ls * H, body_mat, ctx.cast))
-    hr = [0.062 * hs * H, 0.055 * hs * H, 0.074 * hs * H]
-    head_rot = (0.0, math.pi / 2, 0.0) if is_lying else None
-    head_origin = X(head_c)
-    head_ob = ellipsoid(f'{actor} {suffix} head', head_origin, hr, body_mat, ctx.cast, subdiv=2, smooth=False, rot=head_rot)
-    head_ob.data.materials.append(face_mat)
-    for poly in head_ob.data.polygons:
-        d = poly.center - head_origin
-        fwd, up_axis = (d.z, d.x) if is_lying else (d.x, d.z)
-        if fwd > hr[0] * 0.30 and abs(d.y) < hr[1] * 0.72 and -hr[2] * 0.58 < up_axis < hr[2] * 0.48:
-            poly.material_index = 1
-    objs.append(head_ob)
-
-    # 3. 手臂与手掌（肩球 + 大臂 + 肘球 + 小臂 + 手掌）
-    for tag, sh, elb, hd in (('l', sh_l, elb_l, hand_l), ('r', sh_r, elb_r, hand_r)):
-        objs.append(ellipsoid(f'{actor} {suffix} sh_{tag}', X(sh), [0.032 * ls * H] * 3, body_mat, ctx.cast, subdiv=1, smooth=False))
-        objs.append(limb_segment(f'{actor} {suffix} uarm_{tag}', X(sh), X(elb), 0.029 * ls * H, 0.025 * ls * H, body_mat, ctx.cast))
-        objs.append(ellipsoid(f'{actor} {suffix} elb_{tag}', X(elb), [0.025 * ls * H] * 3, dark_mat, ctx.cast, subdiv=1, smooth=False))
-        objs.append(limb_segment(f'{actor} {suffix} larm_{tag}', X(elb), X(hd), 0.024 * ls * H, 0.019 * ls * H, body_mat, ctx.cast))
-        objs.append(ellipsoid(f'{actor} {suffix} hand_{tag}', X(hd), [0.024 * ls * H, 0.014 * ls * H, 0.036 * ls * H] if not is_lying else [0.036 * ls * H, 0.014 * ls * H, 0.024 * ls * H], face_mat, ctx.cast, subdiv=1, smooth=False))
-
-    # 4. 下肢与脚掌（髋 + 大腿 + 膝球 + 小腿 + 脚）
-    for tag, hp, kn, ak in (('l', hip_l, knee_l, ank_l), ('r', hip_r, knee_r, ank_r)):
-        objs.append(limb_segment(f'{actor} {suffix} thigh_{tag}', X(hp), X(kn), 0.046 * ls * H, 0.035 * ls * H, dark_mat, ctx.cast))
-        objs.append(ellipsoid(f'{actor} {suffix} knee_{tag}', X(kn), [0.034 * ls * H] * 3, dark_mat, ctx.cast, subdiv=1, smooth=False))
-        objs.append(limb_segment(f'{actor} {suffix} shin_{tag}', X(kn), X(ak), 0.034 * ls * H, 0.024 * ls * H, dark_mat, ctx.cast))
-        objs.append(limb_segment(f'{actor} {suffix} foot_{tag}', X(ak + Vector((-0.02 * H, 0, -0.022 * H))), X(ak + toe_off),
-                                 0.026 * ls * H, 0.021 * ls * H, dark_mat, ctx.cast, segments=6))
-
-    for ob in objs:
-        ob.parent = root
-    root['wm_head'] = list(X(head_c))
-    root['wm_torso'] = list(X((chest_b + chest_t) * 0.5))
-    return root, objs
+    """基于骨骼绑定的人形白模摆位（保留兼容签名）。"""
+    return spawn_rigged_actor(actor, 'humanoid', spec, at, pose, yaw, ctx, suffix, gesture=gesture)
 
 
 def line_distance(p, a, b):
@@ -1357,7 +1446,13 @@ def ray_hit(scene, depsgraph, origin, target, ignore):
         hit, loc, normal, index, ob, matrix = scene.ray_cast(depsgraph, pos, unit, distance=length)
         if not hit:
             return None
-        owned = ob in ignore or (ob.parent in ignore if ob.parent else False)
+        owned = False
+        cur = ob
+        while cur is not None:
+            if cur in ignore:
+                owned = True
+                break
+            cur = cur.parent
         if ob.hide_render or ob.name.startswith('_grid') or owned:
             step = (loc - pos).length + 0.01
             if step >= length:
@@ -1663,23 +1758,7 @@ def build_quadruped(prefix, size, mat_triple, coll, tails=1, pose='standing', ge
 
 def quadruped_actor(actor, spec, at, pose, yaw, ctx, suffix, gesture=None, member=None):
     template = resolve_actor_template(spec)
-    is_fox = template == 'fox'
-    size = resolve_actor_size(spec, template)
-    tails = int(spec.get('tails', 3 if is_fox else 1))
-    spec_mat = dict(spec)
-    spec_mat.setdefault('color', 'coral' if is_fox else 'slate')
-    root = _make_actor_root(actor, template, size[2], size, pose, at, yaw, ctx, suffix)
-    parts, head_c, torso_c = build_quadruped(
-        f'{actor} {suffix}', size, actor_materials(actor, spec_mat), ctx.cast,
-        tails=tails, pose=pose, gesture=gesture, is_fox=is_fox,
-        head_yaw=float((member or {}).get('headYaw', 0.0)),
-        head_pitch=float((member or {}).get('headPitch', 0.0)),
-    )
-    for ob in parts:
-        ob.parent = root
-    root['wm_head'] = list(head_c)
-    root['wm_torso'] = list(torso_c)
-    return root, parts
+    return spawn_rigged_actor(actor, template, spec, at, pose, yaw, ctx, suffix, gesture=gesture, member=member)
 
 
 def build_golem(prefix, size, mat_triple, coll, pose='standing', gesture=None, head_yaw=0.0):
@@ -1802,19 +1881,7 @@ def build_golem(prefix, size, mat_triple, coll, pose='standing', gesture=None, h
 
 
 def golem_actor(actor, spec, at, pose, yaw, ctx, suffix, gesture=None, member=None):
-    size = resolve_actor_size(spec, 'golem')
-    spec_mat = dict(spec)
-    spec_mat.setdefault('color', 'olive')
-    root = _make_actor_root(actor, 'golem', size[2], size, pose, at, yaw, ctx, suffix)
-    parts, head_c, torso_c = build_golem(
-        f'{actor} {suffix}', size, actor_materials(actor, spec_mat), ctx.cast,
-        pose=pose, gesture=gesture, head_yaw=float((member or {}).get('headYaw', 0.0)),
-    )
-    for ob in parts:
-        ob.parent = root
-    root['wm_head'] = list(head_c)
-    root['wm_torso'] = list(torso_c)
-    return root, parts
+    return spawn_rigged_actor(actor, 'golem', spec, at, pose, yaw, ctx, suffix, gesture=gesture, member=member)
 
 
 def build_serpent(prefix, size, mat_triple, coll, heads=1, pose='standing', gesture=None, head_yaw=0.0):
@@ -1906,21 +1973,7 @@ def build_serpent(prefix, size, mat_triple, coll, heads=1, pose='standing', gest
 
 def serpent_actor(actor, spec, at, pose, yaw, ctx, suffix, gesture=None, member=None):
     template = resolve_actor_template(spec)
-    size = resolve_actor_size(spec, template)
-    heads = int(spec.get('heads', 2 if template == 'hydra' else 1))
-    spec_mat = dict(spec)
-    spec_mat.setdefault('color', 'coral')
-    root = _make_actor_root(actor, template, size[2], size, pose, at, yaw, ctx, suffix)
-    parts, head_c, torso_c = build_serpent(
-        f'{actor} {suffix}', size, actor_materials(actor, spec_mat), ctx.cast,
-        heads=heads, pose=pose, gesture=gesture,
-        head_yaw=float((member or {}).get('headYaw', 0.0)),
-    )
-    for ob in parts:
-        ob.parent = root
-    root['wm_head'] = list(head_c)
-    root['wm_torso'] = list(torso_c)
-    return root, parts
+    return spawn_rigged_actor(actor, template, spec, at, pose, yaw, ctx, suffix, gesture=gesture, member=member)
 
 
 def build_flying(prefix, size, mat_triple, coll, pose='standing', gesture=None):
@@ -1955,19 +2008,7 @@ def build_flying(prefix, size, mat_triple, coll, pose='standing', gesture=None):
 
 
 def flying_actor(actor, spec, at, pose, yaw, ctx, suffix, gesture=None, member=None):
-    size = resolve_actor_size(spec, 'flying')
-    spec_mat = dict(spec)
-    spec_mat.setdefault('color', 'teal')
-    root = _make_actor_root(actor, 'flying', size[2], size, pose, at, yaw, ctx, suffix)
-    parts, head_c, torso_c = build_flying(
-        f'{actor} {suffix}', size, actor_materials(actor, spec_mat), ctx.cast,
-        pose=pose, gesture=gesture,
-    )
-    for ob in parts:
-        ob.parent = root
-    root['wm_head'] = list(head_c)
-    root['wm_torso'] = list(torso_c)
-    return root, parts
+    return spawn_rigged_actor(actor, 'flying', spec, at, pose, yaw, ctx, suffix, gesture=gesture, member=member)
 
 
 def _orient_prop_parts(parts):

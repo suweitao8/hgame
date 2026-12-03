@@ -1,9 +1,31 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
-// 角色白模 3D 实时预览与 1.70m 标准人形对照（比例与几何构造对齐 white-model.py）。
-// 坐标系：+X 为模型左侧（屏幕左），+Y 向上，+Z 为正前方（朝向默认相机）。
+// 角色白模 3D 实时预览与 1.70m 标准人形对照（直接加载并驱动 Blender 骨骼绑定 GLB 模板与动作表 poses.json）。
+// 坐标系：+X 为模型左侧，+Y 向上，+Z 为正前方（朝向默认相机）。
 const FRAME_ASPECT = 16 / 9;
+const RIGS_BASE = '/models/drama-rigs';
+const gltfLoader = new GLTFLoader();
+let rigPosesPromise = null;
+const rigGltfCache = new Map();
+
+async function ensureRigPoses() {
+  if (!rigPosesPromise) {
+    rigPosesPromise = fetch(`${RIGS_BASE}/poses.json`).then((r) => {
+      if (!r.ok) throw new Error(`HTTP ${r.status} loading drama-rigs/poses.json`);
+      return r.json();
+    });
+  }
+  return rigPosesPromise;
+}
+
+async function ensureRigScene(rigKey) {
+  if (!rigGltfCache.has(rigKey)) {
+    rigGltfCache.set(rigKey, gltfLoader.loadAsync(`${RIGS_BASE}/${rigKey}.glb`));
+  }
+  return rigGltfCache.get(rigKey);
+}
 
 const ACTOR_COLORS = {
   blue: 0x6b8fc2,
@@ -650,6 +672,132 @@ function buildFlying(spec, pose) {
   return group;
 }
 
+function applyNodeEulerDeg(root, nodeName, degs) {
+  const n = root.getObjectByName(nodeName);
+  if (!n || !Array.isArray(degs)) return;
+  n.rotation.order = 'XYZ';
+  n.rotation.x += THREE.MathUtils.degToRad(Number(degs[0]) || 0);
+  n.rotation.y += THREE.MathUtils.degToRad(Number(degs[1]) || 0);
+  n.rotation.z += THREE.MathUtils.degToRad(Number(degs[2]) || 0);
+}
+
+function applyRigBodyScaleThree(tpl, spec, clone, posesSpec) {
+  const scaleMeshes = (prefix, sx, sy, sz) => {
+    clone.traverse((o) => {
+      if (o.isMesh && o.name.startsWith(prefix)) o.scale.set(sx, sy, sz);
+    });
+  };
+  const shiftNodeX = (name, dx) => {
+    const n = clone.getObjectByName(name);
+    if (n) n.position.x += dx;
+  };
+  const H = Number.isFinite(Number(spec?.height)) && Number(spec.height) >= 0.3
+    ? Number(spec.height)
+    : (posesSpec?.defaultHeight || 1.7);
+
+  if (tpl === 'humanoid') {
+    const buildKey = String(spec?.build || (H <= 1.35 ? 'child' : 'average')).toLowerCase();
+    const b = BUILD_PRESETS[buildKey] || BUILD_PRESETS.average;
+    scaleMeshes('Mesh_pelvis', b.hip, 1, 1);
+    scaleMeshes('Mesh_waist', b.waist, 1, b.chestD);
+    scaleMeshes('Mesh_torso', b.sh, 1, b.chestD);
+    scaleMeshes('Mesh_collar', (b.sh + b.limb) * 0.5, 1, b.chestD);
+    scaleMeshes('Mesh_neck', b.limb, 1, b.limb);
+    scaleMeshes('Mesh_head', b.head, b.head, b.head);
+    scaleMeshes('Mesh_face', b.head, b.head, b.head);
+    for (const p of ['Mesh_sh_', 'Mesh_uarm_', 'Mesh_elb_', 'Mesh_larm_', 'Mesh_hand_', 'Mesh_thigh_', 'Mesh_knee_', 'Mesh_calf_', 'Mesh_foot_']) {
+      scaleMeshes(p, b.limb, b.limb, b.limb);
+    }
+    for (const [s, sx] of [['l', 1], ['r', -1]]) {
+      shiftNodeX(`clavicle_${s}`, sx * 0.042 * (b.sh - 1));
+      shiftNodeX(`upperarm_${s}`, sx * (0.114 - 0.042) * (b.sh - 1));
+      shiftNodeX(`thigh_${s}`, sx * 0.056 * (b.hip - 1));
+    }
+    if (buildKey === 'elder') {
+      applyNodeEulerDeg(clone, 'spine_01', [4, 0, 0]);
+      applyNodeEulerDeg(clone, 'spine_02', [5, 0, 0]);
+      applyNodeEulerDeg(clone, 'neck_01', [-6, 0, 0]);
+    }
+  } else {
+    const [w, l, h] = resolveSize(spec, tpl);
+    const ref = TEMPLATE_ASPECTS[tpl] || [0.8, 1.0];
+    const rw = Math.max(0.35, Math.min(2.8, (w / h) / ref[0]));
+    const rl = Math.max(0.35, Math.min(2.8, (l / h) / ref[1]));
+    if (tpl === 'fox' || tpl === 'quadruped') {
+      const isFox = tpl === 'fox';
+      const tails = Math.max(1, Math.min(9, Number(spec?.tails ?? (isFox ? 3 : 1)) || 1));
+      clone.traverse((o) => {
+        if (!o.isMesh) return;
+        if (!isFox && (o.name === 'Mesh_fox_ruff' || o.name.startsWith('Mesh_fox_cheek_'))) o.visible = false;
+        if (o.name.startsWith('Mesh_tail_')) {
+          const k = Number(o.name.split('_')[2]);
+          if (k >= tails) o.visible = false;
+        }
+      });
+      if (!isFox) scaleMeshes('Mesh_ear_', 0.9, 0.72, 0.9);
+      for (const p of ['Mesh_rump', 'Mesh_chest', 'Mesh_fox_ruff']) scaleMeshes(p, rw, 1, rl);
+      const spread = tails <= 3 ? 30 : 20;
+      for (let k = 0; k < tails; k++) {
+        applyNodeEulerDeg(clone, `tail_${k}_0`, [0, (k - (tails - 1) / 2) * spread, 0]);
+      }
+    } else if (tpl === 'golem') {
+      for (const p of ['Mesh_pelvis', 'Mesh_waist', 'Mesh_torso', 'Mesh_pauldron_']) scaleMeshes(p, rw, 1, rl);
+      for (const [s, sx] of [['l', 1], ['r', -1]]) shiftNodeX(`sh_${s}`, sx * 0.17 * (rw - 1));
+    } else if (tpl === 'hydra' || tpl === 'serpent') {
+      const heads = Math.max(1, Math.min(4, Number(spec?.heads ?? (tpl === 'hydra' ? 2 : 1)) || 1));
+      clone.traverse((o) => {
+        if (!o.isMesh) return;
+        for (const tok of ['Mesh_br_', 'Mesh_head_b_', 'Mesh_head_f_', 'Mesh_tongue_']) {
+          if (o.name.startsWith(tok)) {
+            const k = Number(o.name.slice(tok.length).split('_')[0]);
+            if (k >= heads) o.visible = false;
+            break;
+          }
+        }
+      });
+      scaleMeshes('Mesh_coil_', rw, 1, rl);
+      for (let k = 0; k < heads; k++) {
+        const off = heads === 1 ? 0 : (k - (heads - 1) / 2) * 26;
+        applyNodeEulerDeg(clone, `neck_br_${k}`, [0, off * 0.95, -off * 0.45]);
+        applyNodeEulerDeg(clone, `head_${k}`, [0, -off * 0.25, off * 0.45]);
+      }
+    } else if (tpl === 'flying') {
+      for (const p of ['Mesh_body_', 'Mesh_tail', 'Mesh_wing_']) scaleMeshes(p, rw, 1, rl);
+      for (const [s, sx] of [['l', 1], ['r', -1]]) shiftNodeX(`wing_in_${s}`, sx * 0.145 * (rw - 1));
+    }
+  }
+  clone.scale.setScalar(H);
+}
+
+async function buildRiggedWhiteModelGroup(spec, pose) {
+  const tpl = canonicalTemplate(spec?.template);
+  const rigKey = (tpl === 'fox' || tpl === 'quadruped') ? 'fox' : (tpl === 'hydra' || tpl === 'serpent') ? 'hydra' : tpl;
+  const [posesJson, gltf] = await Promise.all([ensureRigPoses(), ensureRigScene(rigKey)]);
+  const rigSpec = posesJson?.templates?.[rigKey];
+  if (!rigSpec || !gltf?.scene) return buildCharacterWhiteModelGroup(spec, pose);
+
+  const validPoses = TEMPLATE_POSES[tpl] || TEMPLATE_POSES.humanoid;
+  const p = validPoses.some(([id]) => id === pose) ? pose : validPoses[0][0];
+  const clone = gltf.scene.clone(true);
+  const mats = makeMaterials(spec?.color || (tpl === 'fox' || tpl === 'hydra' || tpl === 'serpent' ? 'coral' : tpl === 'golem' ? 'olive' : tpl === 'flying' ? 'teal' : tpl === 'quadruped' ? 'slate' : 'blue'));
+  clone.traverse((o) => {
+    if (!o.isMesh) return;
+    const mname = String(o.material?.name || '');
+    o.material = mname.startsWith('wm_face') ? mats.face : mname.startsWith('wm_dark') ? mats.dark : mats.body;
+    o.castShadow = true;
+    o.receiveShadow = true;
+  });
+
+  applyRigBodyScaleThree(tpl, spec, clone, rigSpec);
+  const poseMap = rigSpec.poses?.[p] || {};
+  for (const [bname, degs] of Object.entries(poseMap)) {
+    applyNodeEulerDeg(clone, bname, degs);
+  }
+  const wrapper = new THREE.Group();
+  wrapper.add(clone);
+  return wrapper;
+}
+
 export function buildCharacterWhiteModelGroup(spec, pose) {
   const tpl = canonicalTemplate(spec?.template);
   const validPoses = TEMPLATE_POSES[tpl] || TEMPLATE_POSES.humanoid;
@@ -810,7 +958,10 @@ export function openCharacterWhiteModelViewer({
     orbit.update();
   };
 
-  const rebuildScene = (resetCam = false) => {
+  let closed = false;
+  let rebuildToken = 0;
+  const rebuildScene = async (resetCam = false) => {
+    const token = ++rebuildToken;
     while (contentRoot.children.length) {
       const child = contentRoot.children[0];
       contentRoot.remove(child);
@@ -848,13 +999,27 @@ export function openCharacterWhiteModelViewer({
       });
     }
 
-    const built = entries.map((e) => {
-      const g = buildCharacterWhiteModelGroup(e.spec, e.pose);
+    const groups = await Promise.all(entries.map((e) => buildRiggedWhiteModelGroup(e.spec, e.pose).catch(() => buildCharacterWhiteModelGroup(e.spec, e.pose))));
+    if (closed || token !== rebuildToken) {
+      groups.forEach(disposeObject);
+      return;
+    }
+
+    const built = entries.map((e, idx) => {
+      const g = groups[idx];
+      g.updateMatrixWorld(true);
       const box = new THREE.Box3().setFromObject(g);
       const sz = box.getSize(new THREE.Vector3());
       const minY = box.min.y;
+      let pelvisOffsetY = 0;
+      const pelvisNode = g.getObjectByName('pelvis');
+      if (pelvisNode && Number.isFinite(minY)) {
+        const pv = new THREE.Vector3();
+        pelvisNode.getWorldPosition(pv);
+        pelvisOffsetY = pv.y - minY;
+      }
       if (Number.isFinite(minY)) g.position.y -= minY;
-      return { ...e, group: g, size: sz, box };
+      return { ...e, group: g, size: sz, box, pelvisOffsetY };
     });
 
     const gap = Math.max(0.9, Math.min(2.4, Math.max(...built.map((b) => b.size.x)) * 0.35));
@@ -865,15 +1030,15 @@ export function openCharacterWhiteModelViewer({
       item.group.position.x = cx;
       contentRoot.add(item.group);
       const itemTpl = canonicalTemplate(item.spec?.template);
-      if (item.pose === 'sitting' && (itemTpl === 'humanoid' || itemTpl === 'golem') && item.box.min.y < -0.05) {
-        const seatH = -item.box.min.y;
+      const benchH = item.pelvisOffsetY > 0.12 ? item.pelvisOffsetY - Math.max(0.02, item.size.y * 0.025) : -item.box.min.y;
+      if (item.pose === 'sitting' && (itemTpl === 'humanoid' || itemTpl === 'golem') && benchH > 0.08) {
         const seatW = Math.max(0.45, item.size.x * 0.65);
         const seatD = Math.max(0.38, item.size.z * 0.55);
         const seatMesh = new THREE.Mesh(
-          new THREE.BoxGeometry(seatW, seatH, seatD),
+          new THREE.BoxGeometry(seatW, benchH, seatD),
           new THREE.MeshStandardMaterial({ color: 0xb9bfb4, transparent: true, opacity: 0.45, roughness: 0.9 }),
         );
-        seatMesh.position.set(cx, seatH / 2, -seatD * 0.12);
+        seatMesh.position.set(cx, benchH / 2, -seatD * 0.12);
         seatMesh.receiveShadow = true;
         contentRoot.add(seatMesh);
       }
@@ -992,6 +1157,7 @@ export function openCharacterWhiteModelViewer({
   };
 
   const cleanup = () => {
+    closed = true;
     cancelAnimationFrame(raf);
     window.removeEventListener('resize', fit);
     document.removeEventListener('keydown', onKey);
