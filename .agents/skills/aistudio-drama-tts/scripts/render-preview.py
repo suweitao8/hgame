@@ -18,11 +18,11 @@ FPS = 24
 FRAME_SAMPLES = RATE // FPS
 TARGET = -19.0
 CEILING = -2.5
-LEAD = 0.35
-TAIL = 0.50
-SCENE_END_EXTRA = 1.0
-MIN_SHOT_SEC = {"全景": 5.0, "远景": 5.0, "大远景": 5.0, "中景": 4.0, "近景": 3.5, "特写": 3.5}
-DEFAULT_MIN_SHOT_SEC = 3.5
+LEAD = 0.10
+TAIL = 0.16
+SCENE_END_EXTRA = 0.45
+MIN_SHOT_SEC = {"全景": 2.2, "远景": 2.2, "大远景": 2.2, "中景": 1.8, "近景": 1.4, "特写": 1.4}
+DEFAULT_MIN_SHOT_SEC = 1.4
 
 
 def ffmpeg(*args, **kwargs):

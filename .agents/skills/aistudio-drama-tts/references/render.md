@@ -23,7 +23,7 @@ $speech = (Get-Content -Raw -LiteralPath '.hgame.local.json' | ConvertFrom-Json)
 & $speech.pythonExe .agents/skills/aistudio-drama-tts/scripts/render-preview.py --project "$project" --chapter 1 --segments "$segments" --out "$output"
 ```
 
-项目目录包含 `project.json`、`characters.json`、`storyboards/` 和首帧文件。输出用漫剧项目数据目录之外、尚未创建的路径。脚本核对单镜覆盖、原文和绑定音色，校验通过后一起发布各场 MP4、整章 MP4 和 `mix-evidence.json`。视频按原分镜顺序，字幕使用原文。镜长 = 念白 + 开口前 0.35 秒 + 收声后 0.5 秒，再按景别补到最短停留（全景 / 远景 / 大远景 5 秒、中景 4 秒、近景 / 特写 3.5 秒），每个场景的最后一镜多留 1 秒。改台词、音色、首帧或景别都会让已发布的速览标记为待更新。响度校准按镜执行，整章 AAC 解码后重新切镜测量并记录。
+项目目录包含 `project.json`、`characters.json`、`storyboards/` 和首帧文件。输出用漫剧项目数据目录之外、尚未创建的路径。脚本核对单镜覆盖、原文和绑定音色，校验通过后一起发布各场 MP4、整章 MP4 和 `mix-evidence.json`。视频按原分镜顺序，字幕使用原文。镜长 = 念白 + 开口前 0.10 秒 + 收声后 0.16 秒，再按景别补到最短停留（全景 / 远景 / 大远景 2.2 秒、中景 1.8 秒、近景 / 特写 1.4 秒），每个场景的最后一镜多留 0.45 秒。改台词、音色、首帧或景别都会让已发布的速览标记为待更新。响度校准按镜执行，整章 AAC 解码后重新切镜测量并记录。
 
 `--plan` 可省略 `--segments` 以列出全新任务。提供已有语音清单时，每镜返回 `ready` 和待处理原因。`requiresSpeech: false` 表示镜头使用分镜时长和静音音轨，无需配音。单场可使用整章清单，只核对所选镜头，输出保留原场次编号的 MP4 和验收记录。
 
