@@ -94,7 +94,7 @@ node .agents/skills/drama-production/scripts/white-model.mjs export --slug <slug
   "sceneId": "LOC_12", "stateId": "s_default",
   "name": "s01",                                  // 可选，输出目录名；缺省用首镜镜号
   "side": "B",                                    // 缺省轴线侧（自动选机位方向时用）
-  "actors": { "CHAR_01": { "label": "徐恩贤（暮年）", "height": 1.62 } },
+  "actors": { "CHAR_01": { "label": "徐恩贤（暮年）", "height": 1.62, "build": "elder", "color": "blue" } }, // 可选：省略时自动从 characters.json（及分镜绑定造型）继承 height / build / color；staging 手写优先
   "allowCross": ["S03-04B"],                      // 允许跳轴的镜号
   // 命名锚点：坐标 [x,y,z]、{"on": "构件 id"}（基础白模该构件包围盒的顶面中心）、{"mark": "名"}，都可再加 offset [dx,dy,dz]
   "marks": { "pillow": { "on": "pillow" }, "bed-head": { "on": "mattress", "offset": [-0.45, 0, 0] }, "door-inner": [3.3, 1.83, 0] },
@@ -115,7 +115,7 @@ node .agents/skills/drama-production/scripts/white-model.mjs export --slug <slug
         "offset": -0.35                           // 主体落在画面横向的位置：-1 左缘 … 0 居中 … 1 右缘
       },
       "cast": [ { "actor": "CHAR_01", "at": "bed-head", "pose": "sitting", "yaw": -25 }, { "actor": "CHAR_26", "at": "door-inner", "yaw": 162 } ],
-      "props": [ { "id": "PROP_04", "at": [3.0, 1.93, 0.72], "size": [0.38, 0.28, 0.2], "yaw": 162 } ], // 载具可用 "shape": "suv"（size=[宽x,长y,高z]，+Y 为车头）
+      "props": [ { "id": "PROP_04", "at": [3.0, 1.93, 0.72], "size": [0.38, 0.28, 0.2], "yaw": 162 } ], // 载具可用 shape:"suv"；妖兽可用 shape:"fox"|"quadruped"（可写 tails）/ "serpent"|"hydra"（可写 heads）/ "flying"（均支持 color，+Y 为正前方）
       "doors": { "inner-door": { "angle": -90 } },                         // 门开启角（度，铰链旋转，正负看俯视）
       "hide": ["courtyard fence"],                                         // 本镜隐藏的布景构件 id
       "without": ["CHAR_26"]                                               // 本镜不出现的场次级默认替身 / 道具
@@ -130,7 +130,7 @@ node .agents/skills/drama-production/scripts/white-model.mjs export --slug <slug
 }
 ```
 
-替身姿势锚点：`standing` 的 `at` 是脚下；`sitting` 是坐面；`lying` 是脚（头朝 `yaw`，面朝上）。`move` 是镜内终点，`appearAt` / `leaveAt` 是入画 / 出画的帧（相对镜首）。每镜的替身和道具只在自己的帧段可见，不会叠进别的镜头。
+替身姿势锚点：`standing` / `crouching` 的 `at` 是脚下；`sitting` 是坐面；`lying` 是脚（头朝 `yaw`，面朝上）。`cast` 可选 `gesture`（`rest` 自然微曲 / `hold` 双手前捧 / `raise` 抬手遮挡）。`move` 是镜内终点，`appearAt` / `leaveAt` 是入画 / 出画的帧（相对镜首）。每镜的替身和道具只在自己的帧段可见，不会叠进别的镜头。
 
 机位两种写法：`frame` 只说「拍谁、多大、从哪个方向」，距离由画幅高度和焦距反推（`画幅高 = 距离 × 传感器高 / 焦距`），没有 `from` 时在轴线指定一侧按垂线方向挑视线不被布景挡住的方向；房间小、`wide` 把机位推出墙外时，改小 `size` 或 `lens`（核对会报「被某面墙挡住」）。全景这类以房间为主体的镜头直接写 `camera` 更稳，3D 预览里飞好的机位用「复制机位」粘进来。
 

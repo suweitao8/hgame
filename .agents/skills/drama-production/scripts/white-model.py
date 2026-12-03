@@ -20,6 +20,7 @@ import json
 import math
 import os
 import random
+import re
 import sys
 
 import bmesh
@@ -104,6 +105,67 @@ def material(kind):
     return mat
 
 
+ACTOR_COLORS = {
+    'blue': (0.42, 0.56, 0.76),
+    'coral': (0.76, 0.45, 0.40),
+    'amber': (0.76, 0.62, 0.36),
+    'teal': (0.38, 0.64, 0.58),
+    'plum': (0.62, 0.46, 0.68),
+    'olive': (0.56, 0.64, 0.38),
+    'slate': (0.54, 0.58, 0.66),
+    'rose': (0.72, 0.48, 0.58),
+}
+ACTOR_COLOR_KEYS = list(ACTOR_COLORS.keys())
+
+BUILD_PRESETS = {
+    'average': {'head_scale': 1.00, 'shoulder_w': 1.00, 'waist_w': 1.00, 'hip_w': 1.00, 'chest_d': 1.00, 'limb_scale': 1.00},
+    'male': {'head_scale': 1.00, 'shoulder_w': 1.06, 'waist_w': 0.98, 'hip_w': 0.96, 'chest_d': 1.04, 'limb_scale': 1.04},
+    'female': {'head_scale': 0.96, 'shoulder_w': 0.78, 'waist_w': 0.72, 'hip_w': 1.06, 'chest_d': 0.88, 'limb_scale': 0.84},
+    'child': {'head_scale': 1.24, 'shoulder_w': 0.76, 'waist_w': 0.86, 'hip_w': 0.84, 'chest_d': 0.86, 'limb_scale': 0.82},
+    'elder': {'head_scale': 0.98, 'shoulder_w': 0.86, 'waist_w': 0.94, 'hip_w': 0.92, 'chest_d': 0.90, 'limb_scale': 0.88},
+    'broad': {'head_scale': 0.98, 'shoulder_w': 1.22, 'waist_w': 1.12, 'hip_w': 1.08, 'chest_d': 1.18, 'limb_scale': 1.16},
+}
+
+
+def parse_actor_color(actor, spec):
+    """返回角色主色 (r, g, b)。支持色名、#RRGGBB 或 [r, g, b]；缺省按编号或 hash 分配。"""
+    raw = spec.get('color') if isinstance(spec, dict) else None
+    if isinstance(raw, str):
+        key = raw.strip().lower()
+        if key in ACTOR_COLORS:
+            return ACTOR_COLORS[key]
+        if re.fullmatch(r'#[0-9a-f]{6}', key):
+            return tuple(int(key[i:i + 2], 16) / 255.0 for i in (1, 3, 5))
+    elif isinstance(raw, (list, tuple)) and len(raw) >= 3:
+        vals = [float(v) for v in raw[:3]]
+        if max(vals) > 1.0:
+            vals = [v / 255.0 for v in vals]
+        return tuple(max(0.0, min(1.0, v)) for v in vals)
+    m = re.search(r'(\d+)$', str(actor))
+    idx = (int(m.group(1)) - 1) if m else int(hashlib.md5(str(actor).encode('utf-8')).hexdigest()[:8], 16)
+    return ACTOR_COLORS[ACTOR_COLOR_KEYS[idx % len(ACTOR_COLOR_KEYS)]]
+
+
+def _make_solid_mat(name, rgb):
+    mat = bpy.data.materials.get(name)
+    if mat is None:
+        mat = bpy.data.materials.new(name)
+        mat.diffuse_color = (rgb[0], rgb[1], rgb[2], 1.0)
+        mat.roughness = 0.88
+        mat.metallic = 0.0
+    return mat
+
+
+def actor_materials(actor, spec):
+    """生成角色的 (主色, 前脸浅色, 下身/关节深色) 三档 Workbench 材质。"""
+    rgb = parse_actor_color(actor, spec)
+    tag = hashlib.md5(f'{rgb[0]:.3f},{rgb[1]:.3f},{rgb[2]:.3f}'.encode('utf-8')).hexdigest()[:8]
+    body = _make_solid_mat(f'wm_actor_{tag}_body', rgb)
+    face_rgb = tuple(min(0.95, c * 0.45 + 0.90 * 0.55) for c in rgb)
+    dark_rgb = tuple(max(0.08, c * 0.65) for c in rgb)
+    return body, _make_solid_mat(f'wm_actor_{tag}_face', face_rgb), _make_solid_mat(f'wm_actor_{tag}_dark', dark_rgb)
+
+
 def new_collection(name):
     coll = bpy.data.collections.get(name)
     if coll is None:
@@ -184,6 +246,34 @@ def ellipsoid(name, center, radii, mat, coll, subdiv=3, jitter=0.0, seed=0, smoo
     ob = bpy.data.objects.new(name, me)
     coll.objects.link(ob)
     return ob
+
+
+def ring_prism(name, c0, u0, v0, c1, u1, v1, mat, coll, segments=8):
+    """连接两处 3D 截面环的削面棱柱（用于躯干、骨盆与四肢节段）。"""
+    c0, u0, v0 = Vector(c0), Vector(u0), Vector(v0)
+    c1, u1, v1 = Vector(c1), Vector(u1), Vector(v1)
+    verts = []
+    for c, u, v in ((c0, u0, v0), (c1, u1, v1)):
+        for i in range(segments):
+            a = 2 * math.pi * i / segments
+            verts.append(tuple(c + u * math.cos(a) + v * math.sin(a)))
+    faces = [(i, (i + 1) % segments, segments + (i + 1) % segments, segments + i) for i in range(segments)]
+    faces.append(tuple(reversed(range(segments))))
+    faces.append(tuple(range(segments, 2 * segments)))
+    return mesh_object(name, verts, faces, mat, coll, smooth=False)
+
+
+def limb_segment(name, p0, p1, r0, r1, mat, coll, segments=8):
+    """在局部两点 p0 -> p1 间生成 8 棱削面圆台。"""
+    p0, p1 = Vector(p0), Vector(p1)
+    axis = p1 - p0
+    if axis.length < 1e-5:
+        axis = Vector((0.0, 0.0, 1e-3))
+    n = axis.normalized()
+    ref = Vector((1.0, 0.0, 0.0)) if abs(n.x) < 0.85 else Vector((0.0, 1.0, 0.0))
+    u = n.cross(ref).normalized()
+    v = n.cross(u).normalized()
+    return ring_prism(name, p0, u * r0, v * r0, p1, u * r1, v * r1, mat, coll, segments=segments)
 
 
 def world_bounds(objs):
@@ -902,10 +992,14 @@ def cmd_export(args):
 
 # ---------- 分镜摆位 ----------
 
-def mannequin(actor, spec, at, pose, yaw, ctx, suffix):
-    """比例替身：头（椭球）+ 躯干 + 四肢，局部 +x 为面朝方向，尺寸随身高 H 等比。
-    standing 站（at 为脚下）、sitting 坐（at 为坐面）、lying 仰卧（at 为脚，头朝 yaw）。返回根空物体与其部件。"""
+def mannequin(actor, spec, at, pose, yaw, ctx, suffix, gesture=None):
+    """程序化 Low-Poly 关节素体 + 角色区分色：局部 +X 为面朝方向，+Y 为左侧，+Z 向上。
+    支持 standing / sitting / lying / crouching，build 体型预设与 gesture 手势（rest / hold / raise）。"""
     H = float(spec.get('height', 1.7))
+    build_name = str(spec.get('build') or ('child' if H <= 1.35 else 'average')).lower()
+    b = BUILD_PRESETS.get(build_name, BUILD_PRESETS['average'])
+    body_mat, face_mat, dark_mat = actor_materials(actor, spec)
+
     root = bpy.data.objects.new(f'{actor} {suffix}', None)
     root.empty_display_type = 'PLAIN_AXES'
     root.empty_display_size = 0.3
@@ -913,31 +1007,118 @@ def mannequin(actor, spec, at, pose, yaw, ctx, suffix):
     root.rotation_euler = (0.0, 0.0, math.radians(yaw or 0.0))
     ctx.cast.objects.link(root)
     root['wm_actor'] = actor
-    mat = material('figure')
-    if pose == 'lying':
-        head, head_r = (0.915, 0, 0.065), (0.085, 0.07, 0.065)
-        torso, limbs = (0.68, 0, 0.065), (0.34, 0.22, 0.13)
-        parts = [((0.225, 0.04, 0.035), (0.45, 0.07, 0.07)), ((0.225, -0.04, 0.035), (0.45, 0.07, 0.07)),
-                 ((0.68, 0.135, 0.025), (0.33, 0.05, 0.05)), ((0.68, -0.135, 0.025), (0.33, 0.05, 0.05))]
-    elif pose == 'sitting':
-        head, head_r = (0, 0, 0.485), (0.065, 0.07, 0.085)
-        torso, limbs = (0, 0, 0.23), (0.13, 0.22, 0.34)
-        parts = [((0.125, 0.04, 0.035), (0.25, 0.07, 0.07)), ((0.125, -0.04, 0.035), (0.25, 0.07, 0.07)),
-                 ((0.22, 0.04, -0.22), (0.07, 0.07, 0.44)), ((0.22, -0.04, -0.22), (0.07, 0.07, 0.44)),
-                 ((0, 0.135, 0.25), (0.05, 0.05, 0.25)), ((0, -0.135, 0.25), (0.05, 0.05, 0.25))]
+
+    # 统一在「脚底为 0、头朝 +Z、脸朝 +X」局部原型系内定义关键点，再按 pose 映射至输出坐标
+    hs = b['head_scale']
+    sw = 0.195 * b['shoulder_w'] * H
+    ww = 0.125 * b['waist_w'] * H
+    hw = 0.140 * b['hip_w'] * H
+    cd = 0.105 * b['chest_d'] * H
+    wd = 0.085 * H
+    hip_y = 0.082 * b['hip_w'] * H
+
+    if pose == 'sitting':
+        # sitting：at 为坐面（z=0 对应臀部坐面），头与胸上移，大腿前伸，小腿垂于坐面以下
+        pelvis_b, pelvis_t = Vector((0.0, 0.0, 0.00 * H)), Vector((0.0, 0.0, 0.11 * H))
+        chest_b, chest_t = pelvis_t, Vector((0.0, 0.0, 0.40 * H))
+        neck_t = Vector((0.0, 0.0, 0.44 * H))
+        head_c = Vector((0.01 * H, 0.0, 0.515 * H))
+        sh_l, sh_r = Vector((0.0, sw, 0.38 * H)), Vector((0.0, -sw, 0.38 * H))
+        hip_l, hip_r = Vector((0.02 * H, hip_y, 0.05 * H)), Vector((0.02 * H, -hip_y, 0.05 * H))
+        knee_l, knee_r = Vector((0.23 * H, hip_y, 0.05 * H)), Vector((0.23 * H, -hip_y, 0.05 * H))
+        ank_l, ank_r = Vector((0.23 * H, hip_y, -0.36 * H)), Vector((0.23 * H, -hip_y, -0.36 * H))
+        toe_off = Vector((0.09 * H, 0.0, -0.02 * H))
+    elif pose == 'crouching':
+        pelvis_b, pelvis_t = Vector((-0.05 * H, 0.0, 0.30 * H)), Vector((-0.02 * H, 0.0, 0.40 * H))
+        chest_b, chest_t = pelvis_t, Vector((0.06 * H, 0.0, 0.64 * H))
+        neck_t = Vector((0.08 * H, 0.0, 0.68 * H))
+        head_c = Vector((0.10 * H, 0.0, 0.75 * H))
+        sh_l, sh_r = Vector((0.05 * H, sw, 0.62 * H)), Vector((0.05 * H, -sw, 0.62 * H))
+        hip_l, hip_r = Vector((-0.04 * H, hip_y, 0.32 * H)), Vector((-0.04 * H, -hip_y, 0.32 * H))
+        knee_l, knee_r = Vector((0.16 * H, hip_y * 1.15, 0.21 * H)), Vector((0.16 * H, -hip_y * 1.15, 0.21 * H))
+        ank_l, ank_r = Vector((0.0, hip_y, 0.03 * H)), Vector((0.0, -hip_y, 0.03 * H))
+        toe_off = Vector((0.09 * H, 0.0, -0.015 * H))
     else:
-        head, head_r = (0, 0, 0.915), (0.065, 0.07, 0.085)
-        torso, limbs = (0, 0, 0.68), (0.13, 0.22, 0.34)
-        parts = [((0, 0.04, 0.225), (0.07, 0.07, 0.45)), ((0, -0.04, 0.225), (0.07, 0.07, 0.45)),
-                 ((0, 0.135, 0.665), (0.05, 0.05, 0.33)), ((0, -0.135, 0.665), (0.05, 0.05, 0.33))]
-    objs = [ellipsoid(f'{actor} {suffix} head', [c * H for c in head], [r * H for r in head_r], mat, ctx.cast)]
-    objs.append(box(f'{actor} {suffix} torso', [c * H for c in torso], [v * H for v in limbs], mat, ctx.cast, anchor='center'))
-    for k, (c, s) in enumerate(parts):
-        objs.append(box(f'{actor} {suffix} limb {k + 1}', [v * H for v in c], [v * H for v in s], mat, ctx.cast, anchor='center'))
+        # standing 与 lying 共用直立人体拓扑，lying 通过坐标映射倒向 +X、脸朝 +Z
+        lean = 0.02 * H if build_name == 'elder' else 0.0
+        pelvis_b, pelvis_t = Vector((0.0, 0.0, 0.48 * H)), Vector((0.0, 0.0, 0.56 * H))
+        chest_b, chest_t = pelvis_t, Vector((lean, 0.0, 0.83 * H))
+        neck_t = Vector((lean * 1.2, 0.0, 0.87 * H))
+        head_c = Vector((lean * 1.3 + 0.01 * H, 0.0, 0.945 * H))
+        sh_l, sh_r = Vector((lean, sw, 0.81 * H)), Vector((lean, -sw, 0.81 * H))
+        hip_l, hip_r = Vector((0.0, hip_y, 0.50 * H)), Vector((0.0, -hip_y, 0.50 * H))
+        knee_l, knee_r = Vector((0.02 * H, hip_y, 0.27 * H)), Vector((0.02 * H, -hip_y, 0.27 * H))
+        ank_l, ank_r = Vector((0.0, hip_y, 0.04 * H)), Vector((0.0, -hip_y, 0.04 * H))
+        toe_off = Vector((0.09 * H, 0.0, -0.02 * H))
+
+    # 手臂姿态（gesture）：rest 自然微曲 / hold 双手胸前托举 / raise 右手前举遮挡
+    g = str(gesture or 'rest').lower()
+    if g == 'hold':
+        elb_l = sh_l + Vector((0.08 * H, 0.03 * H, -0.15 * H))
+        elb_r = sh_r + Vector((0.08 * H, -0.03 * H, -0.15 * H))
+        hand_l = sh_l + Vector((0.23 * H, -0.09 * H, -0.13 * H))
+        hand_r = sh_r + Vector((0.23 * H, 0.09 * H, -0.13 * H))
+    elif g == 'raise':
+        elb_l = sh_l + Vector((0.02 * H, 0.03 * H, -0.16 * H))
+        hand_l = elb_l + Vector((0.06 * H, -0.01 * H, -0.15 * H))
+        elb_r = sh_r + Vector((0.14 * H, -0.02 * H, -0.03 * H))
+        hand_r = elb_r + Vector((0.08 * H, 0.08 * H, 0.14 * H))
+    else:
+        elb_l = sh_l + Vector((-0.02 * H, 0.03 * H, -0.16 * H))
+        elb_r = sh_r + Vector((-0.02 * H, -0.03 * H, -0.16 * H))
+        hand_l = elb_l + Vector((0.06 * H, -0.01 * H, -0.15 * H))
+        hand_r = elb_r + Vector((0.06 * H, 0.01 * H, -0.15 * H))
+
+    is_lying = pose == 'lying'
+
+    def X(p):
+        p = Vector(p)
+        return Vector((p.z, p.y, p.x + 0.105 * H)) if is_lying else p
+
+    def V(dx, dy, dz):
+        return Vector((dz, dy, dx)) if is_lying else Vector((dx, dy, dz))
+
+    objs = []
+    # 1. 骨盆 & 上胸（梯形切面棱柱：上宽下窄，上下半身双色区分）
+    objs.append(ring_prism(f'{actor} {suffix} pelvis', X(pelvis_b), V(wd, 0, 0), V(0, hw, 0),
+                           X(pelvis_t), V(wd * 0.95, 0, 0), V(0, ww, 0), dark_mat, ctx.cast))
+    objs.append(ring_prism(f'{actor} {suffix} torso', X(chest_b), V(wd * 0.95, 0, 0), V(0, ww, 0),
+                           X(chest_t), V(cd, 0, 0), V(0, sw * 0.92, 0), body_mat, ctx.cast))
+    # 2. 颈部 & 头部（削面椭球：正面三角形直接涂浅色面部材质标示朝向，表面平整无凸块）
+    ls = b.get('limb_scale', 1.0)
+    objs.append(limb_segment(f'{actor} {suffix} neck', X(chest_t), X(neck_t), 0.044 * ls * H, 0.037 * ls * H, body_mat, ctx.cast))
+    hr = [0.068 * hs * H, 0.060 * hs * H, 0.082 * hs * H]
+    head_rot = (0.0, math.pi / 2, 0.0) if is_lying else None
+    head_origin = X(head_c)
+    head_ob = ellipsoid(f'{actor} {suffix} head', head_origin, hr, body_mat, ctx.cast, subdiv=2, smooth=False, rot=head_rot)
+    head_ob.data.materials.append(face_mat)
+    for poly in head_ob.data.polygons:
+        d = poly.center - head_origin
+        fwd, up_axis = (d.z, d.x) if is_lying else (d.x, d.z)
+        if fwd > hr[0] * 0.30 and abs(d.y) < hr[1] * 0.72 and -hr[2] * 0.58 < up_axis < hr[2] * 0.48:
+            poly.material_index = 1
+    objs.append(head_ob)
+
+    # 3. 手臂与手掌（肩球 + 大臂 + 肘球 + 小臂 + 手掌）
+    for tag, sh, elb, hd in (('l', sh_l, elb_l, hand_l), ('r', sh_r, elb_r, hand_r)):
+        objs.append(ellipsoid(f'{actor} {suffix} sh_{tag}', X(sh), [0.043 * ls * H] * 3, body_mat, ctx.cast, subdiv=1, smooth=False))
+        objs.append(limb_segment(f'{actor} {suffix} uarm_{tag}', X(sh), X(elb), 0.037 * ls * H, 0.030 * ls * H, body_mat, ctx.cast))
+        objs.append(ellipsoid(f'{actor} {suffix} elb_{tag}', X(elb), [0.030 * ls * H] * 3, dark_mat, ctx.cast, subdiv=1, smooth=False))
+        objs.append(limb_segment(f'{actor} {suffix} larm_{tag}', X(elb), X(hd), 0.029 * ls * H, 0.022 * ls * H, body_mat, ctx.cast))
+        objs.append(ellipsoid(f'{actor} {suffix} hand_{tag}', X(hd), [0.030 * ls * H, 0.017 * ls * H, 0.040 * ls * H] if not is_lying else [0.040 * ls * H, 0.017 * ls * H, 0.030 * ls * H], face_mat, ctx.cast, subdiv=1, smooth=False))
+
+    # 4. 下肢与脚掌（髋 + 大腿 + 膝球 + 小腿 + 脚）
+    for tag, hp, kn, ak in (('l', hip_l, knee_l, ank_l), ('r', hip_r, knee_r, ank_r)):
+        objs.append(limb_segment(f'{actor} {suffix} thigh_{tag}', X(hp), X(kn), 0.060 * ls * H, 0.044 * ls * H, dark_mat, ctx.cast))
+        objs.append(ellipsoid(f'{actor} {suffix} knee_{tag}', X(kn), [0.043 * ls * H] * 3, dark_mat, ctx.cast, subdiv=1, smooth=False))
+        objs.append(limb_segment(f'{actor} {suffix} shin_{tag}', X(kn), X(ak), 0.042 * ls * H, 0.029 * ls * H, dark_mat, ctx.cast))
+        objs.append(limb_segment(f'{actor} {suffix} foot_{tag}', X(ak + Vector((-0.02 * H, 0, -0.02 * H))), X(ak + toe_off),
+                                 0.033 * ls * H, 0.025 * ls * H, dark_mat, ctx.cast, segments=6))
+
     for ob in objs:
         ob.parent = root
-    root['wm_head'] = [c * H for c in head]
-    root['wm_torso'] = [c * H for c in torso]
+    root['wm_head'] = list(X(head_c))
+    root['wm_torso'] = list(X((chest_b + chest_t) * 0.5))
     return root, objs
 
 
@@ -1224,10 +1405,10 @@ def stage_cast(shot, cast, actors, start, end, ctx, prefs, marks, index):
         actor = member['actor']
         spec = actors.get(actor, {})
         pose = member.get('pose', 'standing')
-        if pose not in ('standing', 'sitting', 'lying'):
+        if pose not in ('standing', 'sitting', 'lying', 'crouching'):
             fail(f"{shot['id']}: 未知姿势 {pose!r}")
         at = Vector(resolve_point(member['at'], marks, index, f"{shot['id']} {actor} at"))
-        root, objs = mannequin(actor, spec, at, pose, member.get('yaw', 0.0), ctx, shot['id'])
+        root, objs = mannequin(actor, spec, at, pose, member.get('yaw', 0.0), ctx, shot['id'], gesture=member.get('gesture'))
         move = member.get('move')
         if move:
             prefs.keyframe_new_interpolation_type = 'LINEAR'
@@ -1244,8 +1425,136 @@ def stage_cast(shot, cast, actors, start, end, ctx, prefs, marks, index):
     return roots
 
 
+def build_quadruped(prefix, size, mat_triple, coll, tails=1):
+    """程序化 Low-Poly 四足兽（狐/狼/兽，局部 +Y 为正前方，at 为底面中心，尺寸控制在 [w, l, h] 内）。"""
+    w, l, h = (float(v) for v in size)
+    body_mat, face_mat, dark_mat = mat_triple
+    parts = []
+    # 1. 臀 → 腰 → 胸 躯干（+Y 为前）
+    hip_c = Vector((0.0, -0.22 * l, 0.42 * h))
+    waist_c = Vector((0.0, -0.02 * l, 0.44 * h))
+    chest_c = Vector((0.0, 0.20 * l, 0.48 * h))
+    parts.append(ring_prism(f'{prefix} rump', hip_c, Vector((0.18 * w, 0, 0)), Vector((0, 0, 0.10 * h)),
+                            waist_c, Vector((0.14 * w, 0, 0)), Vector((0, 0, 0.09 * h)), dark_mat, coll))
+    parts.append(ring_prism(f'{prefix} chest', waist_c, Vector((0.14 * w, 0, 0)), Vector((0, 0, 0.09 * h)),
+                            chest_c, Vector((0.20 * w, 0, 0)), Vector((0, 0, 0.13 * h)), body_mat, coll))
+    # 2. 颈 + 兽首 + 尖吻 + 双耳
+    neck_t = Vector((0.0, 0.30 * l, 0.72 * h))
+    head_c = Vector((0.0, 0.34 * l, 0.78 * h))
+    snout_tip = Vector((0.0, 0.48 * l, 0.74 * h))
+    parts.append(limb_segment(f'{prefix} neck', chest_c + Vector((0, 0.03 * l, 0.04 * h)), neck_t, 0.11 * w, 0.08 * w, body_mat, coll))
+    parts.append(ellipsoid(f'{prefix} head', head_c, [0.11 * w, 0.09 * l, 0.09 * h], body_mat, coll, subdiv=2, smooth=False))
+    parts.append(limb_segment(f'{prefix} snout', head_c + Vector((0, 0.04 * l, -0.01 * h)), snout_tip, 0.065 * w, 0.030 * w, face_mat, coll, segments=6))
+    for side, sx in (('l', -0.08 * w), ('r', 0.08 * w)):
+        ear_b = head_c + Vector((sx * 0.75, -0.01 * l, 0.06 * h))
+        ear_t = head_c + Vector((sx * 1.15, -0.02 * l, 0.20 * h))
+        parts.append(limb_segment(f'{prefix} ear_{side}', ear_b, ear_t, 0.045 * w, 0.008 * w, dark_mat, coll, segments=4))
+    # 3. 四足（带膝肘折角与爪掌）
+    for side, sx in (('l', -0.15 * w), ('r', 0.15 * w)):
+        # 前肢
+        sh = Vector((sx, 0.18 * l, 0.42 * h))
+        elb = Vector((sx, 0.15 * l, 0.22 * h))
+        paw_f = Vector((sx, 0.21 * l, 0.02 * h))
+        parts.append(limb_segment(f'{prefix} fleg_u_{side}', sh, elb, 0.055 * w, 0.042 * w, body_mat, coll))
+        parts.append(limb_segment(f'{prefix} fleg_l_{side}', elb, paw_f, 0.040 * w, 0.032 * w, dark_mat, coll))
+        parts.append(ellipsoid(f'{prefix} fpaw_{side}', paw_f, [0.045 * w, 0.04 * l, 0.022 * h], dark_mat, coll, subdiv=1, smooth=False))
+        # 后肢
+        hp = Vector((sx, -0.20 * l, 0.40 * h))
+        kn = Vector((sx, -0.14 * l, 0.21 * h))
+        paw_b = Vector((sx, -0.24 * l, 0.02 * h))
+        parts.append(limb_segment(f'{prefix} bleg_u_{side}', hp, kn, 0.065 * w, 0.046 * w, dark_mat, coll))
+        parts.append(limb_segment(f'{prefix} bleg_l_{side}', kn, paw_b, 0.044 * w, 0.034 * w, dark_mat, coll))
+        parts.append(ellipsoid(f'{prefix} bpaw_{side}', paw_b, [0.048 * w, 0.04 * l, 0.022 * h], dark_mat, coll, subdiv=1, smooth=False))
+    # 4. 多尾扇形弧线向上展开
+    tail_n = max(1, int(tails))
+    spread = 32.0 if tail_n <= 3 else 22.0
+    for k in range(tail_n):
+        ang = math.radians((k - (tail_n - 1) / 2.0) * spread)
+        dx, dy = math.sin(ang), -math.cos(ang)
+        p0 = hip_c + Vector((0.0, -0.04 * l, 0.03 * h))
+        p1 = p0 + Vector((dx * 0.14 * w, dy * 0.12 * l, 0.14 * h))
+        p2 = p0 + Vector((dx * 0.34 * w, dy * 0.20 * l, 0.36 * h))
+        p3 = p0 + Vector((dx * 0.42 * w, dy * 0.22 * l, 0.48 * h))
+        parts.append(limb_segment(f'{prefix} tail_{k}_a', p0, p1, 0.055 * w, 0.10 * w, body_mat, coll))
+        parts.append(limb_segment(f'{prefix} tail_{k}_b', p1, p2, 0.10 * w, 0.11 * w, body_mat, coll))
+        parts.append(limb_segment(f'{prefix} tail_{k}_c', p2, p3, 0.11 * w, 0.03 * w, face_mat, coll))
+    return parts
+
+
+def build_serpent(prefix, size, mat_triple, coll, heads=1):
+    """程序化 Low-Poly 盘踞巨蟒（支持单头/双头，局部 +Y 为正前方，at 为底面中心）。"""
+    w, l, h = (float(v) for v in size)
+    body_mat, face_mat, dark_mat = mat_triple
+    parts = []
+    # 1. 底部两层盘踞螺旋蛇身
+    rx, ry = 0.38 * w, 0.36 * l
+    tube_r = max(0.08 * min(w, l), 0.072 * h)
+    turns = 1.75
+    steps = 20
+    pts = []
+    for i in range(steps + 1):
+        t = i / steps
+        ang = t * turns * 2.0 * math.pi - math.pi * 0.5
+        rad_scale = 1.0 - 0.35 * t
+        pts.append(Vector((
+            math.cos(ang) * rx * rad_scale,
+            math.sin(ang) * ry * rad_scale,
+            tube_r + t * 0.25 * h,
+        )))
+    for i in range(steps):
+        r0 = tube_r * (1.0 - 0.16 * (i / steps))
+        r1 = tube_r * (1.0 - 0.16 * ((i + 1) / steps))
+        mat = body_mat if i % 2 == 0 else dark_mat
+        parts.append(limb_segment(f'{prefix} coil_{i}', pts[i], pts[i + 1], r0, r1, mat, coll))
+    # 2. S 形昂起主躯干
+    n0 = pts[-1]
+    n1 = Vector((0.0, -0.06 * l, 0.48 * h))
+    n2 = Vector((0.0, 0.04 * l, 0.65 * h))
+    parts.append(limb_segment(f'{prefix} rise_a', n0, n1, tube_r * 0.88, tube_r * 0.80, body_mat, coll))
+    parts.append(limb_segment(f'{prefix} rise_b', n1, n2, tube_r * 0.80, tube_r * 0.74, body_mat, coll))
+    # 3. 顶部单头/多头分叉与扁宽菱形蛇头（朝向 +Y）
+    head_n = max(1, int(heads))
+    for k in range(head_n):
+        offset_x = 0.0 if head_n == 1 else ((k - (head_n - 1) / 2.0) * 0.34 * w)
+        neck_top = Vector((offset_x, 0.07 * l, 0.82 * h))
+        head_back = Vector((offset_x * 1.05, 0.06 * l, 0.86 * h))
+        head_mid = Vector((offset_x * 1.08, 0.18 * l, 0.87 * h))
+        head_tip = Vector((offset_x * 1.10, 0.34 * l, 0.83 * h))
+        parts.append(limb_segment(f'{prefix} hneck_{k}', n2, neck_top, tube_r * 0.68, tube_r * 0.54, body_mat, coll))
+        parts.append(ring_prism(f'{prefix} head_b_{k}', head_back, Vector((0.11 * w, 0, 0)), Vector((0, 0, 0.06 * h)),
+                                head_mid, Vector((0.14 * w, 0, 0)), Vector((0, 0, 0.07 * h)), dark_mat, coll, segments=6))
+        parts.append(ring_prism(f'{prefix} head_f_{k}', head_mid, Vector((0.14 * w, 0, 0)), Vector((0, 0, 0.07 * h)),
+                                head_tip, Vector((0.04 * w, 0, 0)), Vector((0, 0, 0.028 * h)), face_mat, coll, segments=6))
+    return parts
+
+
+def build_flying(prefix, size, mat_triple, coll):
+    """程序化 Low-Poly 飞禽/飞兽（局部 +Y 为正前方，at 为底面中心）。"""
+    w, l, h = (float(v) for v in size)
+    body_mat, face_mat, dark_mat = mat_triple
+    parts = []
+    tail_c = Vector((0.0, -0.32 * l, 0.45 * h))
+    mid_c = Vector((0.0, 0.0, 0.50 * h))
+    head_c = Vector((0.0, 0.30 * l, 0.58 * h))
+    beak_tip = Vector((0.0, 0.45 * l, 0.54 * h))
+    parts.append(ring_prism(f'{prefix} body_b', tail_c, Vector((0.06 * w, 0, 0)), Vector((0, 0, 0.05 * h)),
+                            mid_c, Vector((0.12 * w, 0, 0)), Vector((0, 0, 0.12 * h)), dark_mat, coll))
+    parts.append(ring_prism(f'{prefix} body_f', mid_c, Vector((0.12 * w, 0, 0)), Vector((0, 0, 0.12 * h)),
+                            head_c, Vector((0.07 * w, 0, 0)), Vector((0, 0, 0.08 * h)), body_mat, coll))
+    parts.append(limb_segment(f'{prefix} beak', head_c, beak_tip, 0.045 * w, 0.012 * w, face_mat, coll, segments=6))
+    for side, sx in (('l', -1.0), ('r', 1.0)):
+        w0 = Vector((sx * 0.10 * w, 0.04 * l, 0.55 * h))
+        w1 = Vector((sx * 0.30 * w, 0.00 * l, 0.72 * h))
+        w2 = Vector((sx * 0.48 * w, -0.10 * l, 0.64 * h))
+        parts.append(ring_prism(f'{prefix} wing_in_{side}', w0, Vector((0, 0.10 * l, 0)), Vector((0, 0, 0.03 * h)),
+                                w1, Vector((0, 0.08 * l, 0)), Vector((0, 0, 0.025 * h)), body_mat, coll, segments=4))
+        parts.append(ring_prism(f'{prefix} wing_out_{side}', w1, Vector((0, 0.08 * l, 0)), Vector((0, 0, 0.025 * h)),
+                                w2, Vector((0, 0.04 * l, 0)), Vector((0, 0, 0.015 * h)), dark_mat, coll, segments=4))
+    return parts
+
+
 def stage_props(shot, props, ctx, prefs, start, end, marks, index):
-    """道具占位：默认长方体（at 为底面中心），shape='vehicle'|'suv' 时按 [宽x, 长y, 高z]（+Y 为车头）生成带车厢与四轮的载具代理。"""
+    """道具占位：默认长方体，支持 vehicle/suv 载具与 quadruped/fox/serpent/flying 生物代理（+Y 为正前方）。"""
     placed = []
     for prop in props:
         root = bpy.data.objects.new(f"{prop['id']} {shot['id']}", None)
@@ -1254,25 +1563,46 @@ def stage_props(shot, props, ctx, prefs, start, end, marks, index):
         root.rotation_euler = (0, 0, math.radians(float(prop.get('yaw', 0.0))))
         ctx.props.objects.link(root)
         parts = []
-        shape = prop.get('shape')
-        if shape in ('vehicle', 'suv'):
+        raw_shape = str(prop.get('shape') or '').strip().lower()
+        pid_upper = str(prop.get('id') or '').upper()
+        if not raw_shape:
+            if 'FOX' in pid_upper:
+                raw_shape = 'fox'
+            elif any(k in pid_upper for k in ('PYTHON', 'SNAKE', 'SERPENT', 'HYDRA')):
+                raw_shape = 'hydra' if ('PYTHON' in pid_upper or 'HYDRA' in pid_upper) else 'serpent'
+        prefix = f"{prop['id']} {shot['id']}"
+        if raw_shape in ('vehicle', 'suv'):
             w, l, h = (float(v) for v in prop['size'])
             prop_mat = material(prop.get('mat', 'prop'))
             metal_mat = material('metal')
             wheel_r = 0.22 * h
             wheel_w = 0.14 * w
-            chassis = box(f"{prop['id']} {shot['id']} chassis", (0, 0, 0.20 * h), (w, l, 0.48 * h), prop_mat, ctx.props, anchor='bottom')
-            cabin = box(f"{prop['id']} {shot['id']} cabin", (0, -0.08 * l, 0.58 * h), (0.86 * w, 0.56 * l, 0.42 * h), prop_mat, ctx.props, anchor='bottom')
-            hood = box(f"{prop['id']} {shot['id']} hood", (0, 0.34 * l, 0.56 * h), (0.94 * w, 0.26 * l, 0.12 * h), metal_mat, ctx.props, anchor='bottom')
+            chassis = box(f"{prefix} chassis", (0, 0, 0.20 * h), (w, l, 0.48 * h), prop_mat, ctx.props, anchor='bottom')
+            cabin = box(f"{prefix} cabin", (0, -0.08 * l, 0.58 * h), (0.86 * w, 0.56 * l, 0.42 * h), prop_mat, ctx.props, anchor='bottom')
+            hood = box(f"{prefix} hood", (0, 0.34 * l, 0.56 * h), (0.94 * w, 0.26 * l, 0.12 * h), metal_mat, ctx.props, anchor='bottom')
             parts.extend([chassis, cabin, hood])
             for side, sx in (('L', -0.46 * w), ('R', 0.46 * w)):
                 for axle, sy in (('F', 0.30 * l), ('R', -0.30 * l)):
-                    wheel = cylinder(f"{prop['id']} {shot['id']} wheel_{side}{axle}", (0, 0, -wheel_w / 2), wheel_r, wheel_w, metal_mat, ctx.props, segments=16)
+                    wheel = cylinder(f"{prefix} wheel_{side}{axle}", (0, 0, -wheel_w / 2), wheel_r, wheel_w, metal_mat, ctx.props, segments=16)
                     wheel.rotation_euler = (0, math.pi / 2, 0)
                     wheel.location = (sx, sy, wheel_r)
                     parts.append(wheel)
+        elif raw_shape in ('quadruped', 'fox', 'beast'):
+            spec = dict(prop)
+            spec.setdefault('color', 'amber' if raw_shape == 'fox' else 'slate')
+            tails = prop.get('tails', 3 if raw_shape == 'fox' else 1)
+            parts.extend(build_quadruped(prefix, prop['size'], actor_materials(prop['id'], spec), ctx.props, tails=tails))
+        elif raw_shape in ('serpent', 'snake', 'python', 'hydra'):
+            spec = dict(prop)
+            spec.setdefault('color', 'coral')
+            heads = prop.get('heads', 2 if raw_shape in ('hydra', 'python') else 1)
+            parts.extend(build_serpent(prefix, prop['size'], actor_materials(prop['id'], spec), ctx.props, heads=heads))
+        elif raw_shape in ('flying', 'bird', 'dragon'):
+            spec = dict(prop)
+            spec.setdefault('color', 'teal')
+            parts.extend(build_flying(prefix, prop['size'], actor_materials(prop['id'], spec), ctx.props))
         else:
-            parts.append(box(f"{prop['id']} {shot['id']} body", (0, 0, 0), prop['size'], material(prop.get('mat', 'prop')), ctx.props,
+            parts.append(box(f"{prefix} body", (0, 0, 0), prop['size'], material(prop.get('mat', 'prop')), ctx.props,
                              anchor=prop.get('anchor', 'bottom')))
         for part in parts:
             part.parent = root

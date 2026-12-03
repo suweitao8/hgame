@@ -662,6 +662,23 @@ export function parseChapterToStoryboard(markdownText, {
   };
 }
 
+/** Extract optional white-model body/appearance specs (height, build, color) if valid. */
+function normalizeBodySpecs(src) {
+  const out = {};
+  const height = Number(src?.height);
+  if (Number.isFinite(height) && height >= 0.3 && height <= 5.0) {
+    out.height = Math.round(height * 100) / 100;
+  }
+  const build = typeof src?.build === 'string' ? src.build.trim().toLowerCase() : '';
+  if (build) out.build = build;
+  if (typeof src?.color === 'string' && src.color.trim()) {
+    out.color = src.color.trim();
+  } else if (Array.isArray(src?.color) && src.color.length >= 3 && src.color.slice(0, 3).every((v) => Number.isFinite(Number(v)))) {
+    out.color = src.color.slice(0, 3).map(Number);
+  }
+  return out;
+}
+
 /** Normalize a character state/variant record while keeping sixViewUrl & refImageUrl in sync. */
 function normalizeCharacterVariant(v, vi = 0) {
   const storyboardChapters = Array.isArray(v?.storyboardChapters)
@@ -678,6 +695,7 @@ function normalizeCharacterVariant(v, vi = 0) {
     id: String(v?.id || `v_${vi + 1}`),
     name: String(v?.name || '造型').trim(),
     cycleRange: String(v?.cycleRange || '').trim(),
+    ...normalizeBodySpecs(v),
     prompt: String(v?.prompt || '').trim(),
     ...(shotPrompt ? { shotPrompt } : {}),
     ...(viewLayout.id !== DEFAULT_CHARACTER_VIEW_ID ? { viewLayout: viewLayout.id } : {}),
@@ -1221,6 +1239,7 @@ export function createDramaHandler({
             voiceId: String(ch?.voiceId || '').trim(),
             voiceStyle: String(ch?.voiceStyle || '').trim(),
             linkedAssetId: String(ch?.linkedAssetId || '').trim(),
+            ...normalizeBodySpecs(ch),
             variants: Array.isArray(ch?.variants) && ch.variants.length > 0
               ? ch.variants.map((v, vi) => normalizeCharacterVariant(v, vi))
               : [normalizeCharacterVariant({ id: 'v_default', name: '基础造型', cycleRange: '全篇' }, 0)],

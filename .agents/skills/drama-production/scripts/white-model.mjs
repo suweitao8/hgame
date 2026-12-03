@@ -216,6 +216,43 @@ function stagingFiles(flags) {
   return list;
 }
 
+function mergeActorsFromCharacters(dir, staging, shots, board) {
+  const charsPath = path.join(dir, 'characters.json');
+  const characters = fs.existsSync(charsPath) ? readJson(charsPath) : [];
+  const charById = new Map(characters.map((c) => [c.id, c]));
+  const actors = {};
+  for (const [id, spec] of Object.entries(staging.actors || {})) {
+    actors[id] = { ...spec };
+  }
+  const variantByActor = new Map();
+  for (const shot of shots) {
+    const boardShot = board.shots.find((s) => s.id === shot.id);
+    for (const ref of boardShot?.characterIds || []) {
+      if (typeof ref === 'object' && ref?.characterId && ref?.variantId && !variantByActor.has(ref.characterId)) {
+        variantByActor.set(ref.characterId, ref.variantId);
+      }
+    }
+  }
+  const usedIds = new Set([
+    ...Object.keys(actors),
+    ...(staging.cast || []).map((c) => c.actor),
+    ...shots.flatMap((s) => (s.cast || []).map((c) => c.actor)),
+  ].filter(Boolean));
+  for (const id of usedIds) {
+    const ch = charById.get(id);
+    if (!ch) continue;
+    const vid = variantByActor.get(id);
+    const variant = (vid && (ch.variants || []).find((v) => v.id === vid)) || null;
+    const base = {};
+    for (const key of ['height', 'build', 'color']) {
+      if (variant?.[key] !== undefined) base[key] = variant[key];
+      else if (ch[key] !== undefined) base[key] = ch[key];
+    }
+    actors[id] = { ...base, ...(actors[id] || {}) };
+  }
+  return actors;
+}
+
 // 一份摆位：在基础白模上摆替身 / 道具 / 机位、查轴线与入画遮挡、出逐镜透视图；--register 把每镜 whiteModelUrl 写回分镜
 async function stageOne(flags, stagingPath) {
   const started = Date.now();
@@ -248,8 +285,9 @@ async function stageOne(flags, stagingPath) {
   let outDir = flags.out ? path.resolve(flags.out) : path.join(dir, 'media', 'white-model', chapter, name);
   for (let v = 2; !flags.out && fs.existsSync(outDir); v += 1) outDir = path.join(dir, 'media', 'white-model', chapter, `${name}-v${v}`);
   fs.mkdirSync(outDir, { recursive: true });
+  const actors = mergeActorsFromCharacters(dir, staging, shots, board);
   const stagingCopy = path.join(outDir, 'staging.json');
-  writeJson(stagingCopy, { ...staging, shots });
+  writeJson(stagingCopy, { ...staging, actors, shots });
 
   const result = runBlender(resolveBlender(flags), 'stage', ['--base', baseBlend, '--staging', stagingCopy, '--out', outDir], { blend: baseBlend });
   const check = readJson(path.join(outDir, 'camera-check.json'));

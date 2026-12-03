@@ -479,6 +479,9 @@ test('drama API imports package, persists variants & storyboards, serves media, 
     // 4. Update character variants & scene states (including six-view & reference images)
     bundle.characters[0].voiceId = 'Aoede';
     bundle.characters[0].voiceStyle = 'calm resolute young man';
+    bundle.characters[0].height = 1.75;
+    bundle.characters[0].build = 'male';
+    bundle.characters[0].color = 'blue';
     bundle.characters[0].variants[0].sixViewUrl = '/files/drama/test-drama/media/default-sixview.png';
     bundle.characters[0].variants[0].referenceImages = ['/files/drama/test-drama/media/ref1.png'];
     bundle.characters[0].variants[0].generatedAt = '2026-11-30T12:00:00.000Z';
@@ -486,6 +489,8 @@ test('drama API imports package, persists variants & storyboards, serves media, 
       id: 'v_martial',
       name: '武者造型',
       cycleRange: '第1-3轮',
+      height: 1.82,
+      build: 'broad',
       prompt: 'black martial robe',
       shotPrompt: 'a broad black sash over a charcoal robe',
       storyboardChapters: [1, 1, 2, 0, -4, 2.5, 'bad'],
@@ -501,6 +506,11 @@ test('drama API imports package, persists variants & storyboards, serves media, 
     const charData = await charSave.json();
     assert.equal(charData.characters[0].voiceId, 'Aoede');
     assert.equal(charData.characters[0].voiceStyle, 'calm resolute young man');
+    assert.equal(charData.characters[0].height, 1.75);
+    assert.equal(charData.characters[0].build, 'male');
+    assert.equal(charData.characters[0].color, 'blue');
+    assert.equal(charData.characters[0].variants[1].height, 1.82);
+    assert.equal(charData.characters[0].variants[1].build, 'broad');
     assert.equal(charData.characters[0].variants.length, 2);
     assert.equal(charData.characters[0].variants[0].sixViewUrl, '/files/drama/test-drama/media/default-sixview.png');
     assert.equal(charData.characters[0].variants[0].refImageUrl, '/files/drama/test-drama/media/default-sixview.png');
