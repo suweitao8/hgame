@@ -94,7 +94,7 @@ node .agents/skills/drama-production/scripts/white-model.mjs export --slug <slug
   "sceneId": "LOC_12", "stateId": "s_default",
   "name": "s01",                                  // 可选，输出目录名；缺省用首镜镜号
   "side": "B",                                    // 缺省轴线侧（自动选机位方向时用）
-  "actors": { "CHAR_01": { "label": "徐恩贤（暮年）", "height": 1.62, "build": "elder", "color": "blue" } }, // 可选：省略时自动从 characters.json（及分镜绑定造型）继承 height / build / color；staging 手写优先
+  "actors": { "CHAR_01": { "label": "徐恩贤（暮年）" } }, // 身高/体型/模板（height/build/template/size/tails/heads/color）以 characters.json（及分镜绑定造型）为唯一真值源，staging.actors 不得与之冲突；推荐省略由程序自动继承
   "allowCross": ["S03-04B"],                      // 允许跳轴的镜号
   // 命名锚点：坐标 [x,y,z]、{"on": "构件 id"}（基础白模该构件包围盒的顶面中心）、{"mark": "名"}，都可再加 offset [dx,dy,dz]
   "marks": { "pillow": { "on": "pillow" }, "bed-head": { "on": "mattress", "offset": [-0.45, 0, 0] }, "door-inner": [3.3, 1.83, 0] },
@@ -130,13 +130,25 @@ node .agents/skills/drama-production/scripts/white-model.mjs export --slug <slug
 }
 ```
 
-替身姿势锚点：`standing` / `crouching` 的 `at` 是脚下；`sitting` 是坐面；`lying` 是脚（头朝 `yaw`，面朝上）。`cast` 可选 `gesture`（`rest` 自然微曲 / `hold` 双手前捧 / `raise` 抬手遮挡）。`move` 是镜内终点，`appearAt` / `leaveAt` 是入画 / 出画的帧（相对镜首）。每镜的替身和道具只在自己的帧段可见，不会叠进别的镜头。
+替身与非人形角色白模模板（**`cast` 统一以 `+X` 为正前方，`yaw=0` 朝 `+X`**；`props` 仍以 `+Y` 为正前方）：
+
+- **模板与身高标准**：在 `characters.json`（及 `variants[]`）为每个角色固化 `template`（`humanoid` | `fox` | `quadruped` | `golem` | `serpent` | `hydra` | `flying`）、`height`（0.3–30 m）、`build`（`average`/`male`/`female`/`slim`/`child`/`elder`/`broad`）、`color`、以及非人形专属的 `size [w,l,h]` / `tails` / `heads`。`stage` 与 `audit-cast` 会强制校验跨分镜身高与体型比例零漂移，且 `root.scale` 锁死 `(1,1,1)`。
+- **姿势与手势**：
+  - `humanoid`（人形）：`pose` 支持 `standing` / `sitting` / `lying` / `crouching`（`at` 分别是脚下 / 坐面 / 脚底），`gesture` 支持 `rest` / `hold` / `raise`。
+  - `fox` / `quadruped`（三尾妖狐 / 四足兽）：`pose` 支持 `standing` / `crouching` / `prowling` / `sitting` / `lying` / `rearing`，`gesture` 支持 `rest` / `snarl` / `raise`（各姿势严格保持骨段定长与截面不变）。
+  - `golem`（木石机关傀儡）：方形木雕面甲、宽厚倒梯形胸甲 + 凸出胸口机关核、块状双肩平台与粗长垂地双臂；`pose` 支持 `standing` / `crouching` / `sitting` / `lying` / `carrying`，`gesture` 支持 `rest` / `hold` / `carry` / `raise`。
+  - `serpent` / `hydra`（单/双头巨蟒）：螺旋盘踞蛇身 + S 形昂起躯干 + 分叉蛇首与信子；`pose` 支持 `standing` / `coiled` / `rearing` / `crouching` / `striking` / `lying` / `resting`，`gesture` 支持 `rest` / `raise` / `strike`。
+  - `flying`（飞禽）：`pose` 支持 `standing` / `flying` / `soaring` / `crouching` / `lying`，`gesture` 支持 `rest` / `raise`。
+- `move` 是镜内终点（仅位移/转角，严禁缩放），`appearAt` / `leaveAt` 是入画 / 出画的帧（相对镜首）。每镜的替身和道具只在自己的帧段可见，不会叠进别的镜头。
 
 机位两种写法：`frame` 只说「拍谁、多大、从哪个方向」，距离由画幅高度和焦距反推（`画幅高 = 距离 × 传感器高 / 焦距`），没有 `from` 时在轴线指定一侧按垂线方向挑视线不被布景挡住的方向；房间小、`wide` 把机位推出墙外时，改小 `size` 或 `lens`（核对会报「被某面墙挡住」）。全景这类以房间为主体的镜头直接写 `camera` 更稳，3D 预览里飞好的机位用「复制机位」粘进来。
 
 ```bash
+# 校验全项目角色身高体型标准与全章 staging 跨分镜一致性
+node .agents/skills/drama-production/scripts/white-model.mjs audit-cast --slug <slug> --chapter 1 --strict
 # 摆位文件在约定位置时不用 --staging；出图到 media/white-model/<章三位>/<name>/（已存在则自动 -v2、-v3），不动分镜
 node .agents/skills/drama-production/scripts/white-model.mjs stage --slug <slug> --chapter 1 --run S01-01
+node .agents/skills/drama-production/scripts/white-model.mjs stage --slug <slug> --chapter 1 --run S01-01 --video   # 同时渲染缩放锁定的白模预览视频（preview.mp4 + <镜号>.mp4）
 node .agents/skills/drama-production/scripts/white-model.mjs stage --slug <slug> --chapter 1 --staging <staging.json> [--shots a,b]
 node .agents/skills/drama-production/scripts/white-model.mjs stage --slug <slug> --chapter 1 --all          # 本章全部摆位文件
 # 看过 camera-check.json 与逐镜图后登记：写每镜 whiteModelUrl（先备份分镜），并列出首帧需重出的镜号（不自动重出）

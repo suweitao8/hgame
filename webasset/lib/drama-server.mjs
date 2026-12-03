@@ -660,11 +660,19 @@ export function parseChapterToStoryboard(markdownText, {
   };
 }
 
-/** Extract optional white-model body/appearance specs (height, build, color) if valid. */
+const WHITE_MODEL_TEMPLATES = new Set([
+  'humanoid', 'fox', 'quadruped', 'beast', 'golem', 'puppet', 'serpent', 'hydra', 'python', 'snake', 'flying', 'bird', 'dragon',
+]);
+
+/** Extract optional white-model body/template specs (template, height, build, color, size, tails, heads) if valid. */
 function normalizeBodySpecs(src) {
   const out = {};
+  const rawTemplate = typeof (src?.template ?? src?.shape) === 'string' ? String(src.template ?? src.shape).trim().toLowerCase() : '';
+  if (rawTemplate && WHITE_MODEL_TEMPLATES.has(rawTemplate)) {
+    out.template = rawTemplate;
+  }
   const height = Number(src?.height);
-  if (Number.isFinite(height) && height >= 0.3 && height <= 5.0) {
+  if (Number.isFinite(height) && height >= 0.3 && height <= 30.0) {
     out.height = Math.round(height * 100) / 100;
   }
   const build = typeof src?.build === 'string' ? src.build.trim().toLowerCase() : '';
@@ -673,6 +681,20 @@ function normalizeBodySpecs(src) {
     out.color = src.color.trim();
   } else if (Array.isArray(src?.color) && src.color.length >= 3 && src.color.slice(0, 3).every((v) => Number.isFinite(Number(v)))) {
     out.color = src.color.slice(0, 3).map(Number);
+  }
+  if (Array.isArray(src?.size) && src.size.length === 3) {
+    const dims = src.size.map(Number);
+    if (dims.every((v) => Number.isFinite(v) && v >= 0.2 && v <= 50.0)) {
+      out.size = dims.map((v) => Math.round(v * 100) / 100);
+    }
+  }
+  const tails = Number(src?.tails);
+  if (Number.isInteger(tails) && tails >= 1 && tails <= 9) {
+    out.tails = tails;
+  }
+  const heads = Number(src?.heads);
+  if (Number.isInteger(heads) && heads >= 1 && heads <= 4) {
+    out.heads = heads;
   }
   return out;
 }

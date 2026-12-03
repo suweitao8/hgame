@@ -25,7 +25,7 @@ import sys
 
 import bmesh
 import bpy
-from mathutils import Euler, Quaternion, Vector
+from mathutils import Euler, Matrix, Quaternion, Vector
 
 FPS = 24
 WIDTH, HEIGHT = 1280, 720
@@ -121,9 +121,25 @@ BUILD_PRESETS = {
     'average': {'head_scale': 1.00, 'shoulder_w': 1.00, 'waist_w': 1.00, 'hip_w': 1.00, 'chest_d': 1.00, 'limb_scale': 1.00},
     'male': {'head_scale': 1.00, 'shoulder_w': 1.06, 'waist_w': 0.98, 'hip_w': 0.96, 'chest_d': 1.04, 'limb_scale': 1.04},
     'female': {'head_scale': 0.96, 'shoulder_w': 0.78, 'waist_w': 0.72, 'hip_w': 1.06, 'chest_d': 0.88, 'limb_scale': 0.84},
+    'slim': {'head_scale': 0.96, 'shoulder_w': 0.84, 'waist_w': 0.78, 'hip_w': 0.88, 'chest_d': 0.86, 'limb_scale': 0.84},
     'child': {'head_scale': 1.24, 'shoulder_w': 0.76, 'waist_w': 0.86, 'hip_w': 0.84, 'chest_d': 0.86, 'limb_scale': 0.82},
     'elder': {'head_scale': 0.98, 'shoulder_w': 0.86, 'waist_w': 0.94, 'hip_w': 0.92, 'chest_d': 0.90, 'limb_scale': 0.88},
     'broad': {'head_scale': 0.98, 'shoulder_w': 1.22, 'waist_w': 1.12, 'hip_w': 1.08, 'chest_d': 1.18, 'limb_scale': 1.16},
+}
+
+TEMPLATE_ASPECTS = {
+    'fox': (0.865, 1.442),
+    'quadruped': (0.75, 1.40),
+    'beast': (0.75, 1.40),
+    'golem': (0.50, 0.32),
+    'puppet': (0.50, 0.32),
+    'serpent': (0.786, 1.143),
+    'hydra': (0.786, 1.143),
+    'python': (0.786, 1.143),
+    'snake': (0.786, 1.143),
+    'flying': (1.45, 1.10),
+    'bird': (1.45, 1.10),
+    'dragon': (1.45, 1.10),
 }
 
 
@@ -1005,8 +1021,13 @@ def mannequin(actor, spec, at, pose, yaw, ctx, suffix, gesture=None):
     root.empty_display_size = 0.3
     root.location = at
     root.rotation_euler = (0.0, 0.0, math.radians(yaw or 0.0))
+    root.scale = (1.0, 1.0, 1.0)
+    root.lock_scale = (True, True, True)
     ctx.cast.objects.link(root)
     root['wm_actor'] = actor
+    root['wm_template'] = 'humanoid'
+    root['wm_height'] = H
+    root['wm_pose'] = pose
 
     # 统一在「脚底为 0、头朝 +Z、脸朝 +X」局部原型系内定义关键点，再按 pose 映射至输出坐标
     hs = b['head_scale']
@@ -1205,7 +1226,7 @@ def solve_camera(shot, roots, props, scene, marks, index, default_side):
     frame = shot.get('frame') or {}
     spec = dict(shot.get('camera') or {})
     points = {}
-    for root, member in roots:
+    for root, member, *_ in roots:
         points[member['actor']] = head_of(root)
     for root, prop in props:
         points[prop['id']] = root.matrix_world @ Vector((0.0, 0.0, float(prop['size'][2]) * (0.5 if prop.get('anchor') == 'center' else 1.0)))
@@ -1302,7 +1323,7 @@ def auto_azimuth(frame, shot, roots, points, default_side):
     focus = sum(points.values(), Vector()) / len(points)
     bpy.context.view_layer.update()
     depsgraph = bpy.context.evaluated_depsgraph_get()
-    ignore = {root for root, _ in roots}
+    ignore = {root for root, *_ in roots}
     scored = []
     for direction in candidates:
         probe = focus + direction * 1.2
@@ -1345,7 +1366,7 @@ def check_visibility(shot, cam, roots, props, scene, depsgraph):
     from bpy_extras.object_utils import world_to_camera_view
     origin = cam.matrix_world.translation
     rows, issues = [], []
-    targets = [(member['actor'], root, head_of(root)) for root, member in roots]
+    targets = [(member['actor'], root, head_of(root)) for root, member, *_ in roots]
     targets += [(prop['id'], root, root.matrix_world @ Vector((0.0, 0.0, float(prop['size'][2]) * (0.5 if prop.get('anchor') == 'center' else 1.0)))) for root, prop in props]
     named = (shot.get('frame') or {}).get('subjects')
     for name, root, point in targets:
@@ -1398,17 +1419,579 @@ def key_visibility(objs, prefs, start, end, appear_at=None, leave_at=None):
             ob.keyframe_insert('hide_render', frame=frame)
 
 
+def resolve_actor_template(spec):
+    """返回角色白模模板：humanoid / fox / quadruped / golem / serpent / hydra / flying。"""
+    raw = str((spec or {}).get('template') or (spec or {}).get('shape') or 'humanoid').strip().lower()
+    if raw in ('human', 'humanoid', ''):
+        return 'humanoid'
+    if raw in ('fox', 'quadruped', 'beast'):
+        return 'fox' if raw == 'fox' else 'quadruped'
+    if raw in ('golem', 'puppet'):
+        return 'golem'
+    if raw in ('serpent', 'hydra', 'python', 'snake'):
+        return 'hydra' if raw in ('hydra', 'python') else 'serpent'
+    if raw in ('flying', 'bird', 'dragon'):
+        return 'flying'
+    return raw
+
+
+def resolve_actor_size(spec, template):
+    """由角色标准身高 height 与固定模板纵横比推算一致的 [W, L, H]（若显式给出 size 则保持 H 一致）。"""
+    spec = spec or {}
+    h = spec.get('height')
+    raw_size = spec.get('size')
+    if isinstance(raw_size, (list, tuple)) and len(raw_size) == 3:
+        w, l, sh = (float(raw_size[0]), float(raw_size[1]), float(raw_size[2]))
+        if h is not None and sh > 1e-4:
+            k = float(h) / sh
+            return (round(w * k, 4), round(l * k, 4), round(float(h), 4))
+        return (w, l, sh)
+    H = float(h if h is not None else (5.2 if template == 'fox' else 8.8 if template == 'golem' else 7.0 if template in ('serpent', 'hydra') else 3.2 if template == 'flying' else 1.7))
+    aw, al = TEMPLATE_ASPECTS.get(template, (0.75, 1.25))
+    return (round(aw * H, 4), round(al * H, 4), round(H, 4))
+
+
+def _make_actor_root(actor, template, height, size, pose, at, yaw, ctx, suffix):
+    root = bpy.data.objects.new(f'{actor} {suffix}', None)
+    root.empty_display_type = 'PLAIN_AXES'
+    root.empty_display_size = max(0.3, min(1.2, float(height) * 0.16))
+    root.location = at
+    root.rotation_euler = (0.0, 0.0, math.radians(yaw or 0.0))
+    root.scale = (1.0, 1.0, 1.0)
+    root.lock_scale = (True, True, True)
+    ctx.cast.objects.link(root)
+    root['wm_actor'] = actor
+    root['wm_template'] = template
+    root['wm_height'] = float(height)
+    root['wm_size'] = [float(v) for v in size]
+    root['wm_pose'] = pose
+    return root
+
+
+def _two_bone_joint(p_root, p_target, len_u, len_l, bend_dir):
+    """保持上下骨段严格定长（len_u, len_l）的二段关节解算，返回 (joint_pos, clamped_target)。"""
+    p_root = Vector(p_root)
+    p_target = Vector(p_target)
+    diff = p_target - p_root
+    dist = diff.length
+    if dist < 1e-5:
+        d = Vector((0.0, 0.0, -1.0))
+        dist = 1e-4
+    else:
+        d = diff / dist
+    max_reach = (len_u + len_l) * 0.995
+    min_reach = max(0.05 * (len_u + len_l), abs(len_u - len_l) + 1e-3)
+    clamped = max(min_reach, min(max_reach, dist))
+    adj_target = p_root + d * clamped
+    cos_a = max(-1.0, min(1.0, (len_u * len_u + clamped * clamped - len_l * len_l) / (2.0 * len_u * clamped)))
+    sin_a = math.sqrt(max(0.0, 1.0 - cos_a * cos_a))
+    ortho = Vector(bend_dir) - d * Vector(bend_dir).dot(d)
+    if ortho.length < 1e-5:
+        ref = Vector((1.0, 0.0, 0.0)) if abs(d.x) < 0.85 else Vector((0.0, 1.0, 0.0))
+        ortho = d.cross(ref)
+    ortho.normalize()
+    joint = p_root + d * (len_u * cos_a) + ortho * (len_u * sin_a)
+    return joint, adj_target
+
+
+def _rotate_dir_local(v, pitch_deg=0.0, yaw_deg=0.0):
+    """绕局部 Y（俯仰，正值抬头向上）与 Z（偏航）旋转向量（+X 为正前）。"""
+    rot = Euler((0.0, math.radians(-pitch_deg), math.radians(yaw_deg)), 'XYZ').to_matrix()
+    return rot @ Vector(v)
+
+
+def build_quadruped(prefix, size, mat_triple, coll, tails=1, pose='standing', gesture=None, is_fox=False, head_yaw=0.0, head_pitch=0.0):
+    """程序化 Low-Poly 四足兽 / 三尾妖狐（局部 +X 为正前方，+Y 为左侧，+Z 向上，at 为地面中心）。
+    支持 standing / crouching / prowling / sitting / lying / rearing 姿势，所有骨骼段长度与截面在不同姿势下严格恒定。"""
+    w, l, h = (float(v) for v in size)
+    body_mat, face_mat, dark_mat = mat_triple
+    parts = []
+
+    p = str(pose or 'standing').lower()
+    g = str(gesture or 'rest').lower()
+    if p not in ('standing', 'crouching', 'prowling', 'sitting', 'lying', 'rearing'):
+        fail(f"{prefix}: 四足兽不支持姿势 {pose!r}（可用：standing / crouching / prowling / sitting / lying / rearing）")
+
+    # 固定骨骼段尺寸（绝不随姿势改变体型/体积）
+    rump_waist_len = 0.20 * l
+    waist_chest_len = 0.22 * l
+    neck_len = 0.28 * h
+    leg_u_len = 0.22 * h
+    leg_l_len = 0.21 * h
+    ear_len = (0.18 if is_fox else 0.13) * h
+    tail_l0, tail_l1, tail_l2 = 0.18 * l, 0.28 * l, 0.24 * l
+
+    if p in ('crouching', 'prowling'):
+        waist_c = Vector((0.0, 0.0, 0.27 * h))
+        spine_pitch = -6.0
+        neck_pitch = 16.0
+        tail_elev = 14.0
+    elif p == 'sitting':
+        waist_c = Vector((-0.05 * l, 0.0, 0.28 * h))
+        spine_pitch = 40.0
+        neck_pitch = 52.0
+        tail_elev = 32.0
+    elif p == 'lying':
+        waist_c = Vector((0.0, 0.0, 0.14 * h))
+        spine_pitch = 0.0
+        neck_pitch = 18.0
+        tail_elev = 8.0
+    elif p == 'rearing':
+        waist_c = Vector((-0.04 * l, 0.0, 0.44 * h))
+        spine_pitch = 52.0
+        neck_pitch = 58.0
+        tail_elev = 22.0
+    else:
+        waist_c = Vector((0.0, 0.0, 0.44 * h))
+        spine_pitch = 6.0
+        neck_pitch = 42.0
+        tail_elev = 48.0
+
+    if g == 'snarl':
+        neck_pitch -= 16.0
+    elif g == 'raise':
+        neck_pitch += 10.0
+
+    spine_fwd = _rotate_dir_local((1.0, 0.0, 0.0), pitch_deg=spine_pitch)
+    spine_up = _rotate_dir_local((0.0, 0.0, 1.0), pitch_deg=spine_pitch)
+    hip_c = waist_c - spine_fwd * rump_waist_len
+    chest_c = waist_c + spine_fwd * waist_chest_len
+    hip_c.z = max(0.12 * h, hip_c.z)
+
+    # 1. 臀 → 腰 → 胸 躯干（固定截面，沿 spine_up 对齐）
+    parts.append(ring_prism(f'{prefix} rump', hip_c, Vector((0, 0.18 * w, 0)), spine_up * (0.10 * h),
+                            waist_c, Vector((0, 0.14 * w, 0)), spine_up * (0.09 * h), dark_mat, coll))
+    parts.append(ring_prism(f'{prefix} chest', waist_c, Vector((0, 0.14 * w, 0)), spine_up * (0.09 * h),
+                            chest_c, Vector((0, 0.21 * w, 0)), spine_up * (0.135 * h), body_mat, coll))
+    if is_fox:
+        # 狐狸蓬松胸毛领
+        ruff_c = chest_c + spine_fwd * (0.05 * l)
+        parts.append(ellipsoid(f'{prefix} ruff', ruff_c, [0.10 * l, 0.22 * w, 0.13 * h], face_mat, coll, subdiv=1, smooth=False))
+
+    # 2. 颈 + 兽首 + 尖吻 + 双耳
+    neck_base = chest_c + spine_fwd * (0.04 * l) + spine_up * (0.04 * h)
+    neck_dir = _rotate_dir_local((1.0, 0.0, 0.0), pitch_deg=neck_pitch, yaw_deg=head_yaw)
+    neck_top = neck_base + neck_dir * neck_len
+    head_fwd = _rotate_dir_local((1.0, 0.0, 0.0), pitch_deg=head_pitch, yaw_deg=head_yaw)
+    head_up = _rotate_dir_local((0.0, 0.0, 1.0), pitch_deg=head_pitch, yaw_deg=head_yaw)
+    head_side = Vector((0.0, 1.0, 0.0))
+    head_side = head_up.cross(head_fwd).normalized()
+    head_c = neck_top + head_fwd * (0.04 * l) + head_up * (0.03 * h)
+    snout_tip = head_c + head_fwd * (0.16 * l if is_fox else 0.12 * l) - head_up * (0.03 * h)
+    parts.append(limb_segment(f'{prefix} neck', neck_base, neck_top, 0.115 * w, 0.085 * w, body_mat, coll))
+    head_rot = head_fwd.to_track_quat('X', 'Z').to_euler()
+    parts.append(ellipsoid(f'{prefix} head', head_c, [0.105 * l, 0.12 * w, 0.095 * h], body_mat, coll, subdiv=2, smooth=False, rot=head_rot))
+    parts.append(limb_segment(f'{prefix} snout', head_c + head_fwd * (0.04 * l) - head_up * (0.01 * h), snout_tip,
+                              0.072 * w, 0.024 * w, face_mat, coll, segments=6))
+    for side, sy in (('l', 1.0), ('r', -1.0)):
+        if is_fox:
+            cheek_c = head_c - head_fwd * (0.01 * l) + head_side * (sy * 0.095 * w) - head_up * (0.015 * h)
+            parts.append(ellipsoid(f'{prefix} cheek_{side}', cheek_c, [0.055 * l, 0.055 * w, 0.05 * h], face_mat, coll, subdiv=1, smooth=False, rot=head_rot))
+        ear_b = head_c + head_side * (sy * 0.065 * w) - head_fwd * (0.01 * l) + head_up * (0.06 * h)
+        ear_t = ear_b + head_side * (sy * 0.035 * w) - head_fwd * (0.01 * l) + head_up * ear_len
+        parts.append(limb_segment(f'{prefix} ear_{side}', ear_b, ear_t, 0.048 * w, 0.008 * w, dark_mat, coll, segments=4))
+
+    # 3. 四足（严格定长二段骨骼 + 爪掌）
+    for side, sy in (('l', 0.155 * w), ('r', -0.155 * w)):
+        sh = chest_c + Vector((0.0, sy, -0.04 * h))
+        hp = hip_c + Vector((0.0, sy, -0.02 * h))
+        if p == 'sitting':
+            paw_f = Vector((sh.x + 0.06 * l, sy, 0.02 * h))
+            paw_b = Vector((hp.x + 0.12 * l, sy * 1.15, 0.02 * h))
+        elif p == 'lying':
+            paw_f = Vector((sh.x + 0.24 * l, sy, 0.02 * h))
+            paw_b = Vector((hp.x + 0.06 * l, sy * 1.25, 0.02 * h))
+        elif p == 'rearing':
+            paw_f = sh + Vector((0.18 * l, 0.0, -0.12 * h))
+            paw_b = Vector((hp.x - 0.04 * l, sy, 0.02 * h))
+        elif p in ('crouching', 'prowling'):
+            paw_f = Vector((sh.x + 0.05 * l, sy, 0.02 * h))
+            paw_b = Vector((hp.x - 0.05 * l, sy, 0.02 * h))
+        else:
+            paw_f = Vector((sh.x + 0.02 * l, sy, 0.02 * h))
+            paw_b = Vector((hp.x - 0.03 * l, sy, 0.02 * h))
+
+        if g == 'raise' and side == 'r' and p != 'lying':
+            paw_f = sh + Vector((0.20 * l, 0.0, -0.06 * h))
+
+        elb, paw_f_adj = _two_bone_joint(sh, paw_f, leg_u_len, leg_l_len, Vector((-1.0, 0.0, -0.2)))
+        kn, paw_b_adj = _two_bone_joint(hp, paw_b, leg_u_len, leg_l_len, Vector((1.0, 0.0, -0.2)))
+        parts.append(limb_segment(f'{prefix} fleg_u_{side}', sh, elb, 0.058 * w, 0.044 * w, body_mat, coll))
+        parts.append(limb_segment(f'{prefix} fleg_l_{side}', elb, paw_f_adj, 0.042 * w, 0.034 * w, dark_mat, coll))
+        parts.append(ellipsoid(f'{prefix} fpaw_{side}', paw_f_adj, [0.045 * l, 0.045 * w, 0.022 * h], dark_mat, coll, subdiv=1, smooth=False))
+        parts.append(limb_segment(f'{prefix} bleg_u_{side}', hp, kn, 0.066 * w, 0.048 * w, dark_mat, coll))
+        parts.append(limb_segment(f'{prefix} bleg_l_{side}', kn, paw_b_adj, 0.046 * w, 0.035 * w, dark_mat, coll))
+        parts.append(ellipsoid(f'{prefix} bpaw_{side}', paw_b_adj, [0.045 * l, 0.048 * w, 0.022 * h], dark_mat, coll, subdiv=1, smooth=False))
+
+    # 4. 多尾弧形蓬松狐尾（每条尾总长恒定，呈自然 S 形蓬松弧线）
+    tail_n = max(1, int(tails))
+    spread = 32.0 if tail_n <= 3 else 22.0
+    tail_root = hip_c - spine_fwd * (0.04 * l) + spine_up * (0.04 * h)
+    t_seg0, t_seg1, t_seg2, t_seg3 = 0.14 * l, 0.22 * l, 0.20 * l, 0.16 * l
+    for k in range(tail_n):
+        fan_yaw = (k - (tail_n - 1) / 2.0) * spread
+        d0 = _rotate_dir_local((-1.0, 0.0, 0.0), pitch_deg=-tail_elev * 0.45, yaw_deg=fan_yaw * 0.7)
+        d1 = _rotate_dir_local((-1.0, 0.0, 0.0), pitch_deg=-tail_elev * 1.05, yaw_deg=fan_yaw)
+        d2 = _rotate_dir_local((-1.0, 0.0, 0.0), pitch_deg=-tail_elev * 0.65, yaw_deg=fan_yaw * 1.1)
+        d3 = _rotate_dir_local((-1.0, 0.0, 0.0), pitch_deg=-tail_elev * 0.15, yaw_deg=fan_yaw * 1.15)
+        p0 = tail_root
+        p1 = p0 + d0 * t_seg0
+        p2 = p1 + d1 * t_seg1
+        p3 = p2 + d2 * t_seg2
+        p4 = p3 + d3 * t_seg3
+        parts.append(limb_segment(f'{prefix} tail_{k}_a', p0, p1, 0.055 * w, 0.105 * w, body_mat, coll))
+        parts.append(limb_segment(f'{prefix} tail_{k}_b', p1, p2, 0.105 * w, 0.125 * w, body_mat, coll))
+        parts.append(limb_segment(f'{prefix} tail_{k}_c', p2, p3, 0.125 * w, 0.095 * w, face_mat, coll))
+        parts.append(limb_segment(f'{prefix} tail_{k}_d', p3, p4, 0.095 * w, 0.022 * w, face_mat, coll))
+
+    return parts, head_c, waist_c
+
+
+def quadruped_actor(actor, spec, at, pose, yaw, ctx, suffix, gesture=None, member=None):
+    template = resolve_actor_template(spec)
+    is_fox = template == 'fox'
+    size = resolve_actor_size(spec, template)
+    tails = int(spec.get('tails', 3 if is_fox else 1))
+    spec_mat = dict(spec)
+    spec_mat.setdefault('color', 'coral' if is_fox else 'slate')
+    root = _make_actor_root(actor, template, size[2], size, pose, at, yaw, ctx, suffix)
+    parts, head_c, torso_c = build_quadruped(
+        f'{actor} {suffix}', size, actor_materials(actor, spec_mat), ctx.cast,
+        tails=tails, pose=pose, gesture=gesture, is_fox=is_fox,
+        head_yaw=float((member or {}).get('headYaw', 0.0)),
+        head_pitch=float((member or {}).get('headPitch', 0.0)),
+    )
+    for ob in parts:
+        ob.parent = root
+    root['wm_head'] = list(head_c)
+    root['wm_torso'] = list(torso_c)
+    return root, parts
+
+
+def build_golem(prefix, size, mat_triple, coll, pose='standing', gesture=None, head_yaw=0.0):
+    """程序化木石机关傀儡（局部 +X 为正前方，+Y 为左侧，+Z 向上，at 为地面中心）。
+    特征：方形木雕面甲（无五官）、宽厚倒梯形石木胸甲 + 凸出圆形胸口机关核、块状双肩甲平台、粗长垂地双臂与圆环铁箍关节、粗石柱双腿。"""
+    w, l, h = (float(v) for v in size)
+    body_mat, face_mat, dark_mat = mat_triple
+    parts = []
+
+    p = str(pose or 'standing').lower()
+    g = str(gesture or 'rest').lower()
+    if p == 'carrying':
+        p = 'standing'
+        if g == 'rest':
+            g = 'hold'
+    if p not in ('standing', 'crouching', 'sitting', 'lying'):
+        fail(f"{prefix}: 机关傀儡不支持姿势 {pose!r}（可用：standing / crouching / sitting / lying / carrying）")
+
+    # 固定尺寸（确保所有姿势和动作保持同一体型与臂腿长度）
+    sw = 0.34 * w       # 半肩宽（宽肩）
+    ww = 0.21 * w       # 半腰宽
+    hw = 0.25 * w       # 半胯宽
+    chest_d = 0.42 * l  # 半胸厚
+    waist_d = 0.28 * l
+    thigh_len = 0.20 * h
+    shin_len = 0.19 * h
+    uarm_len = 0.33 * h
+    larm_len = 0.36 * h  # 粗长双臂垂地
+    hip_y = 0.16 * w
+
+    if p == 'sitting':
+        pelvis_b, pelvis_t = Vector((0.0, 0.0, 0.00 * h)), Vector((0.0, 0.0, 0.12 * h))
+        chest_b, chest_t = Vector((0.0, 0.0, 0.18 * h)), Vector((0.03 * l, 0.0, 0.50 * h))
+        head_c = Vector((0.05 * l, 0.0, 0.57 * h))
+        sh_l, sh_r = Vector((0.03 * l, sw, 0.46 * h)), Vector((0.03 * l, -sw, 0.46 * h))
+        hip_l, hip_r = Vector((0.04 * l, hip_y, 0.07 * h)), Vector((0.04 * l, -hip_y, 0.07 * h))
+        foot_l, foot_r = Vector((0.25 * h, hip_y, -0.22 * h)), Vector((0.25 * h, -hip_y, -0.22 * h))
+    elif p == 'crouching':
+        pelvis_b, pelvis_t = Vector((-0.06 * l, 0.0, 0.22 * h)), Vector((-0.02 * l, 0.0, 0.34 * h))
+        chest_b, chest_t = Vector((0.0, 0.0, 0.38 * h)), Vector((0.12 * l, 0.0, 0.67 * h))
+        head_c = Vector((0.16 * l, 0.0, 0.74 * h))
+        sh_l, sh_r = Vector((0.11 * l, sw, 0.63 * h)), Vector((0.11 * l, -sw, 0.63 * h))
+        hip_l, hip_r = Vector((-0.05 * l, hip_y, 0.25 * h)), Vector((-0.05 * l, -hip_y, 0.25 * h))
+        foot_l, foot_r = Vector((0.03 * l, hip_y, 0.03 * h)), Vector((0.03 * l, -hip_y, 0.03 * h))
+    else:
+        pelvis_b, pelvis_t = Vector((0.0, 0.0, 0.36 * h)), Vector((0.0, 0.0, 0.48 * h))
+        chest_b, chest_t = Vector((0.0, 0.0, 0.53 * h)), Vector((0.03 * l, 0.0, 0.85 * h))
+        head_c = Vector((0.05 * l, 0.0, 0.92 * h))
+        sh_l, sh_r = Vector((0.02 * l, sw, 0.80 * h)), Vector((0.02 * l, -sw, 0.80 * h))
+        hip_l, hip_r = Vector((0.0, hip_y, 0.39 * h)), Vector((0.0, -hip_y, 0.39 * h))
+        foot_l, foot_r = Vector((0.0, hip_y, 0.03 * h)), Vector((0.0, -hip_y, 0.03 * h))
+
+    # 双臂目标（依据 gesture 保持定长）
+    if g in ('hold', 'carry'):
+        hand_l = sh_l + Vector((0.46 * h, -0.05 * w, -0.18 * h))
+        hand_r = sh_r + Vector((0.46 * h, 0.05 * w, -0.18 * h))
+    elif g == 'raise':
+        hand_l = sh_l + Vector((0.08 * h, 0.04 * w, -0.62 * h))
+        hand_r = sh_r + Vector((0.20 * h, -0.02 * w, 0.42 * h))
+    else:
+        hand_l = sh_l + Vector((0.06 * h, 0.05 * w, -0.66 * h))
+        hand_r = sh_r + Vector((0.06 * h, -0.05 * w, -0.66 * h))
+
+    is_lying = p == 'lying'
+
+    def X(pt):
+        pt = Vector(pt)
+        return Vector((pt.z, pt.y, pt.x + 0.16 * w)) if is_lying else pt
+
+    def V(dx, dy, dz):
+        return Vector((dz, dy, dx)) if is_lying else Vector((dx, dy, dz))
+
+    # 1. 石块骨盆 + 木制榫卯腰柱 + 巨型倒梯形胸甲
+    parts.append(ring_prism(f'{prefix} pelvis', X(pelvis_b), V(waist_d * 1.05, 0, 0), V(0, hw, 0),
+                            X(pelvis_t), V(waist_d, 0, 0), V(0, ww, 0), dark_mat, coll, segments=6))
+    parts.append(ring_prism(f'{prefix} waist', X(pelvis_t), V(waist_d * 0.78, 0, 0), V(0, ww * 0.78, 0),
+                            X(chest_b), V(waist_d * 0.85, 0, 0), V(0, ww * 0.86, 0), dark_mat, coll, segments=6))
+    parts.append(ring_prism(f'{prefix} torso', X(chest_b), V(waist_d, 0, 0), V(0, ww * 1.05, 0),
+                            X(chest_t), V(chest_d, 0, 0), V(0, sw, 0), body_mat, coll, segments=6))
+
+    # 2. 胸口圆形木制机关核心（凸出铁箍 + 浅色核盘，正前明显辨识）
+    chest_mid = (chest_b + chest_t) * 0.55 + Vector((chest_d * 0.88, 0.0, 0.0))
+    core_front = chest_mid + Vector((0.06 * l, 0.0, 0.0))
+    parts.append(limb_segment(f'{prefix} core_rim', X(chest_mid), X(core_front), 0.11 * h, 0.105 * h, dark_mat, coll, segments=12))
+    parts.append(limb_segment(f'{prefix} core_disc', X(core_front), X(core_front + Vector((0.025 * l, 0, 0))), 0.08 * h, 0.075 * h, face_mat, coll, segments=12))
+
+    # 3. 方形木雕面甲头部（无五官平面方板，非圆球）
+    head_rot_z = 0.0 if is_lying else head_yaw
+    hr = Vector((0.18 * l, 0.17 * w, 0.135 * h))
+    neck_c = (chest_t + head_c) * 0.5
+    parts.append(limb_segment(f'{prefix} neck', X(chest_t), X(head_c - Vector((0, 0, 0.05 * h))), 0.09 * w, 0.08 * w, dark_mat, coll, segments=6))
+    parts.append(box(f'{prefix} head_block', X(head_c), (hr.z if is_lying else hr.x, hr.y, hr.x if is_lying else hr.z), body_mat, coll, rot=head_rot_z, anchor='center'))
+    mask_pos = head_c + _rotate_dir_local((hr.x * 0.52, 0.0, 0.0), yaw_deg=head_rot_z)
+    parts.append(box(f'{prefix} face_mask', X(mask_pos), (0.04 * l if not is_lying else hr.z * 0.84, hr.y * 0.88, hr.z * 0.84 if not is_lying else 0.04 * l), face_mat, coll, rot=head_rot_z, anchor='center'))
+    brow_pos = head_c + _rotate_dir_local((hr.x * 0.45, 0.0, hr.z * 0.44), yaw_deg=head_rot_z)
+    parts.append(box(f'{prefix} head_brow', X(brow_pos), (0.08 * l if not is_lying else 0.03 * h, hr.y * 1.06, 0.03 * h if not is_lying else 0.08 * l), dark_mat, coll, rot=head_rot_z, anchor='center'))
+
+    # 4. 宽厚石木双肩甲（含上方承托平台）+ 粗长垂地分段机械臂
+    for tag, sh, hd in (('l', sh_l, hand_l), ('r', sh_r, hand_r)):
+        pauldron_c = sh + Vector((0.0, (0.05 if tag == 'l' else -0.05) * w, 0.05 * h))
+        parts.append(box(f'{prefix} pauldron_{tag}', X(pauldron_c),
+                         (0.14 * h if is_lying else 0.36 * l, 0.22 * w, 0.36 * l if is_lying else 0.14 * h), dark_mat, coll, anchor='center'))
+        elb, hd_adj = _two_bone_joint(sh, hd, uarm_len, larm_len, Vector((-1.0, 0.0, 0.0)))
+        parts.append(limb_segment(f'{prefix} sh_ring_{tag}', X(sh - Vector((0, 0.04 * w, 0))), X(sh + Vector((0, 0.04 * w, 0))), 0.075 * w, 0.075 * w, dark_mat, coll, segments=10))
+        parts.append(limb_segment(f'{prefix} uarm_{tag}', X(sh), X(elb), 0.082 * w, 0.072 * w, body_mat, coll, segments=6))
+        parts.append(limb_segment(f'{prefix} elb_ring_{tag}', X(elb - Vector((0, 0.04 * w, 0))), X(elb + Vector((0, 0.04 * w, 0))), 0.072 * w, 0.072 * w, dark_mat, coll, segments=10))
+        parts.append(limb_segment(f'{prefix} larm_{tag}', X(elb), X(hd_adj), 0.078 * w, 0.088 * w, body_mat, coll, segments=6))
+        parts.append(box(f'{prefix} fist_{tag}', X(hd_adj), (0.14 * l, 0.16 * w, 0.11 * h) if not is_lying else (0.11 * h, 0.16 * w, 0.14 * l), dark_mat, coll, anchor='center'))
+
+    # 5. 粗石柱双腿与宽厚石足
+    for tag, hp, ft in (('l', hip_l, foot_l), ('r', hip_r, foot_r)):
+        kn, ft_adj = _two_bone_joint(hp, ft, thigh_len, shin_len, Vector((1.0, 0.0, 0.0)))
+        parts.append(limb_segment(f'{prefix} thigh_{tag}', X(hp), X(kn), 0.115 * w, 0.098 * w, body_mat, coll, segments=6))
+        parts.append(limb_segment(f'{prefix} knee_ring_{tag}', X(kn - Vector((0, 0.05 * w, 0))), X(kn + Vector((0, 0.05 * w, 0))), 0.095 * w, 0.095 * w, dark_mat, coll, segments=10))
+        parts.append(limb_segment(f'{prefix} shin_{tag}', X(kn), X(ft_adj), 0.102 * w, 0.092 * w, dark_mat, coll, segments=6))
+        parts.append(box(f'{prefix} foot_{tag}', X(ft_adj + Vector((0.04 * l, 0, -0.015 * h))),
+                         (0.24 * l, 0.17 * w, 0.055 * h) if not is_lying else (0.055 * h, 0.17 * w, 0.24 * l), dark_mat, coll, anchor='center'))
+
+    return parts, X(head_c), X((chest_b + chest_t) * 0.5)
+
+
+def golem_actor(actor, spec, at, pose, yaw, ctx, suffix, gesture=None, member=None):
+    size = resolve_actor_size(spec, 'golem')
+    spec_mat = dict(spec)
+    spec_mat.setdefault('color', 'olive')
+    root = _make_actor_root(actor, 'golem', size[2], size, pose, at, yaw, ctx, suffix)
+    parts, head_c, torso_c = build_golem(
+        f'{actor} {suffix}', size, actor_materials(actor, spec_mat), ctx.cast,
+        pose=pose, gesture=gesture, head_yaw=float((member or {}).get('headYaw', 0.0)),
+    )
+    for ob in parts:
+        ob.parent = root
+    root['wm_head'] = list(head_c)
+    root['wm_torso'] = list(torso_c)
+    return root, parts
+
+
+def build_serpent(prefix, size, mat_triple, coll, heads=1, pose='standing', gesture=None, head_yaw=0.0):
+    """程序化 Low-Poly 盘踞巨蟒（支持单头/双头，局部 +X 为正前方，+Y 为左侧，+Z 向上，at 为底面中心）。
+    支持 standing / coiled / rearing / crouching / striking / lying / resting 姿势，蛇身管径与蛇头尺寸严格恒定。"""
+    w, l, h = (float(v) for v in size)
+    body_mat, face_mat, dark_mat = mat_triple
+    parts = []
+
+    p = str(pose or 'standing').lower()
+    g = str(gesture or 'rest').lower()
+    if p not in ('standing', 'coiled', 'rearing', 'crouching', 'striking', 'lying', 'resting'):
+        fail(f"{prefix}: 巨蟒不支持姿势 {pose!r}（可用：standing / coiled / rearing / crouching / striking / lying / resting）")
+
+    # 固定粗细与头部尺度
+    rx, ry = 0.36 * l, 0.38 * w
+    tube_r = max(0.08 * min(w, l), 0.072 * h)
+    turns = 1.75
+    steps = 20
+
+    if p == 'rearing':
+        coil_scale, coil_lift, rise_z1, rise_z2, head_z, fwd_ext = 0.85, 0.28 * h, 0.56 * h, 0.78 * h, 0.96 * h, 0.14 * l
+    elif p in ('crouching', 'striking'):
+        coil_scale, coil_lift, rise_z1, rise_z2, head_z, fwd_ext = 1.05, 0.15 * h, 0.34 * h, 0.44 * h, 0.52 * h, 0.32 * l
+    elif p in ('lying', 'resting'):
+        coil_scale, coil_lift, rise_z1, rise_z2, head_z, fwd_ext = 1.12, 0.12 * h, 0.22 * h, 0.28 * h, 0.30 * h, 0.16 * l
+    else:
+        coil_scale, coil_lift, rise_z1, rise_z2, head_z, fwd_ext = 1.00, 0.25 * h, 0.48 * h, 0.65 * h, 0.84 * h, 0.12 * l
+
+    if g == 'raise':
+        head_z += 0.06 * h
+    elif g in ('strike', 'hold'):
+        fwd_ext += 0.10 * l
+
+    # 1. 底部盘踞螺旋蛇身（+X 为前，逆时针收拢）
+    pts = []
+    for i in range(steps + 1):
+        t = i / steps
+        ang = t * turns * 2.0 * math.pi + math.pi
+        rad_scale = coil_scale * (1.0 - 0.35 * t)
+        pts.append(Vector((
+            math.cos(ang) * rx * rad_scale,
+            math.sin(ang) * ry * rad_scale,
+            tube_r + t * coil_lift,
+        )))
+    for i in range(steps):
+        r0 = tube_r * (1.0 - 0.16 * (i / steps))
+        r1 = tube_r * (1.0 - 0.16 * ((i + 1) / steps))
+        mat = body_mat if i % 2 == 0 else dark_mat
+        parts.append(limb_segment(f'{prefix} coil_{i}', pts[i], pts[i + 1], r0, r1, mat, coll))
+
+    # 2. S 形昂起主躯干
+    n0 = pts[-1]
+    n1 = Vector((-0.06 * l, 0.0, rise_z1))
+    n2 = Vector((0.04 * l, 0.0, rise_z2))
+    parts.append(limb_segment(f'{prefix} rise_a', n0, n1, tube_r * 0.88, tube_r * 0.80, body_mat, coll))
+    parts.append(limb_segment(f'{prefix} rise_b', n1, n2, tube_r * 0.80, tube_r * 0.74, body_mat, coll))
+
+    # 3. 顶部单头/双头分叉与菱形蛇头 + 分叉信子（朝向 +X）
+    head_n = max(1, int(heads))
+    head_centers = []
+    for k in range(head_n):
+        offset_y = 0.0 if head_n == 1 else ((k - (head_n - 1) / 2.0) * 0.38 * w)
+        yaw_k = head_yaw + (0.0 if head_n == 1 else ((k - (head_n - 1) / 2.0) * 18.0))
+        fwd_k = _rotate_dir_local((1.0, 0.0, 0.0), yaw_deg=yaw_k)
+        side_k = Vector((-fwd_k.y, fwd_k.x, 0.0))
+        neck_top = Vector((n2.x + fwd_ext * 0.45, offset_y, head_z - 0.03 * h))
+        head_back = neck_top + fwd_k * (0.02 * l) + Vector((0, 0, 0.03 * h))
+        head_mid = head_back + fwd_k * (0.13 * l) + Vector((0, 0, 0.01 * h))
+        head_tip = head_back + fwd_k * (0.29 * l) - Vector((0, 0, 0.03 * h))
+        head_centers.append(head_mid)
+        parts.append(limb_segment(f'{prefix} hneck_{k}', n2, neck_top, tube_r * 0.68, tube_r * 0.54, body_mat, coll))
+        parts.append(ring_prism(f'{prefix} head_b_{k}', head_back, side_k * (0.115 * w), Vector((0, 0, 0.062 * h)),
+                                head_mid, side_k * (0.145 * w), Vector((0, 0, 0.072 * h)), dark_mat, coll, segments=6))
+        parts.append(ring_prism(f'{prefix} head_f_{k}', head_mid, side_k * (0.145 * w), Vector((0, 0, 0.072 * h)),
+                                head_tip, side_k * (0.040 * w), Vector((0, 0, 0.028 * h)), face_mat, coll, segments=6))
+        # 分叉信子
+        t_base = head_tip - Vector((0, 0, 0.015 * h))
+        t_mid = t_base + fwd_k * (0.08 * l)
+        parts.append(limb_segment(f'{prefix} tongue_{k}', t_base, t_mid, 0.016 * w, 0.010 * w, face_mat, coll, segments=4))
+        for fork_s in (-1.0, 1.0):
+            parts.append(limb_segment(f'{prefix} tongue_f_{k}_{int(fork_s > 0)}', t_mid,
+                                      t_mid + fwd_k * (0.045 * l) + side_k * (fork_s * 0.035 * w),
+                                      0.009 * w, 0.004 * w, face_mat, coll, segments=4))
+
+    avg_head = sum(head_centers, Vector()) / len(head_centers)
+    return parts, avg_head, n1
+
+
+def serpent_actor(actor, spec, at, pose, yaw, ctx, suffix, gesture=None, member=None):
+    template = resolve_actor_template(spec)
+    size = resolve_actor_size(spec, template)
+    heads = int(spec.get('heads', 2 if template == 'hydra' else 1))
+    spec_mat = dict(spec)
+    spec_mat.setdefault('color', 'coral')
+    root = _make_actor_root(actor, template, size[2], size, pose, at, yaw, ctx, suffix)
+    parts, head_c, torso_c = build_serpent(
+        f'{actor} {suffix}', size, actor_materials(actor, spec_mat), ctx.cast,
+        heads=heads, pose=pose, gesture=gesture,
+        head_yaw=float((member or {}).get('headYaw', 0.0)),
+    )
+    for ob in parts:
+        ob.parent = root
+    root['wm_head'] = list(head_c)
+    root['wm_torso'] = list(torso_c)
+    return root, parts
+
+
+def build_flying(prefix, size, mat_triple, coll, pose='standing', gesture=None):
+    """程序化 Low-Poly 飞禽/飞兽（局部 +X 为正前方，+Y 为左侧，+Z 向上，at 为底面中心）。"""
+    w, l, h = (float(v) for v in size)
+    body_mat, face_mat, dark_mat = mat_triple
+    parts = []
+    p = str(pose or 'standing').lower()
+    if p not in ('standing', 'flying', 'soaring', 'crouching', 'lying'):
+        fail(f"{prefix}: 飞禽不支持姿势 {pose!r}（可用：standing / flying / soaring / crouching / lying）")
+    fold = 0.42 if p in ('standing', 'crouching', 'lying') else 1.0
+    body_z = 0.22 * h if p == 'lying' else 0.38 * h if p == 'crouching' else 0.50 * h
+    tail_c = Vector((-0.32 * l, 0.0, body_z - 0.05 * h))
+    mid_c = Vector((0.0, 0.0, body_z))
+    head_c = Vector((0.30 * l, 0.0, body_z + 0.08 * h))
+    beak_tip = Vector((0.45 * l, 0.0, body_z + 0.04 * h))
+    parts.append(ring_prism(f'{prefix} body_b', tail_c, Vector((0, 0.06 * w, 0)), Vector((0, 0, 0.05 * h)),
+                            mid_c, Vector((0, 0.12 * w, 0)), Vector((0, 0, 0.12 * h)), dark_mat, coll))
+    parts.append(ring_prism(f'{prefix} body_f', mid_c, Vector((0, 0.12 * w, 0)), Vector((0, 0, 0.12 * h)),
+                            head_c, Vector((0, 0.07 * w, 0)), Vector((0, 0, 0.08 * h)), body_mat, coll))
+    parts.append(limb_segment(f'{prefix} beak', head_c, beak_tip, 0.045 * w, 0.012 * w, face_mat, coll, segments=6))
+    wing_lift = 0.22 * h if (str(gesture or '').lower() == 'raise' or p in ('flying', 'soaring')) else 0.05 * h
+    for side, sy in (('l', 1.0), ('r', -1.0)):
+        w0 = Vector((0.04 * l, sy * 0.10 * w, body_z + 0.05 * h))
+        w1 = Vector((0.00 * l, sy * 0.30 * w * fold, body_z + 0.05 * h + wing_lift))
+        w2 = Vector((-0.14 * l, sy * 0.48 * w * fold, body_z + 0.02 * h + wing_lift * 0.6))
+        parts.append(ring_prism(f'{prefix} wing_in_{side}', w0, Vector((0.10 * l, 0, 0)), Vector((0, 0, 0.03 * h)),
+                                w1, Vector((0.08 * l, 0, 0)), Vector((0, 0, 0.025 * h)), body_mat, coll, segments=4))
+        parts.append(ring_prism(f'{prefix} wing_out_{side}', w1, Vector((0.08 * l, 0, 0)), Vector((0, 0, 0.025 * h)),
+                                w2, Vector((0.04 * l, 0, 0)), Vector((0, 0, 0.015 * h)), dark_mat, coll, segments=4))
+    return parts, head_c, mid_c
+
+
+def flying_actor(actor, spec, at, pose, yaw, ctx, suffix, gesture=None, member=None):
+    size = resolve_actor_size(spec, 'flying')
+    spec_mat = dict(spec)
+    spec_mat.setdefault('color', 'teal')
+    root = _make_actor_root(actor, 'flying', size[2], size, pose, at, yaw, ctx, suffix)
+    parts, head_c, torso_c = build_flying(
+        f'{actor} {suffix}', size, actor_materials(actor, spec_mat), ctx.cast,
+        pose=pose, gesture=gesture,
+    )
+    for ob in parts:
+        ob.parent = root
+    root['wm_head'] = list(head_c)
+    root['wm_torso'] = list(torso_c)
+    return root, parts
+
+
+def _orient_prop_parts(parts):
+    """stage_cast 统一用 +X 为正前；stage_props 沿用 +Y 为正前，局部绕 Z 转 +90° 兼容旧 props。"""
+    rot_z = Matrix.Rotation(math.pi / 2.0, 4, 'Z')
+    for ob in parts:
+        ob.data.transform(rot_z)
+        ob.data.update()
+
+
 def stage_cast(shot, cast, actors, start, end, ctx, prefs, marks, index):
-    """按 cast 摆替身：move.to / move.yawTo 是镜内终点；appearAt / leaveAt 是入画 / 出画的帧（相对镜首）。"""
+    """按 cast 摆替身：按角色白模模板（humanoid / fox / quadruped / golem / serpent / hydra / flying）建固定体型角色；
+    所有角色 root.scale 锁死 (1,1,1)，严禁镜内缩放关键帧。"""
     roots = []
     for member in cast:
         actor = member['actor']
         spec = actors.get(actor, {})
+        template = resolve_actor_template(spec)
         pose = member.get('pose', 'standing')
-        if pose not in ('standing', 'sitting', 'lying', 'crouching'):
-            fail(f"{shot['id']}: 未知姿势 {pose!r}")
         at = Vector(resolve_point(member['at'], marks, index, f"{shot['id']} {actor} at"))
-        root, objs = mannequin(actor, spec, at, pose, member.get('yaw', 0.0), ctx, shot['id'], gesture=member.get('gesture'))
+        yaw = member.get('yaw', 0.0)
+        gesture = member.get('gesture')
+        if template == 'humanoid':
+            if pose not in ('standing', 'sitting', 'lying', 'crouching'):
+                fail(f"{shot['id']}: 未知姿势 {pose!r}")
+            root, objs = mannequin(actor, spec, at, pose, yaw, ctx, shot['id'], gesture=gesture)
+        elif template in ('fox', 'quadruped'):
+            root, objs = quadruped_actor(actor, spec, at, pose, yaw, ctx, shot['id'], gesture=gesture, member=member)
+        elif template == 'golem':
+            root, objs = golem_actor(actor, spec, at, pose, yaw, ctx, shot['id'], gesture=gesture, member=member)
+        elif template in ('serpent', 'hydra'):
+            root, objs = serpent_actor(actor, spec, at, pose, yaw, ctx, shot['id'], gesture=gesture, member=member)
+        elif template == 'flying':
+            root, objs = flying_actor(actor, spec, at, pose, yaw, ctx, shot['id'], gesture=gesture, member=member)
+        else:
+            fail(f"{shot['id']}: 未知角色白模模板 {template!r}")
+        root.scale = (1.0, 1.0, 1.0)
+        root.lock_scale = (True, True, True)
         move = member.get('move')
         if move:
             prefs.keyframe_new_interpolation_type = 'LINEAR'
@@ -1421,140 +2004,12 @@ def stage_cast(shot, cast, actors, start, end, ctx, prefs, marks, index):
                 root.rotation_euler = (0, 0, math.radians(float(move['yawTo'])))
                 root.keyframe_insert('rotation_euler', frame=end)
         key_visibility(objs, prefs, start, end, member.get('appearAt'), member.get('leaveAt'))
-        roots.append((root, member))
+        roots.append((root, member, objs))
     return roots
 
 
-def build_quadruped(prefix, size, mat_triple, coll, tails=1):
-    """程序化 Low-Poly 四足兽（狐/狼/兽，局部 +Y 为正前方，at 为底面中心，尺寸控制在 [w, l, h] 内）。"""
-    w, l, h = (float(v) for v in size)
-    body_mat, face_mat, dark_mat = mat_triple
-    parts = []
-    # 1. 臀 → 腰 → 胸 躯干（+Y 为前）
-    hip_c = Vector((0.0, -0.22 * l, 0.42 * h))
-    waist_c = Vector((0.0, -0.02 * l, 0.44 * h))
-    chest_c = Vector((0.0, 0.20 * l, 0.48 * h))
-    parts.append(ring_prism(f'{prefix} rump', hip_c, Vector((0.18 * w, 0, 0)), Vector((0, 0, 0.10 * h)),
-                            waist_c, Vector((0.14 * w, 0, 0)), Vector((0, 0, 0.09 * h)), dark_mat, coll))
-    parts.append(ring_prism(f'{prefix} chest', waist_c, Vector((0.14 * w, 0, 0)), Vector((0, 0, 0.09 * h)),
-                            chest_c, Vector((0.20 * w, 0, 0)), Vector((0, 0, 0.13 * h)), body_mat, coll))
-    # 2. 颈 + 兽首 + 尖吻 + 双耳
-    neck_t = Vector((0.0, 0.30 * l, 0.72 * h))
-    head_c = Vector((0.0, 0.34 * l, 0.78 * h))
-    snout_tip = Vector((0.0, 0.48 * l, 0.74 * h))
-    parts.append(limb_segment(f'{prefix} neck', chest_c + Vector((0, 0.03 * l, 0.04 * h)), neck_t, 0.11 * w, 0.08 * w, body_mat, coll))
-    parts.append(ellipsoid(f'{prefix} head', head_c, [0.11 * w, 0.09 * l, 0.09 * h], body_mat, coll, subdiv=2, smooth=False))
-    parts.append(limb_segment(f'{prefix} snout', head_c + Vector((0, 0.04 * l, -0.01 * h)), snout_tip, 0.065 * w, 0.030 * w, face_mat, coll, segments=6))
-    for side, sx in (('l', -0.08 * w), ('r', 0.08 * w)):
-        ear_b = head_c + Vector((sx * 0.75, -0.01 * l, 0.06 * h))
-        ear_t = head_c + Vector((sx * 1.15, -0.02 * l, 0.20 * h))
-        parts.append(limb_segment(f'{prefix} ear_{side}', ear_b, ear_t, 0.045 * w, 0.008 * w, dark_mat, coll, segments=4))
-    # 3. 四足（带膝肘折角与爪掌）
-    for side, sx in (('l', -0.15 * w), ('r', 0.15 * w)):
-        # 前肢
-        sh = Vector((sx, 0.18 * l, 0.42 * h))
-        elb = Vector((sx, 0.15 * l, 0.22 * h))
-        paw_f = Vector((sx, 0.21 * l, 0.02 * h))
-        parts.append(limb_segment(f'{prefix} fleg_u_{side}', sh, elb, 0.055 * w, 0.042 * w, body_mat, coll))
-        parts.append(limb_segment(f'{prefix} fleg_l_{side}', elb, paw_f, 0.040 * w, 0.032 * w, dark_mat, coll))
-        parts.append(ellipsoid(f'{prefix} fpaw_{side}', paw_f, [0.045 * w, 0.04 * l, 0.022 * h], dark_mat, coll, subdiv=1, smooth=False))
-        # 后肢
-        hp = Vector((sx, -0.20 * l, 0.40 * h))
-        kn = Vector((sx, -0.14 * l, 0.21 * h))
-        paw_b = Vector((sx, -0.24 * l, 0.02 * h))
-        parts.append(limb_segment(f'{prefix} bleg_u_{side}', hp, kn, 0.065 * w, 0.046 * w, dark_mat, coll))
-        parts.append(limb_segment(f'{prefix} bleg_l_{side}', kn, paw_b, 0.044 * w, 0.034 * w, dark_mat, coll))
-        parts.append(ellipsoid(f'{prefix} bpaw_{side}', paw_b, [0.048 * w, 0.04 * l, 0.022 * h], dark_mat, coll, subdiv=1, smooth=False))
-    # 4. 多尾扇形弧线向上展开
-    tail_n = max(1, int(tails))
-    spread = 32.0 if tail_n <= 3 else 22.0
-    for k in range(tail_n):
-        ang = math.radians((k - (tail_n - 1) / 2.0) * spread)
-        dx, dy = math.sin(ang), -math.cos(ang)
-        p0 = hip_c + Vector((0.0, -0.04 * l, 0.03 * h))
-        p1 = p0 + Vector((dx * 0.14 * w, dy * 0.12 * l, 0.14 * h))
-        p2 = p0 + Vector((dx * 0.34 * w, dy * 0.20 * l, 0.36 * h))
-        p3 = p0 + Vector((dx * 0.42 * w, dy * 0.22 * l, 0.48 * h))
-        parts.append(limb_segment(f'{prefix} tail_{k}_a', p0, p1, 0.055 * w, 0.10 * w, body_mat, coll))
-        parts.append(limb_segment(f'{prefix} tail_{k}_b', p1, p2, 0.10 * w, 0.11 * w, body_mat, coll))
-        parts.append(limb_segment(f'{prefix} tail_{k}_c', p2, p3, 0.11 * w, 0.03 * w, face_mat, coll))
-    return parts
-
-
-def build_serpent(prefix, size, mat_triple, coll, heads=1):
-    """程序化 Low-Poly 盘踞巨蟒（支持单头/双头，局部 +Y 为正前方，at 为底面中心）。"""
-    w, l, h = (float(v) for v in size)
-    body_mat, face_mat, dark_mat = mat_triple
-    parts = []
-    # 1. 底部两层盘踞螺旋蛇身
-    rx, ry = 0.38 * w, 0.36 * l
-    tube_r = max(0.08 * min(w, l), 0.072 * h)
-    turns = 1.75
-    steps = 20
-    pts = []
-    for i in range(steps + 1):
-        t = i / steps
-        ang = t * turns * 2.0 * math.pi - math.pi * 0.5
-        rad_scale = 1.0 - 0.35 * t
-        pts.append(Vector((
-            math.cos(ang) * rx * rad_scale,
-            math.sin(ang) * ry * rad_scale,
-            tube_r + t * 0.25 * h,
-        )))
-    for i in range(steps):
-        r0 = tube_r * (1.0 - 0.16 * (i / steps))
-        r1 = tube_r * (1.0 - 0.16 * ((i + 1) / steps))
-        mat = body_mat if i % 2 == 0 else dark_mat
-        parts.append(limb_segment(f'{prefix} coil_{i}', pts[i], pts[i + 1], r0, r1, mat, coll))
-    # 2. S 形昂起主躯干
-    n0 = pts[-1]
-    n1 = Vector((0.0, -0.06 * l, 0.48 * h))
-    n2 = Vector((0.0, 0.04 * l, 0.65 * h))
-    parts.append(limb_segment(f'{prefix} rise_a', n0, n1, tube_r * 0.88, tube_r * 0.80, body_mat, coll))
-    parts.append(limb_segment(f'{prefix} rise_b', n1, n2, tube_r * 0.80, tube_r * 0.74, body_mat, coll))
-    # 3. 顶部单头/多头分叉与扁宽菱形蛇头（朝向 +Y）
-    head_n = max(1, int(heads))
-    for k in range(head_n):
-        offset_x = 0.0 if head_n == 1 else ((k - (head_n - 1) / 2.0) * 0.34 * w)
-        neck_top = Vector((offset_x, 0.07 * l, 0.82 * h))
-        head_back = Vector((offset_x * 1.05, 0.06 * l, 0.86 * h))
-        head_mid = Vector((offset_x * 1.08, 0.18 * l, 0.87 * h))
-        head_tip = Vector((offset_x * 1.10, 0.34 * l, 0.83 * h))
-        parts.append(limb_segment(f'{prefix} hneck_{k}', n2, neck_top, tube_r * 0.68, tube_r * 0.54, body_mat, coll))
-        parts.append(ring_prism(f'{prefix} head_b_{k}', head_back, Vector((0.11 * w, 0, 0)), Vector((0, 0, 0.06 * h)),
-                                head_mid, Vector((0.14 * w, 0, 0)), Vector((0, 0, 0.07 * h)), dark_mat, coll, segments=6))
-        parts.append(ring_prism(f'{prefix} head_f_{k}', head_mid, Vector((0.14 * w, 0, 0)), Vector((0, 0, 0.07 * h)),
-                                head_tip, Vector((0.04 * w, 0, 0)), Vector((0, 0, 0.028 * h)), face_mat, coll, segments=6))
-    return parts
-
-
-def build_flying(prefix, size, mat_triple, coll):
-    """程序化 Low-Poly 飞禽/飞兽（局部 +Y 为正前方，at 为底面中心）。"""
-    w, l, h = (float(v) for v in size)
-    body_mat, face_mat, dark_mat = mat_triple
-    parts = []
-    tail_c = Vector((0.0, -0.32 * l, 0.45 * h))
-    mid_c = Vector((0.0, 0.0, 0.50 * h))
-    head_c = Vector((0.0, 0.30 * l, 0.58 * h))
-    beak_tip = Vector((0.0, 0.45 * l, 0.54 * h))
-    parts.append(ring_prism(f'{prefix} body_b', tail_c, Vector((0.06 * w, 0, 0)), Vector((0, 0, 0.05 * h)),
-                            mid_c, Vector((0.12 * w, 0, 0)), Vector((0, 0, 0.12 * h)), dark_mat, coll))
-    parts.append(ring_prism(f'{prefix} body_f', mid_c, Vector((0.12 * w, 0, 0)), Vector((0, 0, 0.12 * h)),
-                            head_c, Vector((0.07 * w, 0, 0)), Vector((0, 0, 0.08 * h)), body_mat, coll))
-    parts.append(limb_segment(f'{prefix} beak', head_c, beak_tip, 0.045 * w, 0.012 * w, face_mat, coll, segments=6))
-    for side, sx in (('l', -1.0), ('r', 1.0)):
-        w0 = Vector((sx * 0.10 * w, 0.04 * l, 0.55 * h))
-        w1 = Vector((sx * 0.30 * w, 0.00 * l, 0.72 * h))
-        w2 = Vector((sx * 0.48 * w, -0.10 * l, 0.64 * h))
-        parts.append(ring_prism(f'{prefix} wing_in_{side}', w0, Vector((0, 0.10 * l, 0)), Vector((0, 0, 0.03 * h)),
-                                w1, Vector((0, 0.08 * l, 0)), Vector((0, 0, 0.025 * h)), body_mat, coll, segments=4))
-        parts.append(ring_prism(f'{prefix} wing_out_{side}', w1, Vector((0, 0.08 * l, 0)), Vector((0, 0, 0.025 * h)),
-                                w2, Vector((0, 0.04 * l, 0)), Vector((0, 0, 0.015 * h)), dark_mat, coll, segments=4))
-    return parts
-
-
 def stage_props(shot, props, ctx, prefs, start, end, marks, index):
-    """道具占位：默认长方体，支持 vehicle/suv 载具与 quadruped/fox/serpent/flying 生物代理（+Y 为正前方）。"""
+    """道具占位：默认长方体，支持 vehicle/suv 载具与 quadruped/fox/golem/serpent/flying 生物代理（+Y 为正前方）。"""
     placed = []
     for prop in props:
         root = bpy.data.objects.new(f"{prop['id']} {shot['id']}", None)
@@ -1570,6 +2025,8 @@ def stage_props(shot, props, ctx, prefs, start, end, marks, index):
                 raw_shape = 'fox'
             elif any(k in pid_upper for k in ('PYTHON', 'SNAKE', 'SERPENT', 'HYDRA')):
                 raw_shape = 'hydra' if ('PYTHON' in pid_upper or 'HYDRA' in pid_upper) else 'serpent'
+            elif 'GOLEM' in pid_upper or 'PUPPET' in pid_upper:
+                raw_shape = 'golem'
         prefix = f"{prop['id']} {shot['id']}"
         if raw_shape in ('vehicle', 'suv'):
             w, l, h = (float(v) for v in prop['size'])
@@ -1591,16 +2048,24 @@ def stage_props(shot, props, ctx, prefs, start, end, marks, index):
             spec = dict(prop)
             spec.setdefault('color', 'amber' if raw_shape == 'fox' else 'slate')
             tails = prop.get('tails', 3 if raw_shape == 'fox' else 1)
-            parts.extend(build_quadruped(prefix, prop['size'], actor_materials(prop['id'], spec), ctx.props, tails=tails))
+            parts, _, _ = build_quadruped(prefix, prop['size'], actor_materials(prop['id'], spec), ctx.props, tails=tails, is_fox=(raw_shape == 'fox'))
+            _orient_prop_parts(parts)
+        elif raw_shape in ('golem', 'puppet'):
+            spec = dict(prop)
+            spec.setdefault('color', 'olive')
+            parts, _, _ = build_golem(prefix, prop['size'], actor_materials(prop['id'], spec), ctx.props)
+            _orient_prop_parts(parts)
         elif raw_shape in ('serpent', 'snake', 'python', 'hydra'):
             spec = dict(prop)
             spec.setdefault('color', 'coral')
             heads = prop.get('heads', 2 if raw_shape in ('hydra', 'python') else 1)
-            parts.extend(build_serpent(prefix, prop['size'], actor_materials(prop['id'], spec), ctx.props, heads=heads))
+            parts, _, _ = build_serpent(prefix, prop['size'], actor_materials(prop['id'], spec), ctx.props, heads=heads)
+            _orient_prop_parts(parts)
         elif raw_shape in ('flying', 'bird', 'dragon'):
             spec = dict(prop)
             spec.setdefault('color', 'teal')
-            parts.extend(build_flying(prefix, prop['size'], actor_materials(prop['id'], spec), ctx.props))
+            parts, _, _ = build_flying(prefix, prop['size'], actor_materials(prop['id'], spec), ctx.props)
+            _orient_prop_parts(parts)
         else:
             parts.append(box(f"{prefix} body", (0, 0, 0), prop['size'], material(prop.get('mat', 'prop')), ctx.props,
                              anchor=prop.get('anchor', 'bottom')))
@@ -1667,7 +2132,7 @@ def check_axis(shot, cam, roots, start, end, scene):
             a, b = (Vector(v) if len(v) > 2 else Vector((v[0], v[1], 1.5)) for v in given)
             ta, tb = Vector((a.x, a.y, 1.0)), Vector((b.x, b.y, 1.0))
         elif len(roots) >= 2:
-            (r0, _), (r1, _) = roots[0], roots[1]
+            r0, r1 = roots[0][0], roots[1][0]
             m0, m1 = r0.matrix_world, r1.matrix_world
             a, b = m0 @ Vector(list(r0['wm_head'])), m1 @ Vector(list(r1['wm_head']))
             ta, tb = m0 @ Vector(list(r0['wm_torso'])), m1 @ Vector(list(r1['wm_torso']))
@@ -1682,6 +2147,85 @@ def check_axis(shot, cam, roots, start, end, scene):
     return {'axis': [[round(v, 3) for v in a], [round(v, 3) for v in b]], 'side': side_start,
             'sides': sorted(sides), 'crossesAxis': len([s for s in sides if s in ('A', 'B')]) > 1,
             'minSightlineDistance': round(sight, 3), 'minActionLineDistance': round(action, 3)}
+
+
+def local_bounds_of(root, objs):
+    """计算相对于 root 局部坐标系的包围盒尺寸（不随 yaw 旋转与平移变化，用于校验视频帧间与跨镜体型稳定性）。"""
+    inv = root.matrix_world.inverted()
+    lo = [float('inf')] * 3
+    hi = [float('-inf')] * 3
+    for ob in objs:
+        if ob.type != 'MESH' or not ob.data.vertices:
+            continue
+        mat = inv @ ob.matrix_world
+        for v in ob.data.vertices:
+            p = mat @ v.co
+            for k in range(3):
+                lo[k] = min(lo[k], p[k])
+                hi[k] = max(hi[k], p[k])
+    return [round(hi[k] - lo[k], 4) for k in range(3)]
+
+
+def measure_shot_actors(roots, scene, start, end):
+    """在镜首/镜尾评估每个演员的缩放锁定、世界高度与局部体型尺寸，防止白模视频中体型忽大忽小。"""
+    scene.frame_set(start)
+    bpy.context.view_layer.update()
+    metrics = []
+    issues = []
+    for root, member, objs in roots:
+        actor = member['actor']
+        wb_s = world_bounds(objs)
+        wh_s = round(wb_s['max'][2] - wb_s['min'][2], 4)
+        ld_s = local_bounds_of(root, objs)
+        sc_s = [round(v, 4) for v in root.matrix_world.to_scale()]
+        entry = {
+            'actor': actor,
+            'template': root.get('wm_template', 'humanoid'),
+            'specHeight': round(float(root.get('wm_height', 1.7)), 4),
+            'pose': root.get('wm_pose', 'standing'),
+            'worldHeight': wh_s,
+            'localDims': ld_s,
+            'scale': sc_s,
+        }
+        if any(abs(v - 1.0) > 1e-3 for v in sc_s):
+            issues.append(f'{actor} 缩放异常 {sc_s}（应锁定为 [1,1,1]）')
+        if member.get('move') and end > start:
+            scene.frame_set(end)
+            bpy.context.view_layer.update()
+            wb_e = world_bounds(objs)
+            wh_e = round(wb_e['max'][2] - wb_e['min'][2], 4)
+            ld_e = local_bounds_of(root, objs)
+            sc_e = [round(v, 4) for v in root.matrix_world.to_scale()]
+            entry['worldHeightEnd'] = wh_e
+            if any(abs(v - 1.0) > 1e-3 for v in sc_e):
+                issues.append(f'{actor} 镜尾缩放异常 {sc_e}')
+            if abs(wh_e - wh_s) > 0.005 or any(abs(a - b) > 0.005 for a, b in zip(ld_s, ld_e)):
+                issues.append(f'{actor} 镜内移动时体型不稳定（首 {ld_s} vs 尾 {ld_e}）')
+        metrics.append(entry)
+    scene.frame_set(start)
+    bpy.context.view_layer.update()
+    return metrics, issues
+
+
+def check_cross_shot_consistency(report):
+    """核对跨分镜同角色身高与同一姿势下实际渲染高度的一致性，并输出基准比例。"""
+    seen = {}
+    warnings = []
+    for entry in report:
+        for m in entry.get('actorMetrics') or []:
+            key = m['actor']
+            prev = seen.get(key)
+            if prev is None:
+                seen[key] = {'specHeight': m['specHeight'], 'template': m['template'], 'poses': {m['pose']: m['worldHeight']}, 'shot': entry['id']}
+                continue
+            if abs(m['specHeight'] - prev['specHeight']) > 0.005 or m['template'] != prev['template']:
+                warnings.append(f"{entry['id']}: {key} 跨分镜规格不一致（{m['template']}/{m['specHeight']}m vs {prev['shot']} {prev['template']}/{prev['specHeight']}m）")
+            if m['pose'] in prev['poses']:
+                if abs(m['worldHeight'] - prev['poses'][m['pose']]) > 0.005:
+                    warnings.append(f"{entry['id']}: {key} 同姿势 {m['pose']} 跨分镜高度漂移（{m['worldHeight']}m vs {prev['poses'][m['pose']]}m）")
+            else:
+                prev['poses'][m['pose']] = m['worldHeight']
+    return warnings
 
 
 def cmd_stage(args):
@@ -1737,19 +2281,31 @@ def cmd_stage(args):
         look = Vector(resolve_point(spec['look'], marks, index, f"{shot['id']} camera.look"))
         cam = stage_camera(shot, spec, at, look, start, end, ctx, prefs, marks, index)
         axis = check_axis(shot, cam, roots, start, end, scene)
-        scene.frame_set(start)
-        bpy.context.view_layer.update()
+        actor_metrics, actor_issues = measure_shot_actors(roots, scene, start, end)
         rows, issues = check_visibility(shot, cam, roots, placed, scene, bpy.context.evaluated_depsgraph_get())
+        issues = issues + actor_issues
         report.append({'id': shot['id'], 'frames': frames, 'start': start, 'end': end, 'lens': float(spec.get('lens', 35.0)),
                        'position': [round(v, 3) for v in cam.matrix_world.translation], 'look': [round(v, 3) for v in look], 'at': [round(v, 3) for v in at],
                        'size': (shot.get('frame') or {}).get('size'), 'moving': bool(spec.get('move')),
                        'cast': [m['actor'] for m in cast], 'props': [p['id'] for p in props], 'doors': opened,
-                       'subjects': rows, 'issues': issues, **(axis or {})})
+                       'actorMetrics': actor_metrics, 'subjects': rows, 'issues': issues, **(axis or {})})
     scene.frame_end = cursor - 1
     scene.frame_set(1)
     bpy.ops.wm.save_as_mainfile(filepath=os.path.join(out, 'staged.blend'))
+    render_video = bool(args.get('video'))
     for entry in report:
-        render_to(scene, os.path.join(out, f"{entry['id']}.png"), bpy.data.objects[entry['id']], entry['start'])
+        cam_ob = bpy.data.objects[entry['id']]
+        render_to(scene, os.path.join(out, f"{entry['id']}.png"), cam_ob, entry['start'])
+        if render_video:
+            frames_dir = os.path.join(out, '_frames', entry['id'])
+            os.makedirs(frames_dir, exist_ok=True)
+            scene.camera = cam_ob
+            scene.frame_start = entry['start']
+            scene.frame_end = entry['end']
+            scene.render.filepath = os.path.join(frames_dir, 'frame_')
+            bpy.ops.render.render(animation=True)
+    scene.frame_start = 1
+    scene.frame_end = cursor - 1
     warnings = []
     allow = set(staging.get('allowCross', []))
     sides = {}
@@ -1762,11 +2318,12 @@ def cmd_stage(args):
         if entry.get('crossesAxis'):
             warnings.append(f"{entry['id']} 镜内机位跨过轴线")
         warnings += [f"{entry['id']}: {issue}" for issue in entry['issues']]
+    warnings += check_cross_shot_consistency(report)
     dump_json(os.path.join(out, 'camera-check.json'), {
         'schemaVersion': 2, 'sceneId': base.get('sceneId'), 'stateId': base.get('stateId'), 'baseHash': base.get('layoutHash'), 'fps': FPS,
         'actors': actors, 'marks': marks, 'doors': base.get('doors', {}), 'shots': report, 'warnings': warnings,
     })
-    print('WHITE_MODEL_OK ' + json.dumps({'mode': 'stage', 'shots': len(report), 'warnings': warnings}, ensure_ascii=False))
+    print('WHITE_MODEL_OK ' + json.dumps({'mode': 'stage', 'shots': len(report), 'video': render_video, 'warnings': warnings}, ensure_ascii=False))
 
 
 def cmd_report(args):

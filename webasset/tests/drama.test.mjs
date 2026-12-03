@@ -498,6 +498,11 @@ test('drama API imports package, persists variants & storyboards, serves media, 
       refImageUrl: '/files/drama/test-drama/media/martial-sixview.png',
       referenceImages: ['/files/drama/test-drama/media/ref2.png', '/files/drama/test-drama/media/ref3.png'],
     });
+    bundle.characters[1].template = 'golem';
+    bundle.characters[1].height = 8.8;
+    bundle.characters[1].size = [4.4, 2.8, 8.8];
+    bundle.characters[1].tails = 3;
+    bundle.characters[1].heads = 2;
     const charSave = await fetch(`${baseUrl}/api/drama/projects/test-drama/characters`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
@@ -512,6 +517,11 @@ test('drama API imports package, persists variants & storyboards, serves media, 
     assert.equal(charData.characters[0].color, 'blue');
     assert.equal(charData.characters[0].variants[1].height, 1.82);
     assert.equal(charData.characters[0].variants[1].build, 'broad');
+    assert.equal(charData.characters[1].template, 'golem');
+    assert.equal(charData.characters[1].height, 8.8);
+    assert.deepEqual(charData.characters[1].size, [4.4, 2.8, 8.8]);
+    assert.equal(charData.characters[1].tails, 3);
+    assert.equal(charData.characters[1].heads, 2);
     assert.equal(charData.characters[0].variants.length, 2);
     assert.equal(charData.characters[0].variants[0].sixViewUrl, '/files/drama/test-drama/media/default-sixview.png');
     assert.equal(charData.characters[0].variants[0].refImageUrl, '/files/drama/test-drama/media/default-sixview.png');

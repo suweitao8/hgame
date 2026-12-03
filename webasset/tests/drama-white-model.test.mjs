@@ -281,3 +281,160 @@ test('real Blender builds every roof ridge and frames the overview on the declar
   const distance = Math.hypot(...cameras.overview.at.map((v, i) => v - cameras.overview.look[i]));
   assert.ok(distance > 20 && distance < 150, `overview camera distance ${distance}`);
 });
+
+test('audit-cast and stage block character height/template overrides and prop impersonation', () => {
+  const tmp = mkdtempSync(path.join(os.tmpdir(), 'hgame-wm-cast-audit-'));
+  try {
+    const root = path.join(tmp, 'drama');
+    const project = path.join(root, 'cast-check');
+    mkdirSync(path.join(project, 'storyboards'), { recursive: true });
+    mkdirSync(path.join(project, 'staging', '001'), { recursive: true });
+    mkdirSync(path.join(project, 'media', 'white-model', 'LOC_01', 's_default'), { recursive: true });
+    writeFileSync(path.join(project, 'media', 'white-model', 'LOC_01', 's_default', 'base.blend'), 'fake');
+    writeFileSync(path.join(project, 'scenes.json'), JSON.stringify([{
+      id: 'LOC_01', name: '场',
+      states: [{ id: 's_default', name: '默认', whiteModelFile: '/files/drama/cast-check/media/white-model/LOC_01/s_default/base.blend' }],
+    }]));
+    writeFileSync(path.join(project, 'characters.json'), JSON.stringify([
+      { id: 'CHAR_01', name: '主角', template: 'humanoid', height: 1.75, build: 'male', color: 'blue', variants: [{ id: 'v_default', name: '默认' }] },
+      { id: 'CHAR_85', name: '三尾妖狐', template: 'fox', height: 5.2, size: [4.5, 7.5, 5.2], tails: 3, color: 'coral', variants: [{ id: 'v_default', name: '默认' }] },
+      { id: 'CHAR_88', name: '木石机关傀儡', template: 'golem', height: 8.8, size: [4.4, 2.8, 8.8], build: 'broad', color: 'olive', variants: [{ id: 'v_default', name: '默认' }] },
+    ]));
+    writeFileSync(path.join(project, 'storyboards', '001.json'), JSON.stringify({
+      scenes: [], shots: [{ id: 'S01-01', sceneStateId: 'LOC_01:s_default', durationSec: 2, dialogue: '' }],
+    }));
+    const fakeBlender = path.join(tmp, 'fake-blender.mjs');
+    writeFileSync(fakeBlender, FAKE_BLENDER);
+    writeFileSync(path.join(project, 'media', 'white-model', 'LOC_01', 's_default', 'objects.json'), JSON.stringify({ layoutHash: 'h1', objects: [] }));
+
+    // 1. staging.actors 覆写身高冲突 -> stage 与 audit-cast 都拦截
+    const stagingPath = path.join(project, 'staging', '001', 'S01-01.json');
+    writeFileSync(stagingPath, JSON.stringify({
+      sceneId: 'LOC_01', stateId: 's_default',
+      actors: { CHAR_01: { height: 1.90 } },
+      shots: [{ id: 'S01-01', camera: { at: [0, -5, 1.5], look: [0, 0, 1], lens: 35 }, cast: [{ actor: 'CHAR_01', at: [0, 0, 0] }], props: [{ id: 'PROP_FOX', at: [2, 2, 0], size: [4, 6, 5] }] }],
+    }));
+    const blocked = spawnSync(process.execPath, [TOOL, 'stage', '--slug', 'cast-check', '--data-root', root, '--blender', fakeBlender, '--chapter', '1', '--run', 'S01-01'], { encoding: 'utf8' });
+    assert.equal(blocked.status, 1);
+    assert.match(blocked.stderr, /标准冲突/);
+
+    const auditBad = spawnSync(process.execPath, [TOOL, 'audit-cast', '--slug', 'cast-check', '--data-root', root, '--chapter', '1', '--strict'], { encoding: 'utf8' });
+    assert.equal(auditBad.status, 1);
+    const badJson = JSON.parse(auditBad.stdout);
+    assert.ok(badJson.issues.some((s) => s.includes('CHAR_01') && s.includes('1.9')));
+    assert.ok(badJson.issues.some((s) => s.includes('PROP_FOX')));
+
+    // 2. 移除覆写、改用 cast[].actor -> audit-cast 通过，且 stage 继承非人形规格
+    writeFileSync(stagingPath, JSON.stringify({
+      sceneId: 'LOC_01', stateId: 's_default',
+      shots: [{ id: 'S01-01', camera: { at: [0, -10, 2], look: [0, 0, 2], lens: 28 }, cast: [{ actor: 'CHAR_01', at: [-2, 0, 0] }, { actor: 'CHAR_85', at: [2, 0, 0] }, { actor: 'CHAR_88', at: [6, 0, 0] }] }],
+    }));
+    const auditOk = spawnSync(process.execPath, [TOOL, 'audit-cast', '--slug', 'cast-check', '--data-root', root, '--chapter', '1', '--strict'], { encoding: 'utf8' });
+    assert.equal(auditOk.status, 0, auditOk.stdout + auditOk.stderr);
+    const stagedOk = spawnSync(process.execPath, [TOOL, 'stage', '--slug', 'cast-check', '--data-root', root, '--blender', fakeBlender, '--chapter', '1', '--run', 'S01-01'], { encoding: 'utf8' });
+    assert.equal(stagedOk.status, 0, stagedOk.stderr);
+    const stagedCopy = readJson(path.join(JSON.parse(stagedOk.stdout).dir, 'staging.json'));
+    assert.equal(stagedCopy.actors.CHAR_85.template, 'fox');
+    assert.equal(stagedCopy.actors.CHAR_85.tails, 3);
+    assert.equal(stagedCopy.actors.CHAR_88.template, 'golem');
+    assert.equal(stagedCopy.actors.CHAR_88.height, 8.8);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('real Blender keeps humanoid, fox, golem, and hydra heights stable across poses, move, and --video', { skip: !REAL_BLENDER || !existsSync(REAL_BLENDER) || ffmpegSkip ? '需要 Blender 与 ffmpeg' : false }, (t) => {
+  const tmp = mkdtempSync(path.join(os.tmpdir(), 'hgame-wm-nonhuman-'));
+  t.after(() => rmSync(tmp, { recursive: true, force: true }));
+  const root = path.join(tmp, 'drama');
+  const project = path.join(root, 'creatures');
+  const baseDir = path.join(project, 'media', 'white-model', 'LOC_01', 's_default');
+  mkdirSync(path.join(project, 'storyboards'), { recursive: true });
+  mkdirSync(path.join(project, 'staging', '001'), { recursive: true });
+  writeFileSync(path.join(project, 'scenes.json'), JSON.stringify([{ id: 'LOC_01', name: '草甸', states: [{ id: 's_default', name: '白天' }] }]));
+  writeFileSync(path.join(project, 'characters.json'), JSON.stringify([
+    { id: 'CHAR_01', name: '徐知远', template: 'humanoid', height: 1.75, build: 'male', color: 'blue', variants: [{ id: 'v_default', name: '标准' }] },
+    { id: 'CHAR_85', name: '三尾妖狐', template: 'fox', height: 5.2, size: [4.5, 7.5, 5.2], tails: 3, color: 'coral', variants: [{ id: 'v_default', name: '妖狐' }] },
+    { id: 'CHAR_88', name: '木石机关傀儡', template: 'golem', height: 8.8, size: [4.4, 2.8, 8.8], build: 'broad', color: 'olive', variants: [{ id: 'v_default', name: '傀儡' }] },
+    { id: 'CHAR_86', name: '赤鳞双头巨蟒', template: 'hydra', height: 7.0, size: [5.5, 8.0, 7.0], heads: 2, color: 'coral', variants: [{ id: 'v_default', name: '巨蟒' }] },
+  ]));
+  writeFileSync(path.join(project, 'storyboards', '001.json'), JSON.stringify({
+    scenes: [],
+    shots: [
+      { id: 'S01-01', sceneStateId: 'LOC_01:s_default', durationSec: 1, dialogue: '' },
+      { id: 'S01-02', sceneStateId: 'LOC_01:s_default', durationSec: 1, dialogue: '' },
+      { id: 'S01-03', sceneStateId: 'LOC_01:s_default', durationSec: 1, dialogue: '' },
+    ],
+  }));
+  const layout = path.join(tmp, 'layout.json');
+  writeFileSync(layout, JSON.stringify({
+    schemaVersion: 1, sceneId: 'LOC_01', stateId: 's_default', name: '草甸', note: '开阔地',
+    objects: [{ id: 'ground', type: 'plane', at: [0, 0, 0], size: [80, 80], mat: 'ground' }],
+  }));
+  const built = spawnSync(process.execPath, [TOOL, 'build', '--slug', 'creatures', '--data-root', root, '--blender', REAL_BLENDER, '--scene', 'LOC_01', '--layout', layout], { encoding: 'utf8' });
+  assert.equal(built.status, 0, built.stderr);
+
+  const stagingPath = path.join(project, 'staging', '001', 'S01-01.json');
+  writeFileSync(stagingPath, JSON.stringify({
+    sceneId: 'LOC_01', stateId: 's_default',
+    shots: [
+      {
+        id: 'S01-01', frames: 3,
+        cast: [
+          { actor: 'CHAR_01', at: [-6, 0, 0], pose: 'standing', yaw: -70, move: { to: [-5.5, 0.5, 0], yawTo: -30 } },
+          { actor: 'CHAR_85', at: [-2, 2, 0], pose: 'standing', yaw: -90, move: { to: [-1.5, 2.2, 0], yawTo: -60 } },
+          { actor: 'CHAR_88', at: [4, 3, 0], pose: 'standing', yaw: -100, move: { to: [4.2, 2.8, 0], yawTo: -80 } },
+          { actor: 'CHAR_86', at: [10, 4, 0], pose: 'coiled', yaw: -110 },
+        ],
+        camera: { at: [2, -22, 4], look: [2, 2, 3.5], lens: 28 },
+      },
+      {
+        id: 'S01-02', frames: 2,
+        cast: [
+          { actor: 'CHAR_01', at: [-5, 0, 0], pose: 'crouching', gesture: 'raise', yaw: -70 },
+          { actor: 'CHAR_85', at: [-1, 2, 0], pose: 'crouching', gesture: 'snarl', yaw: -90 },
+          { actor: 'CHAR_88', at: [4, 3, 0], pose: 'crouching', gesture: 'hold', yaw: -100 },
+          { actor: 'CHAR_86', at: [10, 4, 0], pose: 'striking', gesture: 'strike', yaw: -110 },
+        ],
+        camera: { at: [2, -22, 4], look: [2, 2, 3.5], lens: 28 },
+      },
+      {
+        id: 'S01-03', frames: 2,
+        cast: [
+          { actor: 'CHAR_01', at: [-6, 0, 0], pose: 'standing', yaw: -45 },
+          { actor: 'CHAR_85', at: [-2, 2, 0], pose: 'standing', yaw: -45 },
+          { actor: 'CHAR_88', at: [4, 3, 0], pose: 'standing', yaw: -45 },
+          { actor: 'CHAR_86', at: [10, 4, 0], pose: 'coiled', yaw: -45 },
+        ],
+        camera: { at: [2, -22, 4], look: [2, 2, 3.5], lens: 28 },
+      },
+    ],
+  }));
+
+  const staged = spawnSync(process.execPath, [TOOL, 'stage', '--slug', 'creatures', '--data-root', root, '--blender', REAL_BLENDER, '--chapter', '1', '--run', 'S01-01', '--video'], { encoding: 'utf8' });
+  assert.equal(staged.status, 0, staged.stderr);
+  const res = JSON.parse(staged.stdout);
+  assert.equal(res.videos, 3);
+  assert.ok(existsSync(res.previewVideo), 'preview.mp4 created');
+  assert.deepEqual(res.warnings, [], `unexpected warnings: ${res.warnings.join('; ')}`);
+
+  const check = readJson(path.join(res.dir, 'camera-check.json'));
+  const m1 = Object.fromEntries(check.shots[0].actorMetrics.map((m) => [m.actor, m]));
+  const m2 = Object.fromEntries(check.shots[1].actorMetrics.map((m) => [m.actor, m]));
+  const m3 = Object.fromEntries(check.shots[2].actorMetrics.map((m) => [m.actor, m]));
+
+  for (const id of ['CHAR_01', 'CHAR_85', 'CHAR_88', 'CHAR_86']) {
+    assert.deepEqual(m1[id].scale, [1, 1, 1], `${id} scale locked`);
+    assert.equal(m1[id].specHeight, m2[id].specHeight, `${id} specHeight across poses`);
+    // 同姿势跨分镜世界高度完全一致
+    assert.ok(Math.abs(m1[id].worldHeight - m3[id].worldHeight) < 0.002, `${id} cross-shot same-pose height ${m1[id].worldHeight} vs ${m3[id].worldHeight}`);
+    assert.deepEqual(m1[id].localDims, m3[id].localDims, `${id} localDims invariant across yaw`);
+  }
+  // 镜内移动前后高度零漂移
+  for (const id of ['CHAR_01', 'CHAR_85', 'CHAR_88']) {
+    assert.ok(Math.abs(m1[id].worldHeight - m1[id].worldHeightEnd) < 0.002, `${id} intra-shot move height`);
+  }
+  // 非人形相对比例远高于人形
+  assert.ok(m1.CHAR_88.worldHeight > m1.CHAR_86.worldHeight && m1.CHAR_86.worldHeight > m1.CHAR_85.worldHeight && m1.CHAR_85.worldHeight > m1.CHAR_01.worldHeight);
+  assert.ok(!existsSync(path.join(res.dir, '_frames')), '_frames cleaned up');
+});

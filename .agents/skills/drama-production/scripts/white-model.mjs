@@ -7,9 +7,11 @@
 //          把已建好的白模目录登记到场景状态（批量建白模时只建不登记，最后统一登记）
 //   export  --slug <slug> [--scene <LOC>] [--states a,b]
 //          给已建好的白模补导出 base.glb（场景页 3D 预览用）；不带 --scene 时补齐全部
-//   stage  --slug <slug> --chapter <n> (--run <首镜 ID> | --staging <json> | --all) [--out <dir>] [--register] [--shots a,b] [--force]
-//          在基础白模上按分镜摆替身 / 道具 / 机位、查轴线与入画遮挡、出逐镜透视图；摆位文件约定在 <项目>/staging/<章三位>/<首镜 ID>.json。
-//          机位可以写 frame（主体 + 景别 + 方位 → 自动解算），--register 把每镜 whiteModelUrl 写回分镜（先备份；有告警需 --force）
+//   stage  --slug <slug> --chapter <n> (--run <首镜 ID> | --staging <json> | --all) [--out <dir>] [--register] [--shots a,b] [--video] [--force]
+//          在基础白模上按分镜摆替身 / 道具 / 机位、查轴线与入画遮挡、出逐镜透视图（加 --video 顺带出稳定比例的白模预览视频）；摆位文件约定在 <项目>/staging/<章三位>/<首镜 ID>.json。
+//          角色模板 / 身高 / 体型以 characters.json 为唯一真值源，staging.actors 不得与之冲突（除非显式 --allow-actor-override）。
+//   audit-cast --slug <slug> [--chapter <n>] [--strict] [--json]
+//          核对角色身高体型标准（characters.json）与全章/全项目 staging 摆位跨分镜身高比例一致性
 //   status --slug <slug> [--chapter <n>] [--json]
 //          列出各场景状态的基础白模、本章各镜的透视图是否齐全 / 是否过期（基础白模重建后）
 //   sheet   --slug <slug> [--scenes a,b] [--cols 5] [--out <png>]
@@ -216,7 +218,30 @@ function stagingFiles(flags) {
   return list;
 }
 
-function mergeActorsFromCharacters(dir, staging, shots, board) {
+const SPEC_KEYS = ['template', 'height', 'build', 'color', 'size', 'tails', 'heads'];
+
+function specMismatchReason(key, baseVal, ovVal) {
+  if (baseVal === undefined || ovVal === undefined) return '';
+  if (key === 'height') {
+    if (Math.abs(Number(ovVal) - Number(baseVal)) > 0.01) return `height ${ovVal} 与标准 ${baseVal} 不一致`;
+    return '';
+  }
+  if (key === 'size') {
+    if (!Array.isArray(baseVal) || !Array.isArray(ovVal) || baseVal.length !== 3 || ovVal.length !== 3) return `size ${JSON.stringify(ovVal)} 与标准 ${JSON.stringify(baseVal)} 不一致`;
+    if (baseVal.some((v, i) => Math.abs(Number(v) - Number(ovVal[i])) > 0.01)) return `size ${JSON.stringify(ovVal)} 与标准 ${JSON.stringify(baseVal)} 不一致`;
+    return '';
+  }
+  if (key === 'tails' || key === 'heads') {
+    if (Number(ovVal) !== Number(baseVal)) return `${key} ${ovVal} 与标准 ${baseVal} 不一致`;
+    return '';
+  }
+  if (key === 'template' || key === 'build') {
+    if (String(ovVal).trim().toLowerCase() !== String(baseVal).trim().toLowerCase()) return `${key} ${ovVal} 与标准 ${baseVal} 不一致`;
+  }
+  return '';
+}
+
+function mergeActorsFromCharacters(dir, staging, shots, board, { allowActorOverride = false } = {}) {
   const charsPath = path.join(dir, 'characters.json');
   const characters = fs.existsSync(charsPath) ? readJson(charsPath) : [];
   const charById = new Map(characters.map((c) => [c.id, c]));
@@ -226,7 +251,7 @@ function mergeActorsFromCharacters(dir, staging, shots, board) {
   }
   const variantByActor = new Map();
   for (const shot of shots) {
-    const boardShot = board.shots.find((s) => s.id === shot.id);
+    const boardShot = board?.shots?.find((s) => s.id === shot.id);
     for (const ref of boardShot?.characterIds || []) {
       if (typeof ref === 'object' && ref?.characterId && ref?.variantId && !variantByActor.has(ref.characterId)) {
         variantByActor.set(ref.characterId, ref.variantId);
@@ -238,19 +263,30 @@ function mergeActorsFromCharacters(dir, staging, shots, board) {
     ...(staging.cast || []).map((c) => c.actor),
     ...shots.flatMap((s) => (s.cast || []).map((c) => c.actor)),
   ].filter(Boolean));
+  const conflicts = [];
   for (const id of usedIds) {
     const ch = charById.get(id);
     if (!ch) continue;
     const vid = variantByActor.get(id);
     const variant = (vid && (ch.variants || []).find((v) => v.id === vid)) || null;
     const base = {};
-    for (const key of ['height', 'build', 'color']) {
+    for (const key of SPEC_KEYS) {
       if (variant?.[key] !== undefined) base[key] = variant[key];
       else if (ch[key] !== undefined) base[key] = ch[key];
     }
-    actors[id] = { ...base, ...(actors[id] || {}) };
+    if (base.template === undefined && (variant?.shape || ch.shape)) base.template = variant?.shape || ch.shape;
+    const ov = actors[id] || {};
+    for (const key of ['template', 'height', 'build', 'size', 'tails', 'heads']) {
+      const reason = specMismatchReason(key, base[key], ov[key]);
+      if (reason) conflicts.push(`${id}${vid ? `(${vid})` : ''}: staging.actors ${reason}`);
+    }
+    if (vid && !ov.variantId) base.variantId = vid;
+    actors[id] = { ...base, ...ov };
   }
-  return actors;
+  if (conflicts.length && !allowActorOverride) {
+    fail(`角色身高/体型与 characters.json 标准冲突（请删去 staging.actors 覆写或更新 characters.json）：\n${conflicts.join('\n')}`);
+  }
+  return { actors, conflicts };
 }
 
 // 一份摆位：在基础白模上摆替身 / 道具 / 机位、查轴线与入画遮挡、出逐镜透视图；--register 把每镜 whiteModelUrl 写回分镜
@@ -285,21 +321,50 @@ async function stageOne(flags, stagingPath) {
   let outDir = flags.out ? path.resolve(flags.out) : path.join(dir, 'media', 'white-model', chapter, name);
   for (let v = 2; !flags.out && fs.existsSync(outDir); v += 1) outDir = path.join(dir, 'media', 'white-model', chapter, `${name}-v${v}`);
   fs.mkdirSync(outDir, { recursive: true });
-  const actors = mergeActorsFromCharacters(dir, staging, shots, board);
+  const { actors, conflicts } = mergeActorsFromCharacters(dir, staging, shots, board, { allowActorOverride: Boolean(flags['allow-actor-override']) });
   const stagingCopy = path.join(outDir, 'staging.json');
   writeJson(stagingCopy, { ...staging, actors, shots });
 
-  const result = runBlender(resolveBlender(flags), 'stage', ['--base', baseBlend, '--staging', stagingCopy, '--out', outDir], { blend: baseBlend });
+  const blenderArgs = ['--base', baseBlend, '--staging', stagingCopy, '--out', outDir];
+  if (flags.video) blenderArgs.push('--video');
+  const result = runBlender(resolveBlender(flags), 'stage', blenderArgs, { blend: baseBlend });
   const check = readJson(path.join(outDir, 'camera-check.json'));
+  const videos = [];
+  if (flags.video) {
+    const framesRoot = path.join(outDir, '_frames');
+    const concatList = [];
+    for (const s of check.shots) {
+      const shotFramesDir = path.join(framesRoot, s.id);
+      if (!fs.existsSync(shotFramesDir)) continue;
+      const clipPath = path.join(outDir, `${s.id}.mp4`);
+      execFileSync('ffmpeg', [
+        '-y', '-framerate', String(FPS), '-start_number', String(s.start),
+        '-i', path.join(shotFramesDir, 'frame_%04d.png'),
+        '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '18', clipPath,
+      ], { stdio: 'pipe' });
+      videos.push(clipPath);
+      concatList.push(`file '${clipPath.replace(/\\/g, '/').replace(/'/g, "'\\''")}'`);
+    }
+    if (concatList.length) {
+      const listPath = path.join(framesRoot, 'concat.txt');
+      fs.writeFileSync(listPath, concatList.join('\n') + '\n', 'utf8');
+      const previewMp4 = path.join(outDir, 'preview.mp4');
+      execFileSync('ffmpeg', ['-y', '-f', 'concat', '-safe', '0', '-i', listPath, '-c', 'copy', previewMp4], { stdio: 'pipe' });
+    }
+    fs.rmSync(framesRoot, { recursive: true, force: true });
+  }
+  const allWarnings = [...conflicts, ...(check.warnings || [])];
   const summary = {
     ok: true, ...result, sceneId: scene.id, stateId: state.id, chapter, dir: outDir, staging: path.relative(dir, stagingPath).split(path.sep).join('/'),
     seconds: Math.round((Date.now() - started) / 1000),
+    ...(flags.video ? { videos: videos.length, previewVideo: fs.existsSync(path.join(outDir, 'preview.mp4')) ? path.join(outDir, 'preview.mp4') : null } : {}),
     shots: check.shots.map((s) => ({
       id: s.id, frames: s.frames, lens: s.lens, side: s.side ?? 'n/a', sight: s.minSightlineDistance ?? null, action: s.minActionLineDistance ?? null,
       crossesAxis: s.crossesAxis || false, size: s.size ?? null, at: s.at, look: s.look,
+      actorHeights: (s.actorMetrics || []).map((m) => `${m.actor}:${m.worldHeight}m(${m.pose})`),
       cast: (s.subjects || []).map((x) => `${x.id}${x.inFrame ? '' : '(画外)'}${x.occludedBy ? `(被${x.occludedBy}挡)` : ''}@${x.x}`),
     })),
-    warnings: check.warnings,
+    warnings: allWarnings,
   };
   if (!flags.register) {
     console.log(JSON.stringify(summary, null, 2));
@@ -454,12 +519,122 @@ async function cmdReframe(flags) {
   console.log(JSON.stringify({ ...result, reframed: { setObjects: set.map((ob) => ob.id), overview } }, null, 2));
 }
 
+function cmdAuditCast(flags) {
+  const dir = projectDir(flags.slug);
+  const charsPath = path.join(dir, 'characters.json');
+  const characters = fs.existsSync(charsPath) ? readJson(charsPath) : [];
+  const charById = new Map(characters.map((c) => [c.id, c]));
+  const nonHumanHint = /妖狐|妖兽|巨蟒|傀儡|机关造物|巨兽|神兽|魔兽|quadruped/i;
+  const issues = [];
+  const missingSpecs = [];
+
+  for (const ch of characters) {
+    const v0 = ch.variants?.[0] || {};
+    const template = String(ch.template || ch.shape || 'humanoid').toLowerCase();
+    const isNonHuman = (v0.viewLayout && v0.viewLayout.includes('quadruped')) || nonHumanHint.test(`${ch.name} ${ch.role || ''}`);
+    if (ch.height === undefined) missingSpecs.push(`${ch.id} (${ch.name}): 缺少 height`);
+    if (template === 'humanoid' && !ch.build) missingSpecs.push(`${ch.id} (${ch.name}): 缺少 build`);
+    if (isNonHuman && template === 'humanoid') {
+      issues.push(`${ch.id} (${ch.name}): 非人形角色必须指定非人形 template（fox / quadruped / golem / serpent / hydra / flying）`);
+    }
+    if (template !== 'humanoid' && !Array.isArray(ch.size)) {
+      issues.push(`${ch.id} (${ch.name}): 非人形角色建议显式锁定 size [w, l, h]`);
+    }
+  }
+
+  const chapters = flags.chapter
+    ? [padChapter(flags.chapter)]
+    : (fs.existsSync(path.join(dir, 'staging')) ? fs.readdirSync(path.join(dir, 'staging')).filter((n) => /^\d+$/.test(n)).sort() : []);
+
+  const seenSpecs = new Map();
+  const stagedFiles = [];
+  for (const ch of chapters) {
+    const boardPath = path.join(dir, 'storyboards', `${ch}.json`);
+    const board = fs.existsSync(boardPath) ? readJson(boardPath) : { shots: [] };
+    const folder = path.join(dir, 'staging', ch);
+    const files = fs.existsSync(folder) ? fs.readdirSync(folder).filter((f) => f.endsWith('.json')).sort() : [];
+    for (const file of files) {
+      const fullPath = path.join(folder, file);
+      const rel = path.relative(dir, fullPath).split(path.sep).join('/');
+      stagedFiles.push(rel);
+      const staging = readJson(fullPath);
+      const shots = staging.shots || [];
+
+      const usedIds = new Set([
+        ...Object.keys(staging.actors || {}),
+        ...(staging.cast || []).map((c) => c.actor),
+        ...shots.flatMap((s) => (s.cast || []).map((c) => c.actor)),
+      ].filter(Boolean));
+      for (const id of usedIds) {
+        const chRec = charById.get(id);
+        if (!chRec) {
+          issues.push(`${rel}: cast 引用了 characters.json 不存在的角色 ${id}`);
+          continue;
+        }
+        const ov = staging.actors?.[id] || {};
+        const vid = (() => {
+          for (const s of shots) {
+            const bs = board.shots.find((x) => x.id === s.id);
+            const r = bs?.characterIds?.find((c) => (typeof c === 'object' ? c.characterId === id : c === id));
+            if (typeof r === 'object' && r.variantId) return r.variantId;
+          }
+          return '';
+        })();
+        const variant = (vid && (chRec.variants || []).find((v) => v.id === vid)) || null;
+        const base = {};
+        for (const key of SPEC_KEYS) {
+          if (variant?.[key] !== undefined) base[key] = variant[key];
+          else if (chRec[key] !== undefined) base[key] = chRec[key];
+        }
+        for (const key of ['template', 'height', 'build', 'size', 'tails', 'heads']) {
+          const reason = specMismatchReason(key, base[key], ov[key]);
+          if (reason) issues.push(`${rel}: ${id}${vid ? `(${vid})` : ''} ${reason}`);
+        }
+        const resolvedHeight = ov.height ?? base.height ?? 1.7;
+        const resolvedTemplate = String(ov.template || base.template || 'humanoid').toLowerCase();
+        const resolvedBuild = String(ov.build || base.build || '').toLowerCase();
+        const key = `${id}::${vid || 'default'}`;
+        const prev = seenSpecs.get(key);
+        if (!prev) {
+          seenSpecs.set(key, { height: resolvedHeight, template: resolvedTemplate, build: resolvedBuild, file: rel });
+        } else if (Math.abs(prev.height - resolvedHeight) > 0.01 || prev.template !== resolvedTemplate || (resolvedBuild && prev.build && prev.build !== resolvedBuild)) {
+          issues.push(`${rel}: ${key} 与 ${prev.file} 身高/体型不一致（${resolvedTemplate}/${resolvedHeight}m/${resolvedBuild} vs ${prev.template}/${prev.height}m/${prev.build}）`);
+        }
+      }
+
+      const allProps = [...(staging.props || []), ...shots.flatMap((s) => s.props || [])];
+      for (const prop of allProps) {
+        const pid = String(prop.id || '').toUpperCase();
+        const sh = String(prop.shape || '').toLowerCase();
+        if (['fox', 'quadruped', 'beast', 'golem', 'puppet', 'serpent', 'hydra', 'python', 'snake'].includes(sh) || /FOX|PYTHON|HYDRA|GOLEM|PUPPET/.test(pid)) {
+          issues.push(`${rel}: 道具 ${prop.id} 冒充非人形角色（请改用 cast[].actor 绑定 characters.json 角色，保证跨分镜身高一致）`);
+        }
+      }
+    }
+  }
+
+  const strictErrors = flags.strict ? [...issues, ...missingSpecs] : issues;
+  const out = {
+    ok: strictErrors.length === 0,
+    slug: flags.slug,
+    characters: characters.length,
+    stagedFiles: stagedFiles.length,
+    missingSpecsCount: missingSpecs.length,
+    missingSpecs,
+    issues,
+    actorsAudited: Object.fromEntries([...seenSpecs.entries()].map(([k, v]) => [k, { height: v.height, template: v.template, build: v.build }])),
+  };
+  if (flags.json || true) console.log(JSON.stringify(out, null, 2));
+  if (strictErrors.length) process.exit(1);
+}
+
 const { values, positionals } = parseArgs({
   options: {
     slug: { type: 'string' }, scene: { type: 'string' }, state: { type: 'string' }, states: { type: 'string' }, layout: { type: 'string' },
     'no-register': { type: 'boolean' }, chapter: { type: 'string' }, staging: { type: 'string' }, out: { type: 'string' }, register: { type: 'boolean' },
     shots: { type: 'string' }, json: { type: 'boolean' }, blender: { type: 'string' }, 'data-root': { type: 'string' },
-    run: { type: 'string' }, all: { type: 'boolean' }, force: { type: 'boolean' },
+    run: { type: 'string' }, all: { type: 'boolean' }, force: { type: 'boolean' }, video: { type: 'boolean' },
+    'allow-actor-override': { type: 'boolean' }, strict: { type: 'boolean' },
     scenes: { type: 'string' }, cols: { type: 'string' }, exclude: { type: 'string' }, pad: { type: 'string' }, target: { type: 'string' }, size: { type: 'string' }, el: { type: 'string' },
   },
   allowPositionals: true,
@@ -472,4 +647,5 @@ else if (subcommand === 'status') cmdStatus(values);
 else if (subcommand === 'sheet') cmdSheet(values);
 else if (subcommand === 'export') cmdExport(values);
 else if (subcommand === 'reframe') await cmdReframe(values);
-else fail('Unknown subcommand. Expected: build | register | export | stage | status | sheet | reframe');
+else if (subcommand === 'audit-cast') cmdAuditCast(values);
+else fail('Unknown subcommand. Expected: build | register | export | stage | status | sheet | reframe | audit-cast');

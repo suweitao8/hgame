@@ -589,6 +589,35 @@ function formatVoiceReadout(voiceId, voiceStyle) {
   return [label, voiceStyle].filter(Boolean).join(' — ');
 }
 
+const WHITE_MODEL_TEMPLATE_LABELS = {
+  humanoid: '人形',
+  fox: '妖狐',
+  quadruped: '四足兽',
+  beast: '四足兽',
+  golem: '机关傀儡',
+  puppet: '机关傀儡',
+  serpent: '巨蟒',
+  hydra: '双头巨蟒',
+  python: '巨蟒',
+  snake: '蛇',
+  flying: '飞禽',
+  bird: '飞禽',
+  dragon: '飞龙',
+};
+
+function formatBodySpecReadout(ch, variant) {
+  const template = String(variant?.template || ch?.template || 'humanoid').trim().toLowerCase();
+  const height = variant?.height ?? ch?.height;
+  const build = String(variant?.build || ch?.build || '').trim();
+  const size = Array.isArray(variant?.size) ? variant.size : (Array.isArray(ch?.size) ? ch.size : null);
+  const parts = [];
+  if (template && template !== 'humanoid') parts.push(WHITE_MODEL_TEMPLATE_LABELS[template] || template);
+  if (Number.isFinite(Number(height))) parts.push(`${Number(height)}m`);
+  if (size && size.length === 3 && template !== 'humanoid') parts.push(`${size.join('×')}m`);
+  else if (build) parts.push(build);
+  return parts.length ? `白模 ${parts.join(' · ')}` : '';
+}
+
 function renderCharactersStage() {
   void ensureFlowVoices();
   const ch = state.bundle.characters.find((c) => c.id === state.selectedCharId) || state.bundle.characters[0];
@@ -607,6 +636,7 @@ function renderCharactersStage() {
   const viewLabel = getVariantViewLabel(activeVariant);
   const aliases = Array.isArray(ch.aliases) ? ch.aliases.map((a) => String(a || '').trim()).filter(Boolean) : [];
   const voiceText = formatVoiceReadout(ch.voiceId, ch.voiceStyle);
+  const bodyText = formatBodySpecReadout(ch, activeVariant);
   const promptText = String(activeVariant.prompt || '').trim();
 
   stageBody.innerHTML = `
@@ -615,6 +645,7 @@ function renderCharactersStage() {
         <div class="drama-char-profile-head">
           <h2 id="dc-title">${esc(ch.name)}</h2>
           <span class="drama-char-meta-pill is-category" data-category="${characterCategory(ch)}">${characterCategoryLabel(ch)}</span>
+          ${bodyText ? `<span class="drama-char-meta-pill">${esc(bodyText)}</span>` : ''}
           ${voiceText ? `<span class="drama-char-meta-pill drama-char-voice-pill">${esc(voiceText)}</span>` : ''}
         </div>
         ${ch.origin ? `<div class="drama-char-origin">${esc(ch.origin)}</div>` : ''}
