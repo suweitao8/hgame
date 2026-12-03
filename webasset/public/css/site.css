@@ -3517,7 +3517,7 @@ button { color: inherit; }
 .drama-sb-table {
   table-layout: fixed;
   width: 100%;
-  min-width: 1020px;
+  min-width: 1120px;
 }
 .drama-sb-table td { vertical-align: middle; }
 .drama-sb-table th.col-idx,
@@ -3574,7 +3574,7 @@ button { color: inherit; }
 }
 .drama-sb-table th.col-audio,
 .drama-sb-table td.col-audio {
-  width: max(200px, calc((100% - 528px) * 0.25));
+  width: 16%;
 }
 .drama-sb-tags {
   display: flex;
