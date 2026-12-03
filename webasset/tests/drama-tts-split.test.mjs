@@ -88,3 +88,31 @@ test('ffmpeg post-input seek (-i before -ss -t) preserves exact tail clip durati
   ]).toString().trim());
   assert.ok(Math.abs(dur - 5.6) < 0.05, `expected ~5.6s, got ${dur}`);
 });
+
+test('alignSegmentsToLines handles 46 shots across ~120 VAD segments quickly and accurately', () => {
+  const lines = [];
+  const asrSegments = [];
+  let cursor = 0.2;
+  const verbs = ['出发', '停下', '转身', '观察', '寻找', '记录', '前进', '休息'];
+  for (let i = 0; i < 46; i++) {
+    const id = `S${String(i + 1).padStart(2, '0')}`;
+    const p1 = `第${i + 1}号角色${verbs[i % verbs.length]}`;
+    const p2 = `在雨雾山路第${i + 10}段继续前行`;
+    const p3 = `终于看见远处山巅微光`;
+    const full = i % 2 === 0 ? `${p1}，${p2}，${p3}。` : `${p1}，${p2}。`;
+    lines.push({ id, expected: full });
+    const parts = i % 2 === 0 ? [p1, p2, p3] : [p1, p2];
+    for (const part of parts) {
+      asrSegments.push({ start: Number(cursor.toFixed(2)), end: Number((cursor + 1.2).toFixed(2)), text: part });
+      cursor += 1.4;
+    }
+    cursor += 0.6;
+  }
+  const t0 = Date.now();
+  const res = alignSegmentsToLines(asrSegments, lines);
+  const elapsedMs = Date.now() - t0;
+  assert.equal(res.ok, true);
+  assert.equal(res.items.length, 46);
+  assert.ok(res.items.every((it) => it.ok && it.matchRatio === 1));
+  assert.ok(elapsedMs < 2000, `expected fast DP alignment, took ${elapsedMs}ms`);
+});

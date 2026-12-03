@@ -14,6 +14,8 @@ const REPO_ROOT = path.resolve(SCRIPT_DIR, '../../../..');
 const SEGMENTS_PY = path.join(REPO_ROOT, 'webasset/scripts/drama-speech-segments.py');
 
 export const MIN_MATCH_RATIO = 0.65;
+const MAX_SEGMENTS_PER_LINE = 10;
+const EXEC_MAX_BUFFER = 128 * 1024 * 1024;
 
 export function cleanSpeechText(text) {
   return String(text || '')
@@ -68,25 +70,34 @@ export function alignSegmentsToLines(asrSegments, lines) {
     };
   }
 
-  const dp = Array.from({ length: N + 1 }, () => new Array(M + 1).fill(-Infinity));
-  const back = Array.from({ length: N + 1 }, () => new Array(M + 1).fill(-1));
-  dp[0][0] = 0;
+  function solveDp(maxSegsPerLine) {
+    const dp = Array.from({ length: N + 1 }, () => new Array(M + 1).fill(-Infinity));
+    const back = Array.from({ length: N + 1 }, () => new Array(M + 1).fill(-1));
+    dp[0][0] = 0;
 
-  for (let i = 1; i <= N; i++) {
-    const line = lines[i - 1];
-    const weight = Math.max(1, cleanSpeechText(line.expected).length);
-    for (let j = i; j <= M - (N - i); j++) {
-      for (let k = i - 1; k < j; k++) {
-        if (!Number.isFinite(dp[i - 1][k])) continue;
-        const mergedText = asrSegments.slice(k, j).map((s) => s.text || '').join('');
-        const sim = similarityScore(line.expected, mergedText);
-        const total = dp[i - 1][k] + sim * weight;
-        if (total > dp[i][j]) {
-          dp[i][j] = total;
-          back[i][j] = k;
+    for (let i = 1; i <= N; i++) {
+      const line = lines[i - 1];
+      const weight = Math.max(1, cleanSpeechText(line.expected).length);
+      for (let j = i; j <= M - (N - i); j++) {
+        const minK = maxSegsPerLine > 0 ? Math.max(i - 1, j - maxSegsPerLine) : i - 1;
+        for (let k = minK; k < j; k++) {
+          if (!Number.isFinite(dp[i - 1][k])) continue;
+          const mergedText = asrSegments.slice(k, j).map((s) => s.text || '').join('');
+          const sim = similarityScore(line.expected, mergedText);
+          const total = dp[i - 1][k] + sim * weight;
+          if (total > dp[i][j]) {
+            dp[i][j] = total;
+            back[i][j] = k;
+          }
         }
       }
     }
+    return { dp, back };
+  }
+
+  let { dp, back } = solveDp(M <= N * MAX_SEGMENTS_PER_LINE ? MAX_SEGMENTS_PER_LINE : 0);
+  if (!Number.isFinite(dp[N][M])) {
+    ({ dp, back } = solveDp(0));
   }
 
   const ranges = new Array(N);
@@ -167,7 +178,7 @@ function resolvePythonExe(explicitPython) {
 function readPcm16k(wavPath) {
   const raw = execFileSync('ffmpeg', [
     '-v', 'error', '-i', wavPath, '-ac', '1', '-ar', '16000', '-f', 'f32le', '-',
-  ], { maxBuffer: 64 * 1024 * 1024 });
+  ], { maxBuffer: EXEC_MAX_BUFFER });
   return new Float32Array(raw.buffer, raw.byteOffset, Math.floor(raw.byteLength / 4));
 }
 
@@ -194,7 +205,7 @@ function runFunAsrOnWav(wavPath, pythonExe) {
     fs.writeFileSync(jobPath, JSON.stringify({ files: [{ id: 'batch', path: wrapped }] }));
     const stdout = execFileSync(pythonExe, [SEGMENTS_PY, jobPath], {
       encoding: 'utf8',
-      maxBuffer: 32 * 1024 * 1024,
+      maxBuffer: EXEC_MAX_BUFFER,
     });
     const line = stdout.split(/\r?\n/).find((l) => l.startsWith('__RESULT__'));
     if (!line) throw new Error('drama-speech-segments.py 未返回 __RESULT__');
@@ -295,11 +306,14 @@ export function splitBatchWav({ wavPath, spec, outDir, segmentsOut, pythonExe })
     fs.writeFileSync(segmentsOut, JSON.stringify(existingSegments, null, 2) + '\n', 'utf8');
   }
 
+  const failedIds = outputs.filter((o) => !o.ok).map((o) => o.id);
   return {
     ok: alignment.ok,
     wavPath,
     totalDuration: Number(totalDuration.toFixed(3)),
     vadCount: (asrResult.segments || []).length,
+    passedCount: outputs.length - failedIds.length,
+    failedIds,
     cuts: cuts.map((c) => Number(c.toFixed(3))),
     items: outputs,
   };

@@ -22,11 +22,11 @@ const { values } = parseArgs({
     slug: { type: 'string' }, chapter: { type: 'string' }, batch: { type: 'string' }, shots: { type: 'string' },
     styles: { type: 'string' }, texts: { type: 'string' }, 'data-root': { type: 'string' }, port: { type: 'string' },
     force: { type: 'boolean' }, 'dry-run': { type: 'boolean' },
-    group: { type: 'boolean', default: false }, 'max-group': { type: 'string', default: '6' },
+    group: { type: 'boolean', default: false }, 'group-by-voice': { type: 'boolean', default: false }, 'max-group': { type: 'string' },
   },
 });
 if (!values.slug || !values.chapter || !values.batch) {
-  console.error('Usage: node aistudio-tts.mjs --slug <slug> --chapter <n> --batch <batch> [--shots S01-01,S01-02] [--styles <json>] [--texts <json>] [--group] [--max-group 6] [--force] [--dry-run]');
+  console.error('Usage: node aistudio-tts.mjs --slug <slug> --chapter <n> --batch <batch> [--shots S01-01,S01-02] [--styles <json>] [--texts <json>] [--group | --group-by-voice] [--max-group 6] [--force] [--dry-run]');
   process.exit(1);
 }
 const chPad = String(Number(values.chapter)).padStart(3, '0');
@@ -73,9 +73,53 @@ const lines = storyboard.shots
   .filter((line) => line.text);
 for (const line of lines) if (!line.voice) throw new Error(`${line.id}: 没有绑定音色（旁白取 defaultNarratorVoice，对白取说话者的 voiceId）`);
 
-const maxGroup = Math.max(2, Number(values['max-group']) || 6);
+const byVoice = Boolean(values['group-by-voice']);
+const grouped = Boolean(values.group || byVoice);
+const explicitMaxGroup = values['max-group'] !== undefined ? Number(values['max-group']) : null;
+const maxGroup = byVoice
+  ? (explicitMaxGroup && explicitMaxGroup > 0 ? Math.max(2, explicitMaxGroup) : Infinity)
+  : Math.max(2, explicitMaxGroup || 6);
+
+function makeGroupTask(chunk) {
+  if (chunk.length === 1) return chunk[0];
+  const first = chunk[0];
+  const safeVoice = String(first.voice).replace(/[^A-Za-z0-9_-]/g, '');
+  const groupId = `group-${safeVoice}-${first.id}-${chunk[chunk.length - 1].id}`;
+  const sep = chunk.length > 4 ? '\n<long pause> <long pause>\n' : '\n<long pause>\n';
+  return {
+    id: groupId,
+    isGroup: true,
+    sceneId: first.sceneId,
+    voice: first.voice,
+    style: first.style,
+    text: chunk.map((l) => l.text).join(sep),
+    out: path.join(voicesDir, `${groupId}.wav`),
+    children: chunk,
+    skip: false,
+  };
+}
+
 function buildTasks(rawLines) {
-  if (!values.group) return rawLines;
+  if (!grouped) return rawLines;
+  if (byVoice) {
+    const tasks = [];
+    const buckets = new Map();
+    for (const line of rawLines) {
+      if (line.skip) {
+        tasks.push(line);
+        continue;
+      }
+      const key = `${line.voice}\0${line.style}`;
+      if (!buckets.has(key)) buckets.set(key, []);
+      buckets.get(key).push(line);
+    }
+    for (const bucket of buckets.values()) {
+      for (let i = 0; i < bucket.length; i += maxGroup) {
+        tasks.push(makeGroupTask(bucket.slice(i, i + maxGroup)));
+      }
+    }
+    return tasks;
+  }
   const tasks = [];
   let i = 0;
   while (i < rawLines.length) {
@@ -93,22 +137,7 @@ function buildTasks(rawLines) {
       chunk.push(next);
       j += 1;
     }
-    if (chunk.length === 1) {
-      tasks.push(first);
-    } else {
-      const groupId = `group-${chunk[0].id}-${chunk[chunk.length - 1].id}`;
-      tasks.push({
-        id: groupId,
-        isGroup: true,
-        sceneId: first.sceneId,
-        voice: first.voice,
-        style: first.style,
-        text: chunk.map((l) => l.text).join('\n<long pause>\n'),
-        out: path.join(voicesDir, `${groupId}.wav`),
-        children: chunk,
-        skip: false,
-      });
-    }
+    tasks.push(makeGroupTask(chunk));
     i = j;
   }
   return tasks;
@@ -121,10 +150,10 @@ if (values['dry-run']) {
     dryRun: true,
     batchDir,
     lines: lines.map(({ id, text, voice, style, skip }) => ({ id, text, voice, style, skip })),
-    ...(values.group ? {
+    ...(grouped ? {
       groups: tasks.map((t) => (t.isGroup
-        ? { id: t.id, shots: t.children.map((c) => c.id), voice: t.voice, style: t.style, text: t.text }
-        : { id: t.id, shots: [t.id], voice: t.voice, style: t.style, text: t.text, skip: t.skip })),
+        ? { id: t.id, count: t.children.length, chars: t.text.length, shots: t.children.map((c) => c.id), voice: t.voice, style: t.style, text: t.text }
+        : { id: t.id, count: 1, chars: t.text.length, shots: [t.id], voice: t.voice, style: t.style, text: t.text, skip: t.skip })),
     } : {}),
   };
   console.log(JSON.stringify(payload, null, 2));
@@ -299,7 +328,7 @@ try {
         }
       }
       // 等生成结束：Stop 消失、Run 恢复、Download 可用，且播放器出现非零时长或 Play/Pause 按钮并连续稳定 2 秒
-      const waitDeadline = Date.now() + 180000;
+      const waitDeadline = Date.now() + Math.max(180000, Math.min(600000, line.text.length * 700));
       let stableTicks = 0;
       let lastSig = '';
       let ready = false;
@@ -341,7 +370,7 @@ try {
       let saved = null;
       let prevFile = '';
       let prevSize = -1;
-      for (const deadline = Date.now() + 60000; Date.now() < deadline && !saved;) {
+      for (const deadline = Date.now() + 120000; Date.now() < deadline && !saved;) {
         await sleep(500);
         const fresh = [...listDownloads()].filter((name) => !beforeDl.has(name) && !/\.crdownload$/i.test(name));
         const wav = fresh.find((name) => /\.wav$/i.test(name));
@@ -355,12 +384,12 @@ try {
           prevSize = size;
         }
       }
-      if (!saved) throw new Error('Download 后 60 秒内没有看到完整 WAV');
+      if (!saved) throw new Error('Download 后 120 秒内没有看到完整 WAV');
       fs.copyFileSync(saved, line.out);
       try { fs.unlinkSync(saved); } catch { /* keep */ }
       const seconds = durationOf(line.out);
       const minExpectedSec = line.isGroup
-        ? Math.min(1.6, line.children.reduce((s, c) => s + c.text.length, 0) * 0.08)
+        ? Math.min(20, line.children.reduce((s, c) => s + c.text.length, 0) * 0.08)
         : Math.min(0.8, line.text.length * 0.08);
       if (seconds < minExpectedSec) throw new Error(`音频时长可疑：${seconds.toFixed(2)} 秒`);
       if (line.isGroup) {
