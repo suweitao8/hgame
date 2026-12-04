@@ -590,6 +590,7 @@ async function stageOne(flags, stagingPath) {
 
   const blenderArgs = ['--base', baseBlend, '--staging', stagingCopy, '--out', outDir];
   if (flags.video) blenderArgs.push('--video');
+  if (flags['overlay-ref']) blenderArgs.push('--overlay-ref', path.resolve(flags['overlay-ref']));
   const result = runBlender(resolveBlender(flags), 'stage', blenderArgs, { blend: baseBlend });
   const check = readJson(path.join(outDir, 'camera-check.json'));
   const videos = [];
@@ -898,7 +899,7 @@ const { values, positionals } = parseArgs({
     slug: { type: 'string' }, scene: { type: 'string' }, state: { type: 'string' }, states: { type: 'string' }, layout: { type: 'string' },
     'no-register': { type: 'boolean' }, chapter: { type: 'string' }, staging: { type: 'string' }, out: { type: 'string' }, register: { type: 'boolean' },
     shots: { type: 'string' }, json: { type: 'boolean' }, blender: { type: 'string' }, 'data-root': { type: 'string' },
-    run: { type: 'string' }, all: { type: 'boolean' }, force: { type: 'boolean' }, video: { type: 'boolean' },
+    run: { type: 'string' }, all: { type: 'boolean' }, force: { type: 'boolean' }, video: { type: 'boolean' }, 'overlay-ref': { type: 'string' },
     'allow-actor-override': { type: 'boolean' }, strict: { type: 'boolean' },
     scenes: { type: 'string' }, cols: { type: 'string' }, exclude: { type: 'string' }, pad: { type: 'string' }, target: { type: 'string' }, size: { type: 'string' }, el: { type: 'string' },
   },

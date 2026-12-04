@@ -717,10 +717,94 @@ def build_ramp(item, ctx):
     return {'parts': [prism(item['id'], bottom, mat=material(item.get('mat', 'ground')), coll=ctx.set, top=top)]}
 
 
+def build_round_platform(item, ctx):
+    """圆形石台/演武台/祭坛：at 为底面圆心，r 半径，h 总高，tiers 同心台阶环数（默认 1）。"""
+    at = item['at']
+    x0, y0 = float(at[0]), float(at[1])
+    z0 = float(at[2]) if len(at) > 2 else 0.0
+    r = float(item.get('r', 5.0))
+    h = float(item.get('h', 0.6))
+    tiers = max(1, int(item.get('tiers', 1)))
+    step_r = float(item.get('stepR', 0.65))
+    segs = max(16, int(item.get('segments', 36)))
+    mat = material(item.get('mat', 'stone'))
+    parts = []
+    tier_h = h / tiers
+    for i in range(tiers):
+        ri = r + (tiers - 1 - i) * step_r
+        zi = z0 + i * tier_h
+        parts.append(cylinder(f"{item['id']} tier{i}", (x0, y0, zi), ri, tier_h, mat, ctx.set, segments=segs, smooth=True))
+    return {'parts': parts}
+
+
+def build_arc_pillars(item, ctx):
+    """圆弧阵列石柱/战旗柱：at 圆心，r 半径，fromDeg..toDeg 起止角，count 根数，pillarR/pillarH，flag 可选旗帜。"""
+    at = item['at']
+    x0, y0 = float(at[0]), float(at[1])
+    z0 = float(at[2]) if len(at) > 2 else 0.0
+    r = float(item.get('r', 6.0))
+    a0 = float(item.get('fromDeg', -60.0))
+    a1 = float(item.get('toDeg', 60.0))
+    count = max(1, int(item.get('count', 6)))
+    pr = float(item.get('pillarR', 0.22))
+    ph = float(item.get('pillarH', 3.6))
+    mat = material(item.get('mat', 'stone'))
+    flag_mat = material(item.get('flagMat', 'wood'))
+    has_flag = bool(item.get('flag', False))
+    parts = []
+    for i in range(count):
+        t = 0.5 if count == 1 else i / (count - 1)
+        ang = math.radians(a0 + (a1 - a0) * t)
+        px, py = x0 + r * math.cos(ang), y0 + r * math.sin(ang)
+        parts.append(cylinder(f"{item['id']} p{i}", (px, py, z0), pr * 1.35, 0.35, mat, ctx.set, segments=12, smooth=True))
+        parts.append(cylinder(f"{item['id']} c{i}", (px, py, z0 + 0.35), pr, ph - 0.35, mat, ctx.set, segments=12, smooth=True))
+        if has_flag:
+            fw = float(item.get('flagW', 1.25))
+            fh = float(item.get('flagH', 0.65))
+            fx, fy = px + math.cos(ang) * (pr + fw * 0.5), py + math.sin(ang) * (pr + fw * 0.5)
+            parts.append(box(f"{item['id']} f{i}", (fx, fy, z0 + ph - fh * 0.65), (fw, 0.04, fh), flag_mat, ctx.set, rot=math.degrees(ang), anchor='center'))
+    return {'parts': parts}
+
+
+def build_chinese_roof(item, ctx):
+    """中式单檐/重檐歇山飞檐屋顶：at 底面中心，size [宽, 进深, 总高]，eave 挑檐，tiers 层数(1/2)，rot 旋转角(度)。"""
+    at = item['at']
+    x0, y0 = float(at[0]), float(at[1])
+    z0 = float(at[2]) if len(at) > 2 else 0.0
+    sx, sy, sh = [float(v) for v in item.get('size', [10.0, 7.0, 3.2])]
+    eave = float(item.get('eave', 1.1))
+    tiers = max(1, min(2, int(item.get('tiers', 2))))
+    rot_rad = math.radians(float(item.get('rot', 0.0)))
+    c, s = math.cos(rot_rad), math.sin(rot_rad)
+    mat = material(item.get('mat', 'roof'))
+
+    def rot_pt(dx, dy, dz):
+        return (x0 + dx * c - dy * s, y0 + dx * s + dy * c, z0 + dz)
+
+    parts = []
+    for t in range(tiers):
+        frac0 = t / tiers
+        frac1 = (t + 1) / tiers
+        scale_b = 1.0 - 0.16 * t
+        scale_t = 0.52 if t == tiers - 1 else (scale_b * 0.72)
+        bw, bd = (sx + 2 * eave) * scale_b, (sy + 2 * eave) * scale_b
+        tw, td = sx * scale_t, sy * (0.12 if t == tiers - 1 else scale_t)
+        zb = sh * frac0
+        zt = sh * frac1
+        bottom = [rot_pt(ax * bw / 2, ay * bd / 2, zb) for ax, ay in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+        top = [rot_pt(ax * tw / 2, ay * td / 2, zt) for ax, ay in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+        parts.append(prism(f"{item['id']} tier{t}", bottom, mat=mat, coll=ctx.set, top=top))
+    # 正脊
+    ridge_w = sx * 0.56
+    parts.append(box(f"{item['id']} ridge", (x0, y0, z0 + sh), (ridge_w, 0.28, 0.28), mat, ctx.set, rot=math.degrees(rot_rad), anchor='bottom'))
+    return {'parts': parts}
+
+
 BUILDERS = {
     'box': build_box, 'plane': build_plane, 'cyl': build_cyl, 'sphere': build_sphere, 'rock': build_rock,
     'wall': build_wall, 'room': build_room, 'roof': build_roof, 'terrain': build_terrain, 'path': build_path,
     'fence': build_fence, 'tree': build_tree, 'forest': build_forest, 'stairs': build_stairs, 'ramp': build_ramp,
+    'round_platform': build_round_platform, 'arc_pillars': build_arc_pillars, 'chinese_roof': build_chinese_roof,
 }
 
 
@@ -859,11 +943,38 @@ def apply_view(view, scene):
         ob.hide_render = bool(hide and view in list(hide))
 
 
-def render_to(scene, filepath, camera, frame=1):
+def _write_overlay_blend(wm_path, ref_path, out_path, alpha=0.5):
+    """将普通直线透视场景参考图与白模渲染图做 50% 半透明叠图，用于地编同机位校准验收（不污染正式白模图）。"""
+    if not ref_path or not os.path.isfile(ref_path) or not os.path.isfile(wm_path):
+        return None
+    img_wm = bpy.data.images.load(wm_path, check_existing=False)
+    img_ref = bpy.data.images.load(ref_path, check_existing=False)
+    w, h = img_wm.size[0], img_wm.size[1]
+    if img_ref.size[0] != w or img_ref.size[1] != h:
+        img_ref.scale(w, h)
+    px_wm = list(img_wm.pixels)
+    px_ref = list(img_ref.pixels)
+    a = float(alpha)
+    b = 1.0 - a
+    out_img = bpy.data.images.new('_wm_overlay_tmp', width=w, height=h, alpha=True)
+    out_img.pixels.foreach_set([px_wm[i] * a + px_ref[i] * b if (i % 4) < 3 else 1.0 for i in range(len(px_wm))])
+    out_img.filepath_raw = out_path
+    out_img.file_format = 'PNG'
+    out_img.save()
+    bpy.data.images.remove(out_img)
+    bpy.data.images.remove(img_ref)
+    bpy.data.images.remove(img_wm)
+    return out_path
+
+
+def render_to(scene, filepath, camera, frame=1, overlay_ref=None):
     scene.camera = camera
     scene.frame_set(frame)
     scene.render.filepath = filepath
     bpy.ops.render.render(write_still=True)
+    if overlay_ref:
+        stem, _ = os.path.splitext(filepath)
+        _write_overlay_blend(filepath, overlay_ref, f'{stem}_overlay.png', alpha=0.5)
 
 
 def fit_camera(bounds, lens, az_deg=225.0, el_deg=50.0, margin=1.08):
@@ -1247,37 +1358,60 @@ def _apply_rig_body_scale(template, spec, arm, meshes):
                 shift_bone_x(f'wing_in_{s}', sx * 0.145 * (rw - 1.0))
 
 
-# 标准可复用电影级全身姿势扩展（无需重烘焙 poses.json 即可全项目复用）
-BUILTIN_FULL_POSES = {
-    # 武侠沉腰提刀三七步（Contrapposto 拧腰沉肩、前脚踏实微屈、后脚稳撑、极具武道张力）
-    'martial_blade_stance': {
-        'pelvis': [4.0, 14.0, -2.0],
-        'spine_01': [4.0, -8.0, 1.5],
-        'spine_02': [2.0, -10.0, 1.0],
-        'neck_01': [-2.0, -6.0, 0.0],
-        'head': [3.0, -14.0, -2.0],
-        'thigh_l': [-18.0, -8.0, 6.0],
-        'calf_l': [22.0, 0.0, 0.0],
-        'foot_l': [-4.0, 6.0, -4.0],
-        'thigh_r': [12.0, 10.0, -7.0],
-        'calf_r': [12.0, 0.0, 0.0],
-        'foot_r': [-22.0, -8.0, 5.0],
-    },
-    # 宗师临渊持刀背影（稳步挺立、阔肩挺胸、抬头远望云海，孤绝威严）
-    'martial_blade_overlook': {
-        'pelvis': [-2.0, 6.0, 0.0],
-        'spine_01': [-3.0, -4.0, 0.0],
-        'spine_02': [-4.0, -4.0, 0.0],
-        'neck_01': [-6.0, -4.0, 0.0],
-        'head': [-10.0, -6.0, 0.0],
-        'thigh_l': [-6.0, -4.0, 4.0],
-        'calf_l': [6.0, 0.0, 0.0],
-        'foot_l': [0.0, 3.0, -3.0],
-        'thigh_r': [5.0, 5.0, -4.0],
-        'calf_r': [5.0, 0.0, 0.0],
-        'foot_r': [-8.0, -3.0, 3.0],
-    },
-}
+# 标准可复用电影级全身姿势扩展（优先加载 webasset/public/models/drama-rigs/full-poses.json 中的 UE5 Anim58 动捕库）
+_FULL_POSES_CACHE = None
+
+
+def _load_full_poses_lib():
+    global _FULL_POSES_CACHE
+    if _FULL_POSES_CACHE is not None:
+        return _FULL_POSES_CACHE
+    loaded = {
+        # 武侠沉腰提刀三七步（Contrapposto 拧腰沉肩、前脚踏实微屈、后脚稳撑、极具武道张力）
+        'martial_blade_stance': {
+            'pelvis': [4.0, 14.0, -2.0],
+            'spine_01': [4.0, -8.0, 1.5],
+            'spine_02': [2.0, -10.0, 1.0],
+            'neck_01': [-2.0, -6.0, 0.0],
+            'head': [3.0, -14.0, -2.0],
+            'thigh_l': [-18.0, -8.0, 6.0],
+            'calf_l': [22.0, 0.0, 0.0],
+            'foot_l': [-4.0, 6.0, -4.0],
+            'thigh_r': [12.0, 10.0, -7.0],
+            'calf_r': [12.0, 0.0, 0.0],
+            'foot_r': [-22.0, -8.0, 5.0],
+        },
+        # 宗师临渊持刀背影（稳步挺立、阔肩挺胸、抬头远望云海，孤绝威严）
+        'martial_blade_overlook': {
+            'pelvis': [-2.0, 6.0, 0.0],
+            'spine_01': [-3.0, -4.0, 0.0],
+            'spine_02': [-4.0, -4.0, 0.0],
+            'neck_01': [-6.0, -4.0, 0.0],
+            'head': [-10.0, -6.0, 0.0],
+            'thigh_l': [-6.0, -4.0, 4.0],
+            'calf_l': [6.0, 0.0, 0.0],
+            'foot_l': [0.0, 3.0, -3.0],
+            'thigh_r': [5.0, 5.0, -4.0],
+            'calf_r': [5.0, 0.0, 0.0],
+            'foot_r': [-8.0, -3.0, 3.0],
+        },
+    }
+    lib_path = os.path.join(RIGS_DIR, 'full-poses.json')
+    if os.path.isfile(lib_path):
+        with open(lib_path, 'r', encoding='utf-8') as f:
+            raw = json.load(f)
+        poses = raw.get('poses') if isinstance(raw, dict) else None
+        if isinstance(poses, dict):
+            for k, v in poses.items():
+                if isinstance(v, dict) and isinstance(v.get('bones'), dict):
+                    loaded[k] = v['bones']
+                elif isinstance(v, dict):
+                    loaded[k] = v
+    _FULL_POSES_CACHE = loaded
+    return _FULL_POSES_CACHE
+
+
+BUILTIN_FULL_POSES = _load_full_poses_lib()
 
 # 标准可复用手臂姿势扩展（单源对齐 build-rigs.py；无需重烘焙 .blend 即可全局复用）
 BUILTIN_ARM_POSES = {
@@ -2849,9 +2983,10 @@ def cmd_stage(args):
     scene.frame_set(1)
     bpy.ops.wm.save_as_mainfile(filepath=os.path.join(out, 'staged.blend'))
     render_video = bool(args.get('video'))
+    overlay_ref = args.get('overlay-ref')
     for entry in report:
         cam_ob = bpy.data.objects[entry['id']]
-        render_to(scene, os.path.join(out, f"{entry['id']}.png"), cam_ob, entry['start'])
+        render_to(scene, os.path.join(out, f"{entry['id']}.png"), cam_ob, entry['start'], overlay_ref=overlay_ref)
         if render_video:
             frames_dir = os.path.join(out, '_frames', entry['id'])
             os.makedirs(frames_dir, exist_ok=True)
