@@ -32,6 +32,7 @@ import { WHITE_MODEL_COLORS, findShotColorCollisions, resolveWhiteModelColorFami
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(SCRIPT_DIR, '../../../..');
 const BLENDER_SCRIPT = path.join(SCRIPT_DIR, 'white-model.py');
+const ANNY_SCRIPT = path.join(SCRIPT_DIR, 'anny-rig.py');
 const WEBASSET_URL = process.env.WEBASSET_URL || 'http://127.0.0.1:4174';
 const FPS = 24;
 
@@ -361,6 +362,111 @@ async function prepareStagePropsModels(projectPath, stagingData) {
   return { ...stagingData, props: nextRootProps, shots: nextShots };
 }
 
+function resolveAnnyPython() {
+  const candidates = [process.env.HGAME_ANNY_PYTHON];
+  const localCfgPath = path.join(REPO_ROOT, '.hgame.local.json');
+  if (fs.existsSync(localCfgPath)) {
+    try {
+      const cfg = readJson(localCfgPath);
+      candidates.push(cfg?.model3d?.annyPythonExe, cfg?.speech?.pythonExe);
+    } catch { /* ignore */ }
+  }
+  for (const cand of candidates) {
+    if (cand && fs.existsSync(cand)) return cand;
+  }
+  return null;
+}
+
+function inferAnnyPhenotype(charDef, variantDef, actorSpec = {}) {
+  const explicit = actorSpec?.anny || variantDef?.anny || charDef?.anny || {};
+  const build = String(actorSpec?.build || variantDef?.build || charDef?.build || '').toLowerCase();
+  const desc = [
+    actorSpec?.label, charDef?.name, charDef?.role, charDef?.prompt,
+    variantDef?.shotPrompt, variantDef?.prompt,
+  ].filter(Boolean).join(' ');
+
+  const isFemale = build === 'female' || /女性|女孩|女童|少女|姑娘|女人|夫人|少妇|母亲|娘亲|阿姨|奶奶|姐妹|female|woman|girl/i.test(desc);
+  const isChild = build === 'child' || /幼童|小女孩|女童|孩童|[5-9]岁|1[0-2]岁|儿童/.test(desc);
+  const isElder = build === 'elder' || /老年|老人|暮年|风烛残年|老者|爷爷|奶奶|6\d岁|7\d岁|8\d岁/.test(desc);
+
+  let age = 0.72;
+  if (isChild) age = 0.28;
+  else if (isElder) age = 0.95;
+  else if (/少年|少女|初中|高中|1[3-7]岁/.test(desc)) age = 0.48;
+  else if (/青年|2\d岁|现代/.test(desc)) age = 0.68;
+  else if (/中年|3[5-9]岁|4\d岁|5\d岁/.test(desc)) age = 0.80;
+
+  let muscle = isFemale ? 0.32 : 0.48;
+  let weight = isFemale ? 0.35 : 0.46;
+  if (isElder || /枯瘦|瘦削|消瘦|风烛残年/.test(desc)) {
+    muscle = 0.16; weight = 0.22;
+  } else if (isChild) {
+    muscle = 0.22; weight = 0.36;
+  } else if (build === 'broad' || build === 'muscular' || /壮硕|阔肩|宽肩|结实|魁梧|武道/.test(desc)) {
+    muscle = 0.85; weight = 0.62;
+  } else if (build === 'heavy' || /胖|肥胖|圆腹|富态/.test(desc)) {
+    muscle = 0.40; weight = 0.85;
+  } else if (build === 'thin' || build === 'slim' || /清瘦|苗条|纤细/.test(desc)) {
+    muscle = 0.30; weight = 0.28;
+  }
+
+  return {
+    gender: explicit.gender ?? (isFemale ? (isChild ? 0.90 : 0.95) : 0.0),
+    age: explicit.age ?? age,
+    muscle: explicit.muscle ?? muscle,
+    weight: explicit.weight ?? weight,
+    proportions: explicit.proportions ?? 0.50,
+  };
+}
+
+// 为所有人形角色生成无胡须、年龄/性别/体型与 characters.json 一致的 naver/anny 素体绑定 GLB（按特征哈希缓存）
+function prepareStageAnnyActors(projectPath, actors) {
+  if (!fs.existsSync(ANNY_SCRIPT)) return actors;
+  const pythonExe = resolveAnnyPython();
+  if (!pythonExe) return actors;
+  const charsPath = path.join(projectPath, 'characters.json');
+  const characters = fs.existsSync(charsPath) ? readJson(charsPath) : [];
+  const charById = new Map(characters.map((c) => [c.id, c]));
+  const scriptStat = fs.statSync(ANNY_SCRIPT);
+  const cacheDir = path.join(os.tmpdir(), 'hgame-wm-anny');
+  const outActors = {};
+  const jobs = [];
+
+  for (const [id, spec] of Object.entries(actors || {})) {
+    const next = { ...spec };
+    const tmpl = String(next.template || next.shape || 'humanoid').toLowerCase();
+    if (tmpl !== 'humanoid' || next.model) {
+      outActors[id] = next;
+      continue;
+    }
+    const ch = charById.get(id);
+    const variant = (next.variantId && (ch?.variants || []).find((v) => v.id === next.variantId)) || ch?.variants?.[0];
+    const phen = inferAnnyPhenotype(ch, variant, next);
+    const hash = crypto.createHash('sha1')
+      .update(`${scriptStat.mtimeMs}|${scriptStat.size}|${JSON.stringify(phen)}`)
+      .digest('hex')
+      .slice(0, 16);
+    const glbFile = path.join(cacheDir, `${hash}.glb`);
+    if (!fs.existsSync(glbFile)) {
+      jobs.push({ out: glbFile, ...phen });
+    }
+    next.model = glbFile;
+    outActors[id] = next;
+  }
+
+  if (jobs.length) {
+    fs.mkdirSync(cacheDir, { recursive: true });
+    const batchFile = path.join(cacheDir, `batch-${Date.now()}.json`);
+    fs.writeFileSync(batchFile, JSON.stringify(jobs, null, 2), 'utf8');
+    try {
+      execFileSync(pythonExe, [ANNY_SCRIPT, '--batch', batchFile], { stdio: 'pipe', windowsHide: true });
+    } finally {
+      try { fs.unlinkSync(batchFile); } catch { /* ignore */ }
+    }
+  }
+  return outActors;
+}
+
 // 一份摆位：在基础白模上摆替身 / 道具 / 机位、查轴线与入画遮挡、出逐镜透视图；--register 把每镜 whiteModelUrl 写回分镜
 async function stageOne(flags, stagingPath) {
   const started = Date.now();
@@ -456,7 +562,8 @@ async function stageOne(flags, stagingPath) {
   const baseObjectsPath = path.join(path.dirname(baseBlend), 'objects.json');
   const baseStateId = fs.existsSync(baseObjectsPath) ? (readJson(baseObjectsPath).stateId || staging.stateId) : staging.stateId;
   const stagingCopy = path.join(outDir, 'staging.json');
-  const preparedStaging = await prepareStagePropsModels(dir, { ...staging, stateId: baseStateId, actors, props: stagingPropsWithColor, shots: shotsWithColor });
+  const preparedAnnyActors = prepareStageAnnyActors(dir, actors);
+  const preparedStaging = await prepareStagePropsModels(dir, { ...staging, stateId: baseStateId, actors: preparedAnnyActors, props: stagingPropsWithColor, shots: shotsWithColor });
   writeJson(stagingCopy, preparedStaging);
 
   const blenderArgs = ['--base', baseBlend, '--staging', stagingCopy, '--out', outDir];

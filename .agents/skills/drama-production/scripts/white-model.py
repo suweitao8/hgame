@@ -1215,7 +1215,8 @@ def spawn_rigged_actor(actor, template, spec, at, pose, yaw, ctx, suffix, gestur
         avail = ' / '.join(rig_spec['poses'].keys())
         fail(f"{actor} {suffix}: {template} 不支持姿势 {pose!r}（可用：{avail}）")
 
-    glb_path = os.path.join(RIGS_DIR, rig_spec['glb'])
+    custom_glb = str(spec.get('model') or '').strip()
+    glb_path = custom_glb if custom_glb else os.path.join(RIGS_DIR, rig_spec['glb'])
     if not os.path.exists(glb_path):
         fail(f"找不到骨骼白模 {glb_path}")
 
@@ -1264,6 +1265,8 @@ def spawn_rigged_actor(actor, template, spec, at, pose, yaw, ctx, suffix, gestur
     # 替换材质为角色区分色
     for m in meshes:
         m.name = f'{actor} {suffix} {m.name.split(".")[0]}'
+        if not len(m.data.materials):
+            m.data.materials.append(body_mat)
         for idx, slot in enumerate(m.data.materials):
             mname = slot.name if slot else ''
             if mname.startswith('wm_face'):
@@ -1277,7 +1280,8 @@ def spawn_rigged_actor(actor, template, spec, at, pose, yaw, ctx, suffix, gestur
             else:
                 m.data.materials[idx] = body_mat
 
-    _apply_rig_body_scale(template, spec, arm, meshes)
+    if not custom_glb:
+        _apply_rig_body_scale(template, spec, arm, meshes)
 
     for bname, degs in rig_spec['poses'].get(p, {}).items():
         _pose_bone_add_euler(arm, bname, degs)

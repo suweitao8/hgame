@@ -57,12 +57,11 @@ description: WebAsset 漫剧项目管理工作区（#drama）端到端制作管�
 9. **多人同框必须逐名绑定 `characterIds` / `propIds`、锁死高对比白模区分色、并在 `visual` 写明颜色与名称对应**
    - **白模角色与武器/道具形状体积匹配标准**：白模必须同时摆出角色（按 `characters.json` 真实身高比例）与手中/场景核心武器道具（武器优先使用 WebAsset Polygon 站内 `.glb` 经 `white-model.mjs` 预解码后 `attach` 绑定手部骨骼，载具/书简/竹篮/肥皂模/木石傀儡/巨兽/飞剑使用形状与尺寸匹配的多部件或骨骼代理），保证外形轮廓、长短比例与握持位置基本对得上（不悬空、不穿模），使白模具备真实透视与遮挡参考意义；无需为过场旁白镜做超画幅需要的多余精调。
    - **高对比互不撞色白模体系**：`characters.json` 与 `props.json` 必须为每个角色、道具指定明确、互相显著区分的 `color`（16 色鲜明区分色板：`blue` 蓝、`red` 红、`orange` 橙、`yellow` 亮黄、`green` 翠绿、`cyan` 天青、`plum` 紫、`rose` 粉、`coral` 橘红、`amber` 金黄、`teal` 青、`olive` 草绿、`purple` 深紫、`indigo` 靛蓝、`crimson` 暗红、`slate` 银灰），**同镜内严禁出现同色系的角色或道具**（`white-model.mjs stage` 与 `drama-ops.mjs audit` 的 `whiteModelColorCollisions` 自动检测）。
-   - **画面描述（`visual`）零模糊四要素**：每条分镜 `visual` 必须同时写清：
-     1. **具体场景地名**（如 `徐知远木屋`、`盘山公路`、`登仙乡草地`，严禁笼统泛指）；
-     2. **具体入画角色姓名与穿搭位置**（严禁「六位同事」「几个武人」「众人」等模糊人数统称；凡画面出现的固定角色须全数绑定 `characterIds`）；
-     3. **具体入画道具名称与位置/手持状态**（凡画面出现的道具须绑定 `propIds` 并在 `visual` 点出道具全名）；
-     4. **白模颜色对应声明**（只要该镜有白模，须明确写清「白模中蓝色角色为徐知远、红色角色为金承岳、翠绿色道具为竹篮煮土豆…」等一对一颜色对应）。`composeShotPrompt` 与 `kf-jobs.mjs` 也会把该颜色映射自动注入生图提示词。
-   - 若同框人数 > 3 名导致触发 Codex 5 张参考图上限，必须将多余角色定妆六视图用 `ffmpeg vstack` / `xstack` 拼成 1–2 张多角色拼图（`kf-jobs.mjs` 已支持自动拼图），确保**每位入画角色均有像素级定妆参考**（`drama-ops.mjs audit` 的 `vagueGroupShots` / `unboundCharMentions` / `missingBoundInVisual` / `missingSceneInVisual` / `missingColorMapInVisual` / `whiteModelColorCollisions` 须全空）。
+   - **画面描述（`visual`）零模糊三要素（无需重复指定场景）**：因为每条分镜本身已绑定唯一 `sceneStateId`（对应确定场景与时段），`visual` 中**不必再重复指定场景名称**；必须写清以下三点：
+     1. **具体入画角色姓名与穿搭位置**（严禁「六位同事」「几个武人」「众人」等模糊人数统称；凡画面出现的固定角色须全数绑定 `characterIds`）；
+     2. **具体入画道具名称与位置/手持状态**（凡画面出现的道具须绑定 `propIds` 并在 `visual` 点出道具全名）；
+     3. **白模颜色对应声明（必写）**：只要该镜有白模，须明确写出每个入画角色和道具的颜色标注（如 `【白模指定：蓝色角色=徐知远、亮黄色角色=朱家女儿、翠绿色道具=竹篮煮土豆】`）。`composeShotPrompt` 与 `kf-jobs.mjs` 也会把该颜色映射自动注入生图提示词，保证生图不会认错人或道具。
+   - 若同框人数 > 3 名导致触发 Codex 5 张参考图上限，必须将多余角色定妆六视图用 `ffmpeg vstack` / `xstack` 拼成 1–2 张多角色拼图（`kf-jobs.mjs` 已支持自动拼图），确保**每位入画角色均有像素级定妆参考**（`drama-ops.mjs audit` 的 `vagueGroupShots` / `unboundCharMentions` / `missingBoundInVisual` / `missingColorMapInVisual` / `whiteModelColorCollisions` 须全空）。
 
 ## 二、6 步标准作业流
 
