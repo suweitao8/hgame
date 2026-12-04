@@ -199,7 +199,7 @@ for (const shot of shotList.filter((s) => !only || only.has(s.id))) {
       const ch = characters.find((c) => c.id === b.characterId);
       if (!ch) continue;
       const v = (ch.variants || []).find((item) => item.id === b.variantId) || ch.variants?.[0];
-      const lbl = resolveWhiteModelColorLabel(v?.color ?? ch.color);
+      const lbl = resolveWhiteModelColorLabel(b?.color ?? shot.whiteModelColors?.[b.characterId] ?? v?.color ?? ch.color);
       if (lbl) colorLegend.push(`${lbl}人形是「${ch.name}」`);
     }
     for (const pid of shot.propIds || []) {

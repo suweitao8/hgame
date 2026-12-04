@@ -327,7 +327,8 @@ export function composeShotPrompt({ project = {}, shot = {}, characters = [], sc
       const ch = characters.find((item) => item.id === charId || item.name === charId);
       if (!ch) continue;
       const variant = resolveCharacterVariant(ch, { variantId, chapterId });
-      const colorLabel = resolveWhiteModelColorLabel(variant?.color ?? ch.color);
+      const shotColor = (typeof binding === 'object' ? binding?.color : undefined) ?? shot.whiteModelColors?.[charId] ?? variant?.color ?? ch.color;
+      const colorLabel = resolveWhiteModelColorLabel(shotColor);
       if (colorLabel) wmColorMapParts.push(`${colorLabel}角色=${ch.name}`);
     }
     for (const propId of propIds) {

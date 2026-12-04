@@ -1222,7 +1222,10 @@ def spawn_rigged_actor(actor, template, spec, at, pose, yaw, ctx, suffix, gestur
     H = float(spec.get('height', rig_spec['defaultHeight']))
     size = resolve_actor_size(spec, template) if template != 'humanoid' else [0.36 * H, 0.24 * H, H]
     spec_mat = dict(spec)
-    if template == 'fox':
+    shot_color = (member or {}).get('color') if isinstance(member, dict) else None
+    if shot_color is not None and str(shot_color).strip():
+        spec_mat['color'] = shot_color
+    elif template == 'fox':
         spec_mat.setdefault('color', 'coral')
     elif template == 'quadruped':
         spec_mat.setdefault('color', 'slate')
@@ -1318,9 +1321,9 @@ def spawn_rigged_actor(actor, template, spec, at, pose, yaw, ctx, suffix, gestur
     return root, meshes
 
 
-def mannequin(actor, spec, at, pose, yaw, ctx, suffix, gesture=None):
+def mannequin(actor, spec, at, pose, yaw, ctx, suffix, gesture=None, member=None):
     """基于骨骼绑定的人形白模摆位（保留兼容签名）。"""
-    return spawn_rigged_actor(actor, 'humanoid', spec, at, pose, yaw, ctx, suffix, gesture=gesture)
+    return spawn_rigged_actor(actor, 'humanoid', spec, at, pose, yaw, ctx, suffix, gesture=gesture, member=member)
 
 
 def line_distance(p, a, b):
@@ -2123,7 +2126,7 @@ def stage_cast(shot, cast, actors, start, end, ctx, prefs, marks, index):
         yaw = member.get('yaw', 0.0)
         gesture = member.get('gesture')
         if template == 'humanoid':
-            root, objs = mannequin(actor, spec, at, pose, yaw, ctx, shot['id'], gesture=gesture)
+            root, objs = mannequin(actor, spec, at, pose, yaw, ctx, shot['id'], gesture=gesture, member=member)
         elif template in ('fox', 'quadruped'):
             root, objs = quadruped_actor(actor, spec, at, pose, yaw, ctx, shot['id'], gesture=gesture, member=member)
         elif template == 'golem':

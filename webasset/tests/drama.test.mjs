@@ -305,6 +305,22 @@ test('composeShotPrompt emits white-model color legend and findShotColorCollisio
     },
   });
   assert.match(prompt, /白模颜色指定：蓝色角色=徐知远、红色角色=金承岳、翠绿色道具=竹篮煮土豆/);
+  const perShotPrompt = composeShotPrompt({
+    project: { aspectRatio: '16:9' },
+    characters: [
+      { id: 'CHAR_01', name: '徐知远', variants: [{ id: 'v_default', prompt: '蓝衬衫青年' }] },
+      { id: 'CHAR_02', name: '金承岳', variants: [{ id: 'v_default', prompt: '军绿夹克中年' }] },
+    ],
+    scenes: [],
+    props: [],
+    shot: {
+      characterIds: ['CHAR_01', 'CHAR_02'],
+      whiteModelUrl: '/files/drama/test/media/white-model/001/S01-04.png',
+      whiteModelColors: { CHAR_01: 'red', CHAR_02: 'cyan' },
+      visual: '红衣徐知远对视天青色金承岳',
+    },
+  });
+  assert.match(perShotPrompt, /白模颜色指定：红色角色=徐知远、天青色角色=金承岳/);
   assert.equal(resolveWhiteModelColorLabel('orange'), '橙色');
   assert.equal(findShotColorCollisions([
     { id: 'CHAR_01', color: 'blue' }, { id: 'CHAR_02', color: 'red' }, { id: 'CHAR_03', color: 'orange' },

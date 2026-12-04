@@ -27,7 +27,7 @@ import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { findShotColorCollisions, resolveWhiteModelColorLabel } from '../../../../webasset/lib/drama-white-model-colors.mjs';
+import { WHITE_MODEL_COLORS, findShotColorCollisions, resolveWhiteModelColorFamily, resolveWhiteModelColorLabel } from '../../../../webasset/lib/drama-white-model-colors.mjs';
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(SCRIPT_DIR, '../../../..');
@@ -401,21 +401,56 @@ async function stageOne(flags, stagingPath) {
     p && !p.color && propColorById.has(p.id) ? { ...p, color: propColorById.get(p.id) } : p
   )) : list);
   const stagingPropsWithColor = attachPropColors(staging.props);
-  const shotsWithColor = shots.map((s) => (Array.isArray(s.props) ? { ...s, props: attachPropColors(s.props) } : s));
+  const shotColorsById = {};
+  const autoPalette = WHITE_MODEL_COLORS.filter((c) => c.id !== 'slate');
+  const shotsWithColor = shots.map((s) => {
+    const boardShot = board.shots.find((b) => b.id === s.id);
+    const propsList = Array.isArray(s.props) ? attachPropColors(s.props) : stagingPropsWithColor;
+    const rawCast = Array.isArray(s.cast) ? s.cast : (Array.isArray(staging.cast) ? staging.cast : []);
+    const usedFamilies = new Set((propsList || []).map((p) => resolveWhiteModelColorFamily(p?.color)).filter(Boolean));
+    const colorMap = {};
+    for (const m of rawCast) {
+      if (!m?.actor) continue;
+      const preset = m.color || s.actorColors?.[m.actor] || staging.actorColors?.[m.actor] || boardShot?.whiteModelColors?.[m.actor] || actors[m.actor]?.color;
+      if (preset) {
+        colorMap[m.actor] = preset;
+        const fam = resolveWhiteModelColorFamily(preset);
+        if (fam) usedFamilies.add(fam);
+      }
+    }
+    const resolvedCast = rawCast.map((m) => {
+      if (!m?.actor) return m;
+      let col = colorMap[m.actor];
+      if (!col) {
+        const picked = autoPalette.find((c) => !usedFamilies.has(c.family)) || autoPalette[Object.keys(colorMap).length % autoPalette.length];
+        col = picked.id;
+        usedFamilies.add(picked.family);
+        colorMap[m.actor] = col;
+      }
+      return { ...m, color: col };
+    });
+    shotColorsById[s.id] = colorMap;
+    return {
+      ...s,
+      ...(Array.isArray(s.props) ? { props: propsList } : {}),
+      ...(resolvedCast.length ? { cast: resolvedCast } : {}),
+    };
+  });
   for (const s of shotsWithColor) {
     const boardShot = board.shots.find((b) => b.id === s.id);
     const hidden = new Set(s.without || []);
+    const sColors = shotColorsById[s.id] || {};
     const activeActors = (boardShot?.characterIds || [])
       .map((ref) => (typeof ref === 'string' ? ref : ref?.characterId))
       .filter((id) => id && !hidden.has(id))
-      .map((id) => ({ id, name: id, color: actors[id]?.color }));
+      .map((id) => ({ id, name: id, color: sColors[id] ?? actors[id]?.color }));
     const activeProps = (s.props || stagingPropsWithColor || [])
       .filter((p) => p?.id && p?.color !== undefined)
       .map((p) => ({ id: p.id, name: p.id, color: p.color }));
     const collisions = findShotColorCollisions([...activeActors, ...activeProps]);
     if (collisions.length && !flags.force) {
       const msg = collisions.map((c) => `${c.family}: ${c.items.map((x) => `${x.id}(${x.label})`).join(' & ')}`).join('；');
-      console.warn(`[warn] ${s.id} 白模同镜颜色冲突（请区分 characters.json / props.json 的 color）: ${msg}`);
+      console.warn(`[warn] ${s.id} 白模同镜颜色冲突（请调整本镜 staging 角色/道具 color）: ${msg}`);
     }
   }
   const baseObjectsPath = path.join(path.dirname(baseBlend), 'objects.json');
@@ -491,6 +526,8 @@ async function stageOne(flags, stagingPath) {
     if (target.whiteModelUrl === undefined) added += 1;
     if (target.whiteModelUrl !== url) changed.push(s.id);
     target.whiteModelUrl = url;
+    const sc = shotColorsById[s.id];
+    if (sc && Object.keys(sc).length > 0) target.whiteModelColors = sc;
   }
   if (fieldCount(fresh) !== before + added) fail('写回分镜时 whiteModelUrl 字段数不对，已中止（分镜可能被别的会话改写）');
   writeJson(boardPath, fresh);

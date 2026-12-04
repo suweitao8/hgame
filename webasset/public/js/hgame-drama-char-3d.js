@@ -834,7 +834,7 @@ async function buildRiggedWhiteModelGroup(spec, pose) {
   const validPoses = TEMPLATE_POSES[tpl] || TEMPLATE_POSES.humanoid;
   const p = validPoses.some(([id]) => id === pose) ? pose : validPoses[0][0];
   const clone = gltf.scene.clone(true);
-  const mats = makeMaterials(spec?.color || (tpl === 'fox' || tpl === 'hydra' || tpl === 'serpent' ? 'coral' : tpl === 'golem' ? 'olive' : tpl === 'flying' ? 'teal' : tpl === 'quadruped' ? 'slate' : 'blue'));
+  const mats = makeMaterials(spec?.color || '#7c8696');
   clone.traverse((o) => {
     if (!o.isMesh) return;
     const mname = String(o.material?.name || '');

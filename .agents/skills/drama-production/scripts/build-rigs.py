@@ -15,9 +15,10 @@ import os
 import sys
 import bpy
 import bmesh
-from mathutils import Vector, Matrix, Euler
+from mathutils import Vector, Matrix, Euler, Quaternion
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..', '..'))
+ANIM23_DIR = os.path.join(REPO_ROOT, 'assets', 'anim23')
 OUT_DIR = os.path.join(REPO_ROOT, 'webasset', 'public', 'models', 'drama-rigs')
 os.makedirs(OUT_DIR, exist_ok=True)
 
@@ -1232,7 +1233,143 @@ POSES_SPEC = {
 }
 
 
+ANIM23_POSE_CLIPS = {
+    'walking': ('_AnimDaily/MaleLocomotionSet/A_INP_WalkFwd_Loop.glb', 8),
+    'combat': ('_AnimBattleHand/Unleashed_Boxer/guard_L.glb', 1),
+    'crouching': ('_AnimDaily/MaleLocomotionSet/A_INP_Crouch_Idle.glb', 1),
+    'kneeling': ('_AnimBattleHand/ClassicFemaleGhost/ClassicFemaleGhost_Idle_EmotionalKneel.glb', 160),
+    'sitting': ('_AnimDaily/Dialogue_mocap/IP_Static_sitting_on_bench_loop_01.glb', 1),
+    'lying': ('_AnimBattleWeapon/WudangSword_Animset/dead01.glb', 70),
+}
+
+
+def populate_humanoid_poses_from_anim_lib():
+    """从 HGame 23 骨动作库（assets/anim23/）抽取稳定关键帧并解算为 RigHumanoid 局部欧拉角。"""
+    idle_path = os.path.join(ANIM23_DIR, '_AnimDaily/Dialogue_mocap/MM_Idle.glb')
+    if not os.path.exists(idle_path):
+        return
+
+    def load_frame(fp, frame):
+        clear_scene()
+        bpy.ops.import_scene.gltf(filepath=fp)
+        bpy.context.scene.frame_set(int(frame))
+        bpy.context.view_layer.update()
+        pts = {o.name: o.matrix_world.translation.copy() for o in bpy.data.objects}
+        mats = {o.name: o.matrix_world.to_3x3().normalized() for o in bpy.data.objects}
+        return pts, mats
+
+    def basis_from_xz(x_hint, z_dir):
+        z = z_dir.normalized()
+        x = x_hint - x_hint.dot(z) * z
+        if x.length < 1e-5:
+            ref = Vector((1, 0, 0)) if abs(z.x) < 0.85 else Vector((0, 1, 0))
+            x = ref - ref.dot(z) * z
+        x.normalize()
+        y = z.cross(x).normalized()
+        return Matrix((x, y, z)).transposed()
+
+    def basis_from_xy(x_hint, y_dir):
+        y = y_dir.normalized()
+        x = x_hint - x_hint.dot(y) * y
+        if x.length < 1e-5:
+            ref = Vector((1, 0, 0)) if abs(y.x) < 0.85 else Vector((0, 0, 1))
+            x = ref - ref.dot(y) * y
+        x.normalize()
+        z = x.cross(y).normalized()
+        return Matrix((x, y, z)).transposed()
+
+    # RigHumanoid 所有骨骼局轴在世界系下为 B_REST：local +X=world +X, local +Y=world +Z(骨长向上), local +Z=world -Y(正前方)
+    B_REST = Matrix(((1.0, 0.0, 0.0), (0.0, 0.0, -1.0), (0.0, 1.0, 0.0)))
+    B_REST_INV = B_REST.inverted()
+
+    def rel_deg(R_parent, R_world):
+        R_bone = B_REST_INV @ (R_parent.inverted() @ R_world) @ B_REST
+        e = R_bone.to_euler('XYZ')
+        return [round(math.degrees(v), 1) for v in (e.x, e.y, e.z)]
+
+    def abs_deg(R_world):
+        return rel_deg(Matrix.Identity(3), R_world)
+
+    def limb_basis(p0, p1, hinge_hint, fallback_x, v_rest):
+        u = (p1 - p0).normalized()
+        R_target = basis_from_xz(hinge_hint if hinge_hint.length >= 1e-4 else fallback_x, -u)
+        R_rest = basis_from_xz(Vector((1, 0, 0)), -v_rest.normalized())
+        return R_target @ R_rest.inverted()
+
+    _, idle_mats = load_frame(idle_path, 1)
+    poses_out = POSES_SPEC['templates']['humanoid']['poses']
+    for pose_name, (rel_fp, frame) in ANIM23_POSE_CLIPS.items():
+        fp = os.path.join(ANIM23_DIR, rel_fp)
+        if not os.path.exists(fp):
+            continue
+        pts, mats = load_frame(fp, frame)
+        up_pelv = (pts['spine_02'] - pts['pelvis']).normalized()
+        left_pelv = (pts['thigh_l'] - pts['thigh_r']).normalized()
+        R_pelv = basis_from_xz(left_pelv, up_pelv)
+
+        up_chest = (pts['neck_01'] - pts['spine_02']).normalized()
+        left_chest = (pts['upperarm_l'] - pts['upperarm_r']).normalized()
+        R_chest = basis_from_xz(left_chest, up_chest)
+
+        R_torso_rel = R_pelv.inverted() @ R_chest
+        q_torso = R_torso_rel.to_quaternion()
+        R_sp1_w = R_pelv @ Quaternion().slerp(q_torso, 0.45).to_matrix()
+        R_sp2_w = R_chest
+
+        R_head_world = mats['head'] @ idle_mats['head'].inverted()
+        q_head = (R_chest.inverted() @ R_head_world).to_quaternion()
+        R_neck_w = R_chest @ Quaternion().slerp(q_head, 0.30).to_matrix()
+
+        pose_dict = {
+            'pelvis': abs_deg(R_pelv),
+            'spine_01': rel_deg(R_pelv, R_sp1_w),
+            'spine_02': rel_deg(R_sp1_w, R_sp2_w),
+            'neck_01': rel_deg(R_chest, R_neck_w),
+            'head': rel_deg(R_neck_w, R_head_world),
+        }
+        chest_x = R_chest @ Vector((1, 0, 0))
+        pelv_x = R_pelv @ Vector((1, 0, 0))
+
+        for s, sx in (('l', 1.0), ('r', -1.0)):
+            u_ua = (pts[f'lowerarm_{s}'] - pts[f'upperarm_{s}']).normalized()
+            u_la = (pts[f'hand_{s}'] - pts[f'lowerarm_{s}']).normalized()
+            elbow_hinge = u_la.cross(u_ua)
+            if elbow_hinge.length < 0.2:
+                elbow_hinge = chest_x
+            elif elbow_hinge.dot(chest_x) < 0:
+                elbow_hinge = -elbow_hinge
+            vr_ua = Vector((sx * 0.115, 0.096, -0.989))
+            vr_la = Vector((-sx * 0.037, -0.249, -0.968))
+            R_ua = limb_basis(pts[f'upperarm_{s}'], pts[f'lowerarm_{s}'], elbow_hinge, chest_x, vr_ua)
+            R_la = limb_basis(pts[f'lowerarm_{s}'], pts[f'hand_{s}'], elbow_hinge, chest_x, vr_la)
+            pose_dict[f'upperarm_{s}'] = rel_deg(R_chest, R_ua)
+            pose_dict[f'lowerarm_{s}'] = rel_deg(R_ua, R_la)
+
+            u_th = (pts[f'calf_{s}'] - pts[f'thigh_{s}']).normalized()
+            u_ca = (pts[f'foot_{s}'] - pts[f'calf_{s}']).normalized()
+            knee_hinge = u_th.cross(u_ca)
+            if knee_hinge.length < 0.18:
+                knee_hinge = pelv_x
+            elif knee_hinge.dot(pelv_x) < 0:
+                knee_hinge = -knee_hinge
+            vr_th = Vector((0.0, -0.069, -0.998))
+            vr_ca = Vector((0.0, 0.065, -0.998))
+            R_th = limb_basis(pts[f'thigh_{s}'], pts[f'calf_{s}'], knee_hinge, pelv_x, vr_th)
+            R_ca = limb_basis(pts[f'calf_{s}'], pts[f'foot_{s}'], knee_hinge, pelv_x, vr_ca)
+            pose_dict[f'thigh_{s}'] = rel_deg(R_pelv, R_th)
+            pose_dict[f'calf_{s}'] = rel_deg(R_th, R_ca)
+
+            foot_fwd = (pts[f'ball_{s}'] - pts[f'foot_{s}']).normalized()
+            calf_x = R_ca @ Vector((1, 0, 0))
+            R_ft = basis_from_xy(calf_x, -foot_fwd)
+            pose_dict[f'foot_{s}'] = rel_deg(R_ca, R_ft)
+
+        poses_out[pose_name] = pose_dict
+        POSES_SPEC['templates']['humanoid'].setdefault('poseSources', {})[pose_name] = f'{rel_fp}@{frame}'
+
+
 def main():
+    populate_humanoid_poses_from_anim_lib()
     build_humanoid_rig()
     build_fox_rig()
     build_golem_rig()

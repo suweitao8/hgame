@@ -632,25 +632,6 @@ const WHITE_MODEL_BUILDS = [
   { id: 'broad', label: '魁梧' },
 ];
 
-const WHITE_MODEL_COLORS = [
-  { id: 'blue', label: '蓝', hex: '#2563eb' },
-  { id: 'red', label: '红', hex: '#dc2626' },
-  { id: 'orange', label: '橙', hex: '#f97316' },
-  { id: 'yellow', label: '亮黄', hex: '#eab308' },
-  { id: 'green', label: '翠绿', hex: '#16a34a' },
-  { id: 'cyan', label: '天青', hex: '#22d3ee' },
-  { id: 'plum', label: '紫', hex: '#9333ea' },
-  { id: 'rose', label: '粉', hex: '#ec4899' },
-  { id: 'coral', label: '橘红', hex: '#f04e37' },
-  { id: 'amber', label: '金黄', hex: '#f59e0b' },
-  { id: 'teal', label: '青', hex: '#06b6d4' },
-  { id: 'olive', label: '草绿', hex: '#84cc16' },
-  { id: 'purple', label: '深紫', hex: '#7e22ce' },
-  { id: 'indigo', label: '靛蓝', hex: '#4f46e5' },
-  { id: 'crimson', label: '暗红', hex: '#be123c' },
-  { id: 'slate', label: '银灰', hex: '#94a3b8' },
-];
-
 const BODY_SPEC_KEYS = ['template', 'height', 'build', 'color', 'size', 'tails', 'heads'];
 
 function canonicalTemplateId(raw) {
@@ -682,7 +663,7 @@ function resolveEffectiveBodySpec(ch, variant) {
   const rawHeight = variant?.height ?? ch?.height;
   const height = Number.isFinite(Number(rawHeight)) ? Number(rawHeight) : null;
   const build = String(variant?.build ?? ch?.build ?? '').trim().toLowerCase();
-  const color = typeof (variant?.color ?? ch?.color) === 'string' ? String(variant?.color ?? ch?.color).trim().toLowerCase() : 'blue';
+  const color = typeof (variant?.color ?? ch?.color) === 'string' ? String(variant?.color ?? ch?.color).trim().toLowerCase() : '';
   const rawSize = Array.isArray(variant?.size) ? variant.size : (Array.isArray(ch?.size) ? ch.size : null);
   const size = rawSize && rawSize.length === 3 ? rawSize.map(Number) : (template !== 'humanoid' ? defaultSizeForTemplate(template, height) : null);
   const tails = variant?.tails ?? ch?.tails ?? (template === 'fox' ? 3 : template === 'quadruped' ? 1 : undefined);
@@ -710,14 +691,6 @@ function renderBuildOptions(selected, includeEmpty = false) {
   const head = includeEmpty ? `<option value=""${!selected ? ' selected' : ''}>未设</option>` : '';
   return head + WHITE_MODEL_BUILDS
     .map((b) => `<option value="${b.id}"${b.id === selected ? ' selected' : ''}>${b.label}</option>`)
-    .join('');
-}
-
-function renderColorOptions(selected) {
-  const found = WHITE_MODEL_COLORS.some((c) => c.id === selected);
-  const extra = !found && selected ? `<option value="${esc(selected)}" selected>${esc(selected)}</option>` : '';
-  return extra + WHITE_MODEL_COLORS
-    .map((c) => `<option value="${c.id}"${c.id === selected ? ' selected' : ''}>${c.label}</option>`)
     .join('');
 }
 
@@ -784,10 +757,10 @@ async function saveCharacterBodySpecs(charId, patch) {
   return updated;
 }
 
-function buildSpecPatchFromInputs({ template, heightRaw, build, color, sizeWRaw, sizeLRaw, sizeHRaw, tailsRaw, headsRaw }) {
+function buildSpecPatchFromInputs({ template, heightRaw, build, sizeWRaw, sizeLRaw, sizeHRaw, tailsRaw, headsRaw }) {
   const tpl = canonicalTemplateId(template);
   const hNum = Number(heightRaw);
-  const patch = { template: tpl, color: String(color || '').trim() || 'blue' };
+  const patch = { template: tpl };
   if (Number.isFinite(hNum) && hNum >= 0.3 && hNum <= 30) {
     patch.height = Math.round(hNum * 100) / 100;
   }
@@ -884,9 +857,6 @@ function renderCharactersTableStage() {
         </td>
         <td class="col-nonhuman">${renderNonHumanCells(c, spec)}</td>
         <td>
-          <select class="drama-select drama-spec-select" data-row-field="color" aria-label="${esc(c.name)} 配色">${renderColorOptions(spec.color)}</select>
-        </td>
-        <td>
           <button type="button" class="drama-btn-mini" data-row-3d="${esc(c.id)}">3D</button>
         </td>
       </tr>
@@ -910,11 +880,10 @@ function renderCharactersTableStage() {
             <th>身高 (m)</th>
             <th>体型</th>
             <th>非人定制（宽 × 长 × 高 / 尾·头）</th>
-            <th>配色</th>
             <th>对照</th>
           </tr>
         </thead>
-        <tbody>${rowsHtml || '<tr><td colspan="7" class="drama-muted">无匹配角色</td></tr>'}</tbody>
+        <tbody>${rowsHtml || '<tr><td colspan="6" class="drama-muted">无匹配角色</td></tr>'}</tbody>
       </table>
     </div>
   `;
@@ -945,7 +914,6 @@ function renderCharactersTableStage() {
       const tplEl = get('template');
       const hEl = get('height');
       const buildEl = get('build');
-      const colorEl = get('color');
       const tpl = canonicalTemplateId(tplEl?.value);
       const meta = WHITE_MODEL_TEMPLATES.find((t) => t.id === tpl);
       let heightVal = Number(hEl?.value);
@@ -963,7 +931,6 @@ function renderCharactersTableStage() {
           template: tpl,
           height: heightVal,
           build: tpl === 'golem' ? 'broad' : (buildEl?.value || 'average'),
-          color: colorEl?.value || 'blue',
           size: defSize,
           tails: meta?.defaultTails,
           heads: meta?.defaultHeads,
@@ -998,7 +965,6 @@ function renderCharactersTableStage() {
         template: tpl,
         heightRaw: hEl?.value,
         build: buildEl?.value,
-        color: colorEl?.value,
         sizeWRaw: get('sizeW')?.value,
         sizeLRaw: get('sizeL')?.value,
         sizeHRaw: get('sizeH')?.value,
@@ -1019,7 +985,7 @@ function renderCharactersTableStage() {
       }
     };
 
-    for (const field of ['template', 'height', 'build', 'color']) {
+    for (const field of ['template', 'height', 'build']) {
       get(field)?.addEventListener('change', () => void saveRow(field));
     }
     bindNonHumanListeners();
@@ -1028,7 +994,6 @@ function renderCharactersTableStage() {
         template: get('template')?.value,
         heightRaw: get('height')?.value,
         build: get('build')?.value,
-        color: get('color')?.value,
         sizeWRaw: get('sizeW')?.value,
         sizeLRaw: get('sizeL')?.value,
         sizeHRaw: get('sizeH')?.value,
@@ -1113,7 +1078,6 @@ function renderCharactersStage() {
             <label class="drama-inline-num" data-spec-tails-wrap${spec.template === 'fox' || spec.template === 'quadruped' ? '' : ' hidden'}><span>尾数</span><input type="number" class="drama-input drama-spec-num is-tiny" data-spec-field="tails" min="1" max="9" step="1" value="${esc(spec.tails ?? (spec.template === 'fox' ? 3 : 1))}"></label>
             <label class="drama-inline-num" data-spec-heads-wrap${spec.template === 'serpent' || spec.template === 'hydra' ? '' : ' hidden'}><span>头数</span><input type="number" class="drama-input drama-spec-num is-tiny" min="1" max="4" step="1" data-spec-field="heads" value="${esc(spec.heads ?? (spec.template === 'hydra' ? 2 : 1))}"></label>
           </div>
-          <label class="drama-spec-field"><span>配色</span><select class="drama-select drama-spec-select" data-spec-field="color">${renderColorOptions(spec.color)}</select></label>
           <button type="submit" class="drama-btn-mini is-primary" id="dc-spec-save">保存规格</button>
           <button type="button" class="drama-btn-mini" id="dc-preview-3d">3D对照</button>
           ${scope === 'variant' && variantOverrides ? '<button type="button" class="drama-btn-mini" id="dc-spec-clear">恢复默认</button>' : ''}
@@ -1219,7 +1183,6 @@ function renderCharactersStage() {
         template: getF('template')?.value,
         heightRaw: getF('height')?.value,
         build: getF('build')?.value,
-        color: getF('color')?.value,
         sizeWRaw: getF('sizeW')?.value,
         sizeLRaw: getF('sizeL')?.value,
         sizeHRaw: getF('sizeH')?.value,
@@ -1242,7 +1205,6 @@ function renderCharactersStage() {
       template: getF('template')?.value,
       heightRaw: getF('height')?.value,
       build: getF('build')?.value,
-      color: getF('color')?.value,
       sizeWRaw: getF('sizeW')?.value,
       sizeLRaw: getF('sizeL')?.value,
       sizeHRaw: getF('sizeH')?.value,
