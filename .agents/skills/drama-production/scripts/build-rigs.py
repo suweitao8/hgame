@@ -910,6 +910,15 @@ POSES_SPEC = {
             },
             "lowerPoses": {
                 "stand": {},
+                "sit": {
+                    "pelvis": [-4, 0, 0],
+                    "thigh_l": [-82, 16, -24],
+                    "calf_l": [96, 0, 0],
+                    "foot_l": [12, 0, 0],
+                    "thigh_r": [-82, -16, 24],
+                    "calf_r": [96, 0, 0],
+                    "foot_r": [12, 0, 0],
+                },
                 "lie": {
                     "pelvis": [-90, 0, 0],
                     "thigh_l": [0, 0, -2],
@@ -974,10 +983,10 @@ POSES_SPEC = {
                     "lowerarm_r": [-58, 0, 0],
                 },
                 "hands_behind": {
-                    "upperarm_l": [16, 26, 6],
-                    "lowerarm_l": [-44, 0, 0],
-                    "upperarm_r": [16, -26, -6],
-                    "lowerarm_r": [-44, 0, 0],
+                    "upperarm_l": [24, 58, 12],
+                    "lowerarm_l": [68, 0, 0],
+                    "upperarm_r": [24, -58, -12],
+                    "lowerarm_r": [68, 0, 0],
                 },
                 "point_r": {
                     "upperarm_l": [2, 0, 4],
@@ -995,7 +1004,8 @@ POSES_SPEC = {
                 "weapon_ready": {"upperarm": [-42, -12, 8], "lowerarm": [-46, 0, 0]},
                 "raise": {"upperarm": [-88, 0, 10], "lowerarm": [-24, 0, 0]},
                 "point": {"upperarm": [-82, -4, 4], "lowerarm": [12, 0, 0]},
-                "behind": {"upperarm": [16, 26, 6], "lowerarm": [-44, 0, 0]},
+                "behind": {"upperarm": [24, 58, 12], "lowerarm": [68, 0, 0]},
+                "stiff_down": {"upperarm": [0, 0, 0], "lowerarm": [40, 0, 0]},
             },
             "handPoses": {
                 "open": {},
