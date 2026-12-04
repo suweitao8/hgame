@@ -232,9 +232,15 @@ export function auditShotFraming(storyboard) {
   const emptyCloseUps = [];
   const monotonousRuns = [];
   const cliffJumps = [];
+  const povMismatches = [];
+  const povAdvisories = [];
 
   const counts = Object.fromEntries(STANDARD_SHOT_TYPES.map((name) => [name, 0]));
   const buckets = { establish: 0, narrative: 0, accent: 0, unknown: 0 };
+  const povStats = {
+    narration: { total: 0, objectiveWide: 0, medium: 0, closeUp: 0 },
+    dialogue: { total: 0, interactive: 0, wide: 0 },
+  };
 
   let runStart = 0;
   for (let i = 0; i < shots.length; i += 1) {
@@ -330,6 +336,35 @@ export function auditShotFraming(storyboard) {
       });
     }
 
+    // 5b. 视点—景别匹配（旁白偏向全景/远景等客观宽景，对话偏向中景/近景/特写交互景）
+    const audioType = String(shot.audioType || '').trim();
+    if (spec && audioType === 'narration') {
+      povStats.narration.total += 1;
+      if (spec.tier <= 3) povStats.narration.objectiveWide += 1;
+      else if (spec.tier === 4) povStats.narration.medium += 1;
+      else povStats.narration.closeUp += 1;
+      if (spec.tier === 5) {
+        povAdvisories.push({
+          shotId,
+          audioType,
+          shotType: spec.name,
+          reason: '旁白镜标为「近景」（偏主观肖像视角），请确认是否确需贴脸；客观解说优先用全景/远景/中全景',
+        });
+      }
+    } else if (spec && audioType === 'dialogue') {
+      povStats.dialogue.total += 1;
+      if (spec.tier >= 4 && spec.tier <= 6) povStats.dialogue.interactive += 1;
+      else if (spec.tier <= 2) povStats.dialogue.wide += 1;
+      if (spec.tier <= 1) {
+        povMismatches.push({
+          shotId,
+          audioType,
+          shotType: spec.name,
+          reason: `对话镜不宜使用「${spec.name}」，距离过远难以看清发言者神态与交互，建议改为中景/近景（建立首镜可用全景）`,
+        });
+      }
+    }
+
     // 6. 同场连续同景别（排除正反打）与悬崖跳切
     if (i > 0) {
       const prev = shots[i - 1] || {};
@@ -386,11 +421,33 @@ export function auditShotFraming(storyboard) {
     narrative: Number((buckets.narrative / total).toFixed(3)),
     accent: Number((buckets.accent / total).toFixed(3)),
   };
+  const narrationObjectiveRatio = povStats.narration.total
+    ? Number((povStats.narration.objectiveWide / povStats.narration.total).toFixed(3))
+    : null;
+  const dialogueInteractiveRatio = povStats.dialogue.total
+    ? Number((povStats.dialogue.interactive / povStats.dialogue.total).toFixed(3))
+    : null;
+  const narrationHeavy = povStats.narration.total / total >= 0.6;
+  const establishMax = narrationHeavy ? 0.6 : 0.5;
+
   const balanceWarnings = [];
   if (shots.length >= 8) {
-    if (ratios.establish > 0.5) balanceWarnings.push(`建立/空间类景别占比偏高（${Math.round(ratios.establish * 100)}%，建议 25%–40%）`);
-    if (ratios.narrative < 0.35) balanceWarnings.push(`叙事主力类景别（中全景/中景/近景）占比偏低（${Math.round(ratios.narrative * 100)}%，建议 45%–60%）`);
-    if (ratios.accent > 0.3) balanceWarnings.push(`特写/大特写占比偏高（${Math.round(ratios.accent * 100)}%，建议 10%–20% 以保冲击力）`);
+    if (ratios.establish > establishMax) {
+      balanceWarnings.push(`建立/空间类景别占比偏高（${Math.round(ratios.establish * 100)}%，建议 <= ${Math.round(establishMax * 100)}%）`);
+    }
+    if (ratios.narrative < 0.35 && !narrationHeavy) {
+      balanceWarnings.push(`叙事主力类景别（中全景/中景/近景）占比偏低（${Math.round(ratios.narrative * 100)}%，建议 45%–60%）`);
+    }
+    if (ratios.accent > 0.3) {
+      balanceWarnings.push(`特写/大特写占比偏高（${Math.round(ratios.accent * 100)}%，建议 10%–20% 以保冲击力）`);
+    }
+  }
+  const povBalanceWarnings = [];
+  if (povStats.narration.total >= 5 && narrationObjectiveRatio < 0.55) {
+    povBalanceWarnings.push(`旁白镜客观宽景（大远景/远景/全景/中全景）占比偏低（${Math.round(narrationObjectiveRatio * 100)}%，建议 >= 55% 以保持客观视角）`);
+  }
+  if (povStats.dialogue.total >= 4 && dialogueInteractiveRatio < 0.6) {
+    povBalanceWarnings.push(`对话镜交互景（中景/近景/特写）占比偏低（${Math.round(dialogueInteractiveRatio * 100)}%，建议 >= 60% 以突出对话表演）`);
   }
 
   const issueCount = invalidShotTypes.length
@@ -398,7 +455,8 @@ export function auditShotFraming(storyboard) {
     + bodyRangeConflicts.length
     + crowdCloseUps.length
     + emptyCloseUps.length
-    + monotonousRuns.length;
+    + monotonousRuns.length
+    + povMismatches.length;
 
   return {
     totalShots: shots.length,
@@ -409,7 +467,14 @@ export function auditShotFraming(storyboard) {
     crowdCloseUps,
     emptyCloseUps,
     monotonousRuns,
+    povMismatches,
+    povAdvisories,
     cliffJumps,
+    pov: {
+      narration: { ...povStats.narration, objectiveWideRatio: narrationObjectiveRatio },
+      dialogue: { ...povStats.dialogue, interactiveRatio: dialogueInteractiveRatio },
+      warnings: povBalanceWarnings,
+    },
     distribution: { counts, buckets, ratios, balanceWarnings },
   };
 }

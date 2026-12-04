@@ -1254,6 +1254,15 @@ function cmdCheckFraming(args) {
   for (const r of result.monotonousRuns) {
     console.log(`MONO    ${r.sceneId.padEnd(10)} 连续 ${r.shotIds.length} 镜同为「${r.shotType}」: ${r.shotIds.join(', ')}`);
   }
+  for (const r of result.povMismatches) {
+    console.log(`POV     ${r.shotId.padEnd(10)} ${r.reason}`);
+  }
+  for (const r of result.povAdvisories) {
+    console.log(`POV-TIP ${r.shotId.padEnd(10)} ${r.reason}`);
+  }
+  for (const w of result.pov.warnings) {
+    console.log(`POV-BAL ${w}`);
+  }
   for (const r of result.cliffJumps) {
     console.log(`JUMP    ${r.from} -> ${r.to}  ${r.fromType} -> ${r.toType} (跨 ${r.jump} 档，复核是否有反转/冲击意图)`);
   }

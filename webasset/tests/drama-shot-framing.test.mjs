@@ -75,3 +75,20 @@ test('auditEventPlan exempts hands/face detail checks for 大远景 and 远景',
   });
   assert.deepEqual(thinVisuals, []);
 });
+
+test('auditShotFraming enforces POV alignment: objective wide for narration, interactive medium/close for dialogue', () => {
+  const report = auditShotFraming({
+    shots: [
+      { id: 'S01-01', sceneId: 'SC01', audioType: 'dialogue', shotType: '远景', characterIds: ['CHAR_01'], visual: '远景：两人隔着山谷对话。' },
+      { id: 'S01-02', sceneId: 'SC01', audioType: 'narration', shotType: '近景', characterIds: ['CHAR_01'], visual: '近景：他沉默望向前方。' },
+      { id: 'S01-03', sceneId: 'SC01', audioType: 'narration', shotType: '中景', characterIds: ['CHAR_01'], visual: '中景：他在桌前整理书卷。' },
+      { id: 'S01-04', sceneId: 'SC01', audioType: 'narration', shotType: '中景', characterIds: ['CHAR_01'], visual: '中景：他转身推开木门。' },
+      { id: 'S01-05', sceneId: 'SC01', audioType: 'narration', shotType: '近景', characterIds: ['CHAR_01'], visual: '近景：他眉头微蹙。' },
+      { id: 'S01-06', sceneId: 'SC01', audioType: 'narration', shotType: '全景', characterIds: ['CHAR_01'], visual: '全景：他走入庭院。' },
+    ],
+  });
+  assert.deepEqual(report.povMismatches.map((r) => r.shotId), ['S01-01']);
+  assert.deepEqual(report.povAdvisories.map((r) => r.shotId), ['S01-02', 'S01-05']);
+  assert.equal(report.pov.narration.objectiveWideRatio, 0.2);
+  assert.ok(report.pov.warnings.some((w) => w.includes('旁白镜客观宽景')));
+});

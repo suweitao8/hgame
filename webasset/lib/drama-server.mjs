@@ -585,11 +585,15 @@ export function parseChapterToStoryboard(markdownText, {
 
     let lastSpeaker = '';
     let shotSeq = 0;
-    const splitFramings = [
+    const narrationSplitFramings = [
       { shotType: '全景', camera: '缓推' },
+      { shotType: '远景', camera: '固定' },
       { shotType: '中全景', camera: '固定' },
+    ];
+    const dialogueSplitFramings = [
       { shotType: '中景', camera: '固定' },
       { shotType: '近景', camera: '缓推' },
+      { shotType: '特写', camera: '固定' },
     ];
     for (let j = 0; j < grouped.length; j++) {
       const item = grouped[j];
@@ -608,9 +612,11 @@ export function parseChapterToStoryboard(markdownText, {
         ? '全景'
         : item.type === 'dialogue'
           ? '近景'
-          : item.type === 'telepathy' || item.type === 'narration'
-            ? '中景'
-            : '中全景';
+          : item.type === 'telepathy'
+            ? '近景'
+            : item.type === 'narration'
+              ? '全景'
+              : '中全景';
       const defaultCamera = isSceneOpener ? '缓推' : '固定';
 
       const charObj = speaker ? characters.find((c) => c.name === speaker) : null;
@@ -632,12 +638,15 @@ export function parseChapterToStoryboard(markdownText, {
         ? ['']
         : splitSpeechToMaxDuration(item.text, item.type);
 
+      const activeFramings = item.type === 'dialogue' || item.type === 'telepathy'
+        ? dialogueSplitFramings
+        : narrationSplitFramings;
       for (let p = 0; p < speechParts.length; p++) {
         shotSeq += 1;
         const shotNum = String(shotSeq).padStart(2, '0');
         const shotId = `S${String(sIdx + 1).padStart(2, '0')}-${shotNum}`;
         const rotated = speechParts.length > 1
-          ? splitFramings[(p === 0 && isSceneOpener) ? 0 : (p % splitFramings.length)]
+          ? activeFramings[(p === 0 && isSceneOpener) ? 0 : (p % activeFramings.length)]
           : { shotType: defaultShotType, camera: defaultCamera };
         const shotType = p === 0 && !isSceneOpener && speechParts.length === 1 ? defaultShotType : rotated.shotType;
         const camera = p === 0 && !isSceneOpener && speechParts.length === 1 ? defaultCamera : rotated.camera;
