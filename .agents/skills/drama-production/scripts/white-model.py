@@ -1714,7 +1714,27 @@ def check_visibility(shot, cam, roots, props, scene, depsgraph):
         blocker = ray_hit(scene, depsgraph, origin, point, ign)
         uv = world_to_camera_view(scene, cam, point)
         in_frame = 0.0 <= uv.x <= 1.0 and 0.0 <= uv.y <= 1.0 and uv.z > 0
-        rows.append({'id': name, 'x': round(uv.x, 2), 'y': round(uv.y, 2), 'inFrame': in_frame, 'occludedBy': label_of(blocker)})
+        edge_frac = None
+        if not in_frame and name in actor_roots:
+            total_v, inside_v = 0, 0
+            for ch in root.children_recursive:
+                if ch.type != 'MESH':
+                    continue
+                ev = ch.evaluated_get(depsgraph)
+                me = ev.to_mesh()
+                mw = ev.matrix_world
+                step = max(1, len(me.vertices) // 250)
+                for vi in range(0, len(me.vertices), step):
+                    total_v += 1
+                    vuv = world_to_camera_view(scene, cam, mw @ me.vertices[vi].co)
+                    if 0.0 <= vuv.x <= 1.0 and 0.0 <= vuv.y <= 1.0 and vuv.z > 0:
+                        inside_v += 1
+                ev.to_mesh_clear()
+            if total_v > 0:
+                edge_frac = inside_v / total_v
+        rows.append({'id': name, 'x': round(uv.x, 2), 'y': round(uv.y, 2), 'inFrame': in_frame, 'occludedBy': label_of(blocker), **({'edgeFrac': round(edge_frac, 3)} if edge_frac is not None else {})})
+        if edge_frac is not None and 0.002 <= edge_frac < 0.22:
+            issues.append(f'{name} 仅在画面边缘露出约 {round(edge_frac * 100)}% 肢体碎块，易误导生图 AI，请微调机位移出画外或收进构图')
         if named and name not in named:
             continue
         if not in_frame:

@@ -1006,6 +1006,8 @@ const { values } = parseArgs({
     stage: { type: 'string' },
     'work-dir': { type: 'string' },
     approve: { type: 'boolean' },
+    vision: { type: 'boolean', default: false },
+    'timeout-sec': { type: 'string', default: '120' },
     jobs: { type: 'string' },
     remove: { type: 'boolean', default: false },
     force: { type: 'boolean', default: false },
@@ -1252,6 +1254,90 @@ function cmdContinuity(args, review) {
   }
 }
 
+async function resolveCodexCli() {
+  const exe = process.platform === 'win32' ? ['codex.cmd', 'codex.exe'] : ['codex'];
+  const candidates = [];
+  if (process.env.CODEX_CLI_PATH?.trim()) candidates.push(process.env.CODEX_CLI_PATH.trim());
+  for (const d of (process.env.PATH || '').split(path.delimiter).filter(Boolean)) {
+    for (const name of exe) candidates.push(path.join(d, name));
+  }
+  for (const c of new Set(candidates)) {
+    if (!fs.existsSync(c) || !fs.statSync(c).isFile()) continue;
+    if (c.toLowerCase().endsWith('.cmd')) {
+      const js = path.join(path.dirname(c), 'node_modules', '@openai', 'codex', 'bin', 'codex.js');
+      if (fs.existsSync(js)) return { command: process.execPath, prefix: [js] };
+      continue;
+    }
+    return { command: c, prefix: [] };
+  }
+  fail('Codex CLI unavailable for --vision keyframe review.');
+}
+
+// 做好图之后的逐镜质量审查：白模/首帧对比图 + layout 构图吻合度 + 邻镜曝光色温跳变 + 可选 --vision 多模态解剖/多手/错物自动审查
+async function cmdReviewKeyframes(args) {
+  if (!args.chapter) fail('Usage: review-keyframes --slug <slug> --chapter <n> [--shots S01-01,S01-06] [--sheet <out.jpg>] [--vision]');
+  const dir = getDramaDir(args.slug);
+  const sbPath = path.join(dir, 'storyboards', `${padChapter(args.chapter)}.json`);
+  if (!fs.existsSync(sbPath)) fail(`Storyboard not found: ${sbPath}`);
+  const storyboard = readJson(sbPath);
+  const only = args.shots ? new Set(args.shots.split(',').map((s) => s.trim()).filter(Boolean)) : null;
+  const comicRows = checkChapterComic({ projectDir: dir, storyboard }).filter((r) => !only || only.has(r.shotId));
+  const lookRows = checkChapterLook({ projectDir: dir, storyboard }).filter((r) => r.flagged && (!only || only.has(r.from) || only.has(r.to)));
+  const pairSheets = args.sheet
+    ? renderComicPairSheet({ projectDir: dir, storyboard, out: args.sheet, shotIds: only ? [...only] : undefined })
+    : [];
+
+  const toFile = (u) => (typeof u === 'string' && u.startsWith(`/files/drama/${args.slug}/`) ? path.join(dir, u.slice(`/files/drama/${args.slug}/`.length)) : '');
+  const visionResults = [];
+  if (args.vision) {
+    const { command, prefix } = await resolveCodexCli();
+    const timeoutMs = Math.max(30, Number(args['timeout-sec'] || 120)) * 1000;
+    for (const r of comicRows) {
+      const sh = (storyboard.shots || []).find((s) => s.id === r.shotId);
+      const kf = toFile(sh?.keyframeUrl);
+      const wm = toFile(sh?.whiteModelUrl);
+      if (!kf || !fs.existsSync(kf)) continue;
+      const imgs = [wm, kf].filter((f) => f && fs.existsSync(f));
+      const prompt = [
+        `你是影视漫剧质检员，只负责只读审核图片。共传入${imgs.length}张图：${wm ? '第1张是3D白模，第2张是对应生成的电影首帧' : '第1张是生成的电影首帧'}。`,
+        `本镜画面要求：${sh.visual || ''}`,
+        `请严格逐项检查最终首帧是否存在以下缺陷：`,
+        `1) extraLimbs: 任何角色是否长出多于2条手臂、多于2只手（例如出现第3只手）、或明显畸形多余肢体？`,
+        `2) strayObjects: 是否出现剧本禁止或未提及的多余物品（如多余油灯/蜡烛/文字水印）？`,
+        `3) edgeStub: 画面边缘是否有莫名其妙的半截残肢或无头脚尖？`,
+        `4) poseMismatch: 人物站卧/手部动作/道具摆放/相机机位是否与白模及要求明显冲突？`,
+        `只输出一行合法 JSON（不要 markdown 代码块）：{"pass":true|false,"extraLimbs":false,"strayObjects":false,"edgeStub":false,"poseMismatch":false,"issue":"若pass为false一句话指出问题"}`,
+      ].join('\n');
+      try {
+        const out = execFileSync(command, [
+          ...prefix, 'exec', '-s', 'read-only', '--skip-git-repo-check',
+          ...imgs.flatMap((f) => ['-i', f]),
+          '-',
+        ], { encoding: 'utf8', input: prompt, timeout: timeoutMs, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], maxBuffer: 8 * 1024 * 1024 });
+        const jsonLine = out.split(/\r?\n/).reverse().find((l) => l.trim().startsWith('{') && l.trim().endsWith('}'));
+        const parsed = jsonLine ? JSON.parse(jsonLine.trim()) : { pass: false, issue: 'Codex vision returned unparseable output' };
+        visionResults.push({ shotId: r.shotId, ...parsed });
+      } catch (err) {
+        visionResults.push({ shotId: r.shotId, pass: false, issue: lastLines(err.stderr || err.message, 2) });
+      }
+    }
+  }
+
+  const flagged = visionResults.filter((v) => !v.pass);
+  const stale = comicRows.filter((r) => r.issues.some((i) => i.code === 'STALE' || i.code === 'MISSING'));
+  const report = {
+    ok: flagged.length === 0 && stale.length === 0,
+    chapterId: Number(args.chapter),
+    checked: comicRows.length,
+    staleOrMissing: stale.map((r) => ({ shotId: r.shotId, issues: r.issues })),
+    lookJumps: lookRows.map((r) => ({ from: r.from, to: r.to, centreRatio: Number(r.centreRatio.toFixed(2)), warmShift: Number(r.warmShift.toFixed(2)) })),
+    ...(args.vision ? { visionReviewed: visionResults.length, visionFlagged: flagged, visionResults } : {}),
+    ...(pairSheets.length ? { pairSheets } : {}),
+  };
+  console.log(JSON.stringify(report, null, 2));
+  if (!report.ok) process.exit(1);
+}
+
 if (subcommand === 'audit') await cmdAudit(values);
 else if (subcommand === 'check-voices') await cmdCheckVoices(values);
 else if (subcommand === 'view-prompt') await cmdViewPrompt(values);
@@ -1267,6 +1353,7 @@ else if (subcommand === 'refresh-prompts') await cmdRefreshPrompts(values);
 else if (subcommand === 'contact-sheet') await cmdContactSheet(values);
 else if (subcommand === 'check-frames') await cmdCheckFrames(values);
 else if (subcommand === 'check-comic') cmdCheckComic(values);
+else if (subcommand === 'review-keyframes') await cmdReviewKeyframes(values);
 else if (subcommand === 'check-events') cmdCheckEvents(values);
 else if (subcommand === 'check-continuity') cmdContinuity(values, false);
 else if (subcommand === 'review-continuity') cmdContinuity(values, true);
