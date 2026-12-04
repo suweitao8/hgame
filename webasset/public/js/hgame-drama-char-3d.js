@@ -824,10 +824,26 @@ function applyRigBodyScaleThree(tpl, spec, clone, posesSpec) {
   clone.scale.setScalar(H);
 }
 
+const HUMANOID_BUILD_RIG_KEYS = {
+  male: 'humanoid-male',
+  average: 'humanoid-male',
+  broad: 'humanoid-broad',
+  heavy: 'humanoid-heavy',
+  fat: 'humanoid-heavy',
+  slim: 'humanoid-slim',
+  female: 'humanoid-female',
+  female_slim: 'humanoid-female-slim',
+  elder: 'humanoid-elder',
+  child: 'humanoid-child',
+};
+
 async function buildRiggedWhiteModelGroup(spec, pose) {
   const tpl = canonicalTemplate(spec?.template);
   const rigKey = (tpl === 'fox' || tpl === 'quadruped') ? 'fox' : (tpl === 'hydra' || tpl === 'serpent') ? 'hydra' : tpl;
-  const [posesJson, gltf] = await Promise.all([ensureRigPoses(), ensureRigScene(rigKey)]);
+  const h = Number(spec?.height) || 1.7;
+  const buildKey = String(spec?.build || (h <= 1.38 ? 'child' : 'average')).trim().toLowerCase();
+  const glbKey = rigKey === 'humanoid' ? (HUMANOID_BUILD_RIG_KEYS[buildKey] || 'humanoid') : rigKey;
+  const [posesJson, gltf] = await Promise.all([ensureRigPoses(), ensureRigScene(glbKey)]);
   const rigSpec = posesJson?.templates?.[rigKey];
   if (!rigSpec || !gltf?.scene) return buildCharacterWhiteModelGroup(spec, pose);
 

@@ -336,18 +336,41 @@ def generate_one(model, anny_idx_map, anny_to_target, joints_u8, weights_f32, tr
     write_skinned_glb(spec['out'], verts_norm, tris, heads_norm, joints_u8, weights_f32)
 
 
+DEFAULT_LIBRARY_SPECS = [
+    {'name': 'humanoid.glb', 'gender': 0.0, 'age': 0.62, 'muscle': 0.52, 'weight': 0.46, 'proportions': 0.50},
+    {'name': 'humanoid-male.glb', 'gender': 0.0, 'age': 0.62, 'muscle': 0.58, 'weight': 0.48, 'proportions': 0.52},
+    {'name': 'humanoid-broad.glb', 'gender': 0.0, 'age': 0.66, 'muscle': 0.88, 'weight': 0.84, 'proportions': 0.68},
+    {'name': 'humanoid-heavy.glb', 'gender': 0.0, 'age': 0.68, 'muscle': 0.40, 'weight': 0.96, 'proportions': 0.66},
+    {'name': 'humanoid-slim.glb', 'gender': 0.0, 'age': 0.56, 'muscle': 0.28, 'weight': 0.20, 'proportions': 0.42},
+    {'name': 'humanoid-female.glb', 'gender': 1.0, 'age': 0.56, 'muscle': 0.34, 'weight': 0.44, 'proportions': 0.58},
+    {'name': 'humanoid-female-slim.glb', 'gender': 1.0, 'age': 0.52, 'muscle': 0.22, 'weight': 0.22, 'proportions': 0.48},
+    {'name': 'humanoid-elder.glb', 'gender': 0.0, 'age': 0.96, 'muscle': 0.16, 'weight': 0.22, 'proportions': 0.44},
+    {'name': 'humanoid-child.glb', 'gender': 0.75, 'age': 0.28, 'muscle': 0.22, 'weight': 0.34, 'proportions': 0.48},
+]
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--batch', required=True)
+    parser.add_argument('--batch', help='JSON batch spec path')
+    parser.add_argument('--build-library', help='Output directory to build the standard 9-variant high-res humanoid rig library')
+    parser.add_argument('--topology', default='notoes', help='Anny topology (default: notoes = 24,540 tris)')
     args = parser.parse_args()
-    with open(args.batch, 'r', encoding='utf-8-sig') as f:
-        jobs = json.load(f)
+
+    if args.build_library:
+        out_dir = os.path.abspath(args.build_library)
+        jobs = [{**s, 'out': os.path.join(out_dir, s['name'])} for s in DEFAULT_LIBRARY_SPECS]
+    elif args.batch:
+        with open(args.batch, 'r', encoding='utf-8-sig') as f:
+            jobs = json.load(f)
+    else:
+        parser.error('Require either --batch or --build-library')
+
     if not jobs:
         print(json.dumps({'ok': True, 'count': 0}))
         return
 
     import anny
-    model = anny.Anny(topology='notoes_collapse10pc')
+    model = anny.Anny(topology=args.topology)
     anny_idx_map = {n: i for i, n in enumerate(model.bone_labels)}
     anny_to_target = build_anny_to_target_map(model.bone_labels)
     joints_u8, weights_f32 = collapse_weights(model, anny_to_target)
@@ -356,7 +379,7 @@ def main():
     for job in jobs:
         generate_one(model, anny_idx_map, anny_to_target, joints_u8, weights_f32, tris, job)
 
-    print(json.dumps({'ok': True, 'count': len(jobs)}))
+    print(json.dumps({'ok': True, 'topology': args.topology, 'tris': int(len(tris)), 'count': len(jobs)}))
 
 
 if __name__ == '__main__':

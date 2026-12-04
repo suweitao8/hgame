@@ -1299,6 +1299,32 @@ ATTACH_PRESETS = {
 }
 
 
+# 按性别/体型/年龄自动路由高精度 Anny 人形素体库（24,540 tris，100% 共享 20 骨标准骨架与手势预设）
+HUMANOID_BUILD_GLBS = {
+    'male': 'humanoid-male.glb',
+    'average': 'humanoid-male.glb',
+    'broad': 'humanoid-broad.glb',
+    'heavy': 'humanoid-heavy.glb',
+    'fat': 'humanoid-heavy.glb',
+    'slim': 'humanoid-slim.glb',
+    'female': 'humanoid-female.glb',
+    'female_slim': 'humanoid-female-slim.glb',
+    'elder': 'humanoid-elder.glb',
+    'child': 'humanoid-child.glb',
+}
+
+
+def resolve_humanoid_rig_glb(spec, default_glb):
+    H = float(spec.get('height', 1.7))
+    build = str(spec.get('build') or ('child' if H <= 1.38 else 'average')).strip().lower()
+    cand = HUMANOID_BUILD_GLBS.get(build)
+    if cand:
+        full = os.path.join(RIGS_DIR, cand)
+        if os.path.exists(full):
+            return full
+    return os.path.join(RIGS_DIR, default_glb)
+
+
 def spawn_rigged_actor(actor, template, spec, at, pose, yaw, ctx, suffix, gesture=None, member=None):
     """基于 Blender Armature + glTF 骨骼模板摆位：骨长恒定、外法线校验、支持自定义身高/体型/多尾多头/姿势/手势。"""
     rig_key = 'fox' if template in ('fox', 'quadruped') else 'hydra' if template in ('hydra', 'serpent') else template
@@ -1317,7 +1343,12 @@ def spawn_rigged_actor(actor, template, spec, at, pose, yaw, ctx, suffix, gestur
         fail(f"{actor} {suffix}: {template} 不支持姿势 {pose!r}（可用：{avail}）")
 
     custom_glb = str(spec.get('model') or '').strip()
-    glb_path = custom_glb if custom_glb else os.path.join(RIGS_DIR, rig_spec['glb'])
+    if custom_glb:
+        glb_path = custom_glb
+    elif template == 'humanoid':
+        glb_path = resolve_humanoid_rig_glb(spec, rig_spec['glb'])
+    else:
+        glb_path = os.path.join(RIGS_DIR, rig_spec['glb'])
     if not os.path.exists(glb_path):
         fail(f"找不到骨骼白模 {glb_path}")
 
@@ -1350,6 +1381,9 @@ def spawn_rigged_actor(actor, template, spec, at, pose, yaw, ctx, suffix, gestur
     if not arm:
         fail(f"{glb_path}: 未包含 Armature")
     meshes = [o for o in added if o.type == 'MESH' and o.parent == arm]
+    for m in meshes:
+        for poly in m.data.polygons:
+            poly.use_smooth = True
     for o in list(added):
         if o != arm and o.parent != arm:
             bpy.data.objects.remove(o, do_unlink=True)

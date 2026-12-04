@@ -1,4 +1,21 @@
-# WebAsset 漫剧基础白模（layout.json）
+# WebAsset 漫剧 3D 白模制作与复用规范（场景 · 角色 · 道具总纲）
+
+## 〇、三类 3D 白模资产制作逻辑总纲
+
+所有漫剧分镜白模统一按**真实米制（Z 向上，`-Y` 主机位朝 `+Y` 看）**生产，场景、角色、道具三类资产各司其职、单源复用、互不串改：
+
+| 资产类型 | 唯一真值源 | 模型精度与形态标准 | 色彩边界 | 分镜摆位（`staging.json`）写法 |
+|---|---|---|---|---|
+| **1. 场景基础白模** | `media/white-model/<LOC>/<state>/layout.json` → `base.blend` / `base.glb` | 声明式建筑/地形/门窗/固定陈设/光源位；**严格空景无人、无随身道具**；同址不同时段共用一份 | **纯灰阶材质**（`plaster`/`wood`/`stone`/`ground` 等），为角色和道具留出绝对对比底色 | 仅通过 `sceneId` + `stateId` 引用，可按镜开关门（`doors`）或隐藏遮挡构件（`hide`） |
+| **2. 角色白模** | `characters.json`（`template` / `height` / `build` / `color`）+ `public/models/drama-rigs/*.glb` | 人形采用 **Anny `notoes` 高精素体库（24,540 三角面，光滑着色，20 骨标准蒙皮）**，按性别/胖瘦/年龄自动路由 9 档素体（`male` / `broad` / `heavy` / `slim` / `female` / `female_slim` / `elder` / `child`）；非人形走 `fox`/`golem`/`hydra`/`flying` 专属骨架 | **15 色高饱和鲜明区分色**，严禁 `slate`/灰白黑；同镜严禁撞色 | 只需写 `actor` / `at` / `yaw` / `pose` 与内置预设（`armRPose: "hold_blade_low"|"hold_item"`、`handRPose: "grip"|"fist"|"cup"`），**严禁覆写身高体型，严禁每镜乱猜手写歪骨骼** |
+| **3. 关键道具 3D** | `props.json`（`model` / `size` / `scale` / `attach` / `color`）+ [build-props.py](../../.agents/skills/drama-production/scripts/build-props.py) 自建 `media/props/prop-<ID>.glb` | 真实米制低中模（地面物件底面 `z=0`、载具车头 `+Y`、兵器沿 `+Z` 伸出且握心 `z≈0.18m`）；手部附着自动剥离角色身高缩放，严格保持 `1:1` 真实米制防止穿模 | **15 色高饱和鲜明区分色**，严禁 `slate`/灰白黑；与同镜角色互不撞色 | 只需写 `{ id, at, yaw }` 或 `{ id, attach: { actor } }`；**`props.json.model` 强制优先于占位 `shape`**，挂点复用 `attach.preset`（`blade_low_r` / `blade_ready_r` / `book_l` / `basket_r`） |
+
+> 升级/重建全套 9 档高精度人形素体库命令：
+> `python .agents/skills/drama-production/scripts/anny-rig.py --build-library webasset/public/models/drama-rigs`
+
+---
+
+## 一、场景基础白模（layout.json）
 
 每个场景状态先有**基础白模**（空景：墙体、门窗、固定陈设、地标、光源位，不含角色），分镜阶段再在它上面摆替身、道具、机位出逐镜透视图，作为首帧生成的第一张构图参考（`shot.whiteModelUrl`，`kf-jobs.mjs` 已按它出图）。
 
