@@ -309,6 +309,7 @@ async function cmdAudit(args) {
     const missingBoundInVisual = [];
     const missingColorMapInVisual = [];
     const whiteModelColorCollisions = [];
+    const visualHygieneIssues = [];
     for (const s of shots) {
       const visualText = String(s.visual || '');
       const boundCharList = (s.characterIds || []).map((b) => (typeof b === 'string' ? { characterId: b } : b)).filter((b) => b?.characterId);
@@ -326,6 +327,17 @@ async function cmdAudit(args) {
       if (!hasEnsemble && /[两三四五六七八九十几数\d]+[位名个]\s*(?:现代)?(?:男女)?(?:同事|武人|混混|弟子|修士|长老|人|路人)|同事们|众人/u.test(visibleText)) {
         vagueGroupShots.push(s.id);
       }
+      const hygieneReasons = [];
+      if (/角色定妆|(?:蓝色|红色|橙色|亮黄色|翠绿色|天青色|紫色|粉色|橘红色|金黄色|青色|草绿色|深紫色|靛蓝色|暗红色|银灰色)(?:角色|道具)/u.test(cleanVisualNoTag)) {
+        hygieneReasons.push('正文重复白模颜色/定妆标注');
+      }
+      if (/约[一二三四五六七八九十两\d]+岁|幼女身形|东亚青年|(?<!\S)paper(?!\S)/iu.test(cleanVisualNoTag)) {
+        hygieneReasons.push('正文含冗余身形/年龄或中英混杂');
+      }
+      if (/(.{6,})\1/u.test(cleanVisualNoTag)) {
+        hygieneReasons.push('正文存在连续重复片段');
+      }
+      if (hygieneReasons.length) visualHygieneIssues.push({ shotId: s.id, reasons: hygieneReasons });
       const missingChars = [];
       for (const c of chars) {
         if (!c.name || boundIds.has(c.id)) continue;
@@ -341,7 +353,7 @@ async function cmdAudit(args) {
         if (!c) continue;
         if (c.name && !visualText.includes(c.name)) unmentionedChars.push(`${c.id}(${c.name})`);
         const variant = (c.variants || []).find((v) => v.id === b.variantId) || c.variants?.[0];
-        const rawCol = variant?.color ?? c.color;
+        const rawCol = b.color ?? s.whiteModelColors?.[b.characterId] ?? variant?.color ?? c.color;
         const lbl = resolveWhiteModelColorLabel(rawCol);
         if (rawCol) wmColorItems.push({ id: c.id, name: c.name, color: rawCol });
         if (s.whiteModelUrl && lbl && !visualText.includes(lbl.replace(/色$/, ''))) {
@@ -391,6 +403,7 @@ async function cmdAudit(args) {
       unboundCharMentions,
       missingBoundInVisual,
       missingColorMapInVisual,
+      visualHygieneIssues,
       speechBudget,
       voicePreview: {
         exists: Boolean(vp),

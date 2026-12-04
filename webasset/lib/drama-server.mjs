@@ -319,6 +319,7 @@ export function composeShotPrompt({ project = {}, shot = {}, characters = [], sc
     parts.push(detail ? `道具「${prop.name}」：${detail}` : `道具「${prop.name}」`);
   }
 
+  let hasAutoWmColorMap = false;
   if (shot.whiteModelUrl) {
     const wmColorMapParts = [];
     for (const binding of charBindings) {
@@ -337,7 +338,10 @@ export function composeShotPrompt({ project = {}, shot = {}, characters = [], sc
       const colorLabel = resolveWhiteModelColorLabel(prop.color);
       if (colorLabel) wmColorMapParts.push(`${colorLabel}道具=${prop.name}`);
     }
-    if (wmColorMapParts.length) parts.push(`白模颜色指定：${wmColorMapParts.join('、')}`);
+    if (wmColorMapParts.length) {
+      parts.push(`白模颜色指定：${wmColorMapParts.join('、')}`);
+      hasAutoWmColorMap = true;
+    }
   }
 
   if (shot.vfxCue) parts.push(String(shot.vfxCue).trim());
@@ -346,7 +350,12 @@ export function composeShotPrompt({ project = {}, shot = {}, characters = [], sc
   // 机位与空间约束：机位在主体哪一侧、看到哪一面、主体朝向与行进方向——首帧构图必须先站对边，成片才不会「倒着开」
   if (shot.directing) parts.push(String(shot.directing).trim());
   if (continuity) parts.push(continuity);
-  if (shot.visual) parts.push(String(shot.visual).trim());
+  if (shot.visual) {
+    const cleanVisual = hasAutoWmColorMap
+      ? String(shot.visual).replace(/\s*【(?:场景：[^｜】]*｜)?白模(?:颜色)?指定：[^】]*】\s*$/u, '').trim()
+      : String(shot.visual).trim();
+    if (cleanVisual) parts.push(cleanVisual);
+  }
 
   const seen = new Set();
   const deduped = [];
