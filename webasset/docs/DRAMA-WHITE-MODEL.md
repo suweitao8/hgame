@@ -85,6 +85,23 @@ node .agents/skills/drama-production/scripts/white-model.mjs export --slug <slug
 6. 棚灯下近掠射角的远山会发黑并透出白缝，朝向灯的大平面会发白：远景山、雾层只在验证视图里可见（`hide: ["overview", "plan"]`）或干脆不建，洞腔、岩肩这类大平面的明暗交给首帧。
 7. `overview.at` 硬写机位时别低于地面或水面（镜头钻到面片下面，整屏是它的背面）；大地形外景优先用 `overview.size` + `target` 取景。
 
+## 道具 3D 低模与自动复用（`props.json`）
+
+关键道具（兵器、载具、容器、文书、特色陈设）统一用 Blender 程序化脚本 `.agents/skills/drama-production/scripts/build-props.py` 自建真实米制低模 `.glb`，落入 `<项目>/media/props/prop-<PROP_ID>.glb`，并在 `props.json` 中固化 3D 规格，实现跨分镜与 WebAsset 道具页一站式复用：
+
+```bash
+# 生成项目道具 GLB 并顺带渲染 3/4 预览图供目视验收（可加 --only PROP_01,PROP_05 局部重出）
+blender --background --factory-startup --python-exit-code 2 \
+  -P .agents/skills/drama-production/scripts/build-props.py -- \
+  --out-dir webasset/data/drama/<slug>/media/props \
+  --preview-dir <临时预览目录>
+```
+
+- **建模与坐标约定**：米制单位、Z 向上、外法线统一朝外；地面/桌面摆放道具底面贴齐 `z=0`；载具以 `+Y` 为车头正前；手持兵器沿 `+Z` 伸出、握柄中心约在 `z=0.18m` 方便 `hand_r` / `hand_l` 骨骼抓握；按部件给分区材质（WebAsset 道具页「3D预览」呈现清晰结构，进入 `white-model.py` 分镜摆位时自动覆写为 `props.json` 的高对比区分色）。
+- **`props.json` 3D 规格字段**：支持 `model`（如 `media/props/prop-PROP_05.glb`）、`shape`、`size [w, l, h]`、`scale`、`attach`（默认骨骼挂点 `{ bone, offset, grip, rot }`）与 `color`；WebAsset `#drama` 道具页支持直接编辑（`PATCH /api/drama/projects/:slug/props/:propId`）并点「3D预览」交互查看。
+- **摆位自动继承**：`white-model.mjs stage` 会自动把 `props.json` 中配置的 `model` / `shape` / `size` / `scale` / `color` 与默认 `attach` 合并到 `staging.props` 和 `shot.props`；单镜只需写 `{ "id": "PROP_05", "attach": { "actor": "CHAR_02" } }` 即可复用，也可在单镜局部覆盖任意字段。
+- **验收门禁**：每次新建或修改道具 `.glb` 后，必须先看 `--preview-dir` 产出的预览图确认轮廓、比例与法线无误，再验证 WebAsset `/files/drama/<slug>/media/props/prop-<PROP_ID>.glb` 返回 `200`。
+
 ## 分镜摆位（staging）
 
 基础白模建好后，每个连续场写一份摆位文件，约定放在 `<项目>/staging/<章三位>/<首镜 ID>.json`：打开 `base.blend`，按分镜摆替身、道具、机位，核对轴线与入画遮挡，出逐镜透视图。
