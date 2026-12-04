@@ -78,27 +78,28 @@ description: WebAsset 漫剧电影级分镜设计专项技能。Use whenever des
 
 ---
 
-## 五、角色全身姿势、手势与持械抓握规范（动捕库优先 · 零穿模铁律）
+## 五、角色全身姿势、手势与持械抓握规范（按镜量身摆放 · 手掌复用固定库 · 零穿模铁律）
 
-**严禁 AI 凭空手敲全身骨骼欧拉角凑僵硬站桩**，也严禁乱猜手指角度或歪挂武器。所有姿势必须优先从已验证的单一事实源库组合调用：
+- **分工原则**：**复杂 15 骨手掌姿势**统一复用经过 UE5 `Anim58` 验证的固定手势库（[hand-poses.json](../../../webasset/public/models/drama-rigs/hand-poses.json)）+ 掌心握腔共轴挂点；**全身躯干与双臂姿势**按每镜的实际机位、叙事重心与兵器展示角度**量身摆放**（[full-poses.json](../../../webasset/public/models/drama-rigs/full-poses.json) 35 套动捕姿势可作起手参考底稿，严禁不看机位死套同一个手臂预设导致姿势别扭或挡刀）。
 
-### 1. 全身动捕姿势库（[full-poses.json](../../../webasset/public/models/drama-rigs/full-poses.json) · UE5 `Anim58` 重定向）
-全部站立类姿势已内置 `ground_standing_feet`（双脚自动水平贴地 + 齐平双踝高度，零翘脚、零悬空）：
+### 1. 兵器展示与朝向铁律（严禁垂直戳向屏幕深处）
+- **画平面展开原则**：持刀/剑/长兵时，兵器主体必须**平行或斜展于当前镜头的画平面**（让刀尾环、护手、宽刃、刀尖完整呈现清晰轮廓与细节），**严禁让兵器垂直指向屏幕深处或朝向镜头被透视压成短棍**，也不得藏在躯干后或横穿双腿。
+- **手势与握点锁死共轴**：兵器/道具在 `props.json` 中固化 `model`（自建 `.glb`）与 `attach.preset`（`blade_low_r/l`、`blade_ready_r/l`、`blade_reverse_r/l`、`book_r/l`、`basket_r/l`），握腔偏移自动随角色身高缩放。**严禁为了凑刀尖方向而在 `attach.rot` 里掰歪刀柄**——刀刃朝向一律由本镜量身摆放的 `upperarm` / `lowerarm` / `hand` 骨骼与角色 `yaw` 驱动。
 
-| 类别 | 可直接复用的 `pose` 名称 | 适用剧情 |
-|---|---|---|
-| **站立与运动** | `standing`、`mc_idle`、`mc_walk`、`mc_run`、`mc_breathe_heavy`、`mc_grab_knees`、`mc_arms_crossed`（抱臂傲立）、`mc_wall_lean`（靠墙）、`mc_tired`（疲惫垂肩）、`mc_wave`（挥手）、`mc_drink_idle`（持杯/持物站立） | 日常出场、行走奔跑、等待、高傲对峙 |
-| **武侠持刀/剑** | `mc_sword_idle`（持兵实战架势）、`mc_sword_block`（举兵横挡）、`mc_sword_crouch`（持兵潜伏）、`mc_sword_charge`（运功蓄力）、`mc_sword_down`（重伤倒地）、`mc_wudang_chop` / `mc_wudang_slice` / `mc_wudang_stab`（劈/斩/刺）、`martial_blade_stance`（沉腰三七步）、`martial_blade_overlook`（宗师临渊背影） | 演武、持刀对峙、交手出招、背影远望 |
-| **徒手格斗** | `mc_boxer_guard`（护颌架势）、`mc_wingchun_strike`（冲拳）、`mc_punch`（直拳） | 徒手比武、肉搏冲突 |
-| **对话表演** | `mc_talk_serious`（严肃交谈）、`mc_talk_furious`（怒斥）、`mc_talk_listen`（专注倾听）、`mc_talk_sad`（悲伤垂首）、`mc_talk_laugh`（大笑）、`mc_talk_whisper`（低声耳语） | 对话正反打、情绪对手戏 |
-| **礼仪与坐跪惊恐** | `mc_bow`（鞠躬行礼）、`mc_point_warn`（指人警告）、`mc_sit_bed`（床沿/凳端坐）、`mc_scared_crouch`（跪蹲求饶）、`mc_scared_stand`（惊恐举手退缩）、`sitting`、`kneeling`、`crouching`、`lying` | 室内端坐、求饶惊恐、卧病休养 |
-
-### 2. 15 骨独立手势库（[hand-poses.json](../../../webasset/public/models/drama-rigs/hand-poses.json) · UE5 `Anim58` 重定向）
+### 2. 15 骨独立手势库（[hand-poses.json](../../../webasset/public/models/drama-rigs/hand-poses.json) · 固定复用）
 - `handLPose` / `handRPose` 统一选用：`open`（自然展掌）、`relax`（自然垂手微曲）、`palm_flat`（微展摊掌）、`cup`（半握托杯/扶书）、`grip`（标准兵器环握，掌心留柄腔）、`fist`（标准紧握拳，大拇指贴扣食指中节外侧，0 穿手背）、`point`（食指指向）、`sword_finger`（仙侠双指剑诀）。
 
-### 3. 手臂与持械抓握共轴铁律
-- **手势与握点锁死共轴**：兵器/道具在 `props.json` 中固化 `model`（自建 `.glb`）与 `attach.preset`（`blade_low_r/l`、`blade_ready_r/l`、`blade_reverse_r/l`、`book_r/l`、`basket_r/l`），握腔偏移自动随角色身高缩放。**严禁为了凑刀尖方向而在 `attach.rot` 里掰歪刀柄**——刀刃朝向一律由 `armRPose` / `armLPose`（`hold_blade_low` / `hold_blade_ready` / `hold_blade_shoulder` / `guard_low` / `hold_item`）与角色 `yaw` 驱动。
-- **亮出道具与正面朝向**：主镜与持械镜优先让角色呈 **3/4 正面朝向镜头**，使持械手臂与完整兵器轮廓清晰展现在靠镜头一侧，不藏在躯干后、不横穿双腿、刀尖不插地。
+### 3. 全身姿势参考底稿（[full-poses.json](../../../webasset/public/models/drama-rigs/full-poses.json) · 可按镜二次微调）
+全部站立类底稿已内置 `ground_standing_feet`（双脚自动水平贴地 + 齐平双踝高度，零翘脚、零悬空）；每镜选用后须按实际机位微调躯干拧转、视线与双臂：
+
+| 类别 | 可作起手底稿的 `pose` 名称 | 适用剧情 |
+|---|---|---|
+| **站立与运动** | `standing`、`mc_idle`、`mc_walk`、`mc_run`、`mc_breathe_heavy`、`mc_grab_knees`、`mc_arms_crossed`、`mc_wall_lean`、`mc_tired`、`mc_wave`、`mc_drink_idle` | 日常出场、行走奔跑、等待、高傲对峙 |
+| **武侠持刀/剑** | `mc_sword_idle`、`mc_sword_block`、`mc_sword_crouch`、`mc_sword_charge`、`mc_sword_down`、`mc_wudang_chop` / `mc_wudang_slice` / `mc_wudang_stab`、`martial_blade_stance`、`martial_blade_overlook` | 演武、持刀对峙、交手出招、背影远望 |
+| **徒手格斗** | `mc_boxer_guard`、`mc_wingchun_strike`、`mc_punch` | 徒手比武、肉搏冲突 |
+| **对话表演** | `mc_talk_serious`、`mc_talk_furious`、`mc_talk_listen`、`mc_talk_sad`、`mc_talk_laugh`、`mc_talk_whisper` | 对话正反打、情绪对手戏 |
+| **礼仪与坐跪惊恐** | `mc_bow`、`mc_point_warn`、`mc_sit_bed`、`mc_scared_crouch`、`mc_scared_stand`、`sitting`、`kneeling`、`crouching`、`lying` | 室内端坐、求饶惊恐、卧病休养 |
+
 - **9 体型高精素体自动匹配**：在 `characters.json` 中准确填写 `height`、`build`（`male` / `broad` / `heavy` / `slim` / `female` / `female_slim` / `elder` / `child`）与高饱和 `color`（严禁 `slate`/灰白黑），白模自动路由 24,540 tris 高精素体以清晰体现高矮胖瘦与性别差异。
 
 ---
