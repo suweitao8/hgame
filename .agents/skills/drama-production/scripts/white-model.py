@@ -1255,45 +1255,32 @@ BUILTIN_ARM_POSES = {
     'hold_item': {'upperarm': [-24, -14, 6], 'lowerarm': [-72, 0, 0], 'hand': [0, 48, 0]},
 }
 
-# 5 指 15 骨独立手指精确手势库（每根手指绕自身真实指节枢轴独立弯曲，大拇指 3 节依次内收+屈曲扣向掌心，0 撕裂 0 翘拇指）
-BUILTIN_HAND_POSES = {
-    'open': {},
-    'relax': {
-        'thumb_01': [14, -22, 0], 'thumb_02': [10, -14, 0], 'thumb_03': [8, -10, 0],
-        'index_01': [18, 0, 0], 'index_02': [16, 0, 0], 'index_03': [12, 0, 0],
-        'middle_01': [22, 0, 0], 'middle_02': [20, 0, 0], 'middle_03': [14, 0, 0],
-        'ring_01': [26, 0, 0], 'ring_02': [24, 0, 0], 'ring_03': [16, 0, 0],
-        'pinky_01': [30, 0, 0], 'pinky_02': [26, 0, 0], 'pinky_03': [18, 0, 0],
-    },
-    'cup': {
-        'thumb_01': [22, -34, 0], 'thumb_02': [14, -24, 0], 'thumb_03': [12, -18, 0],
-        'index_01': [38, 0, 0], 'index_02': [34, 0, 0], 'index_03': [24, 0, 0],
-        'middle_01': [42, 0, 0], 'middle_02': [38, 0, 0], 'middle_03': [26, 0, 0],
-        'ring_01': [46, 0, 0], 'ring_02': [40, 0, 0], 'ring_03': [28, 0, 0],
-        'pinky_01': [48, 0, 0], 'pinky_02': [42, 0, 0], 'pinky_03': [28, 0, 0],
-    },
-    'grip': {
-        'thumb_01': [48, -32, 32], 'thumb_02': [42, -16, 36], 'thumb_03': [45, 0, 28],
-        'index_01': [64, 0, 0], 'index_02': [72, 0, 0], 'index_03': [48, 0, 0],
-        'middle_01': [68, 0, 0], 'middle_02': [76, 0, 0], 'middle_03': [50, 0, 0],
-        'ring_01': [72, 0, 0], 'ring_02': [78, 0, 0], 'ring_03': [52, 0, 0],
-        'pinky_01': [74, 0, 0], 'pinky_02': [80, 0, 0], 'pinky_03': [52, 0, 0],
-    },
-    'fist': {
-        'thumb_01': [52, -36, 38], 'thumb_02': [46, -18, 42], 'thumb_03': [48, 0, 32],
-        'index_01': [84, 0, 0], 'index_02': [92, 0, 0], 'index_03': [64, 0, 0],
-        'middle_01': [86, 0, 0], 'middle_02': [94, 0, 0], 'middle_03': [66, 0, 0],
-        'ring_01': [88, 0, 0], 'ring_02': [96, 0, 0], 'ring_03': [68, 0, 0],
-        'pinky_01': [90, 0, 0], 'pinky_02': [96, 0, 0], 'pinky_03': [68, 0, 0],
-    },
-    'point': {
-        'thumb_01': [38, -58, -20], 'thumb_02': [28, -36, -14], 'thumb_03': [32, -24, 0],
-        'index_01': [4, 0, 0], 'index_02': [4, 0, 0], 'index_03': [2, 0, 0],
-        'middle_01': [86, 0, 0], 'middle_02': [94, 0, 0], 'middle_03': [66, 0, 0],
-        'ring_01': [88, 0, 0], 'ring_02': [96, 0, 0], 'ring_03': [68, 0, 0],
-        'pinky_01': [90, 0, 0], 'pinky_02': [96, 0, 0], 'pinky_03': [68, 0, 0],
-    },
-}
+# 5 指 15 骨独立手指精确手势库（单一事实源：webasset/public/models/drama-rigs/hand-poses.json，
+# 全部从 UE5 Anim58 真实动捕/手工骨骼经解剖学掌面正交基重定向求解到 Anny 15 骨，0 穿模可复用）
+_HAND_POSES_CACHE = None
+
+
+def _load_hand_poses_lib():
+    global _HAND_POSES_CACHE
+    if _HAND_POSES_CACHE is not None:
+        return _HAND_POSES_CACHE
+    lib_path = os.path.join(RIGS_DIR, 'hand-poses.json')
+    loaded = {'open': {}}
+    if os.path.isfile(lib_path):
+        with open(lib_path, 'r', encoding='utf-8') as f:
+            raw = json.load(f)
+        poses = raw.get('poses') if isinstance(raw, dict) else None
+        if isinstance(poses, dict):
+            for k, v in poses.items():
+                if isinstance(v, dict) and isinstance(v.get('bones'), dict):
+                    loaded[k] = v['bones']
+                elif isinstance(v, dict):
+                    loaded[k] = v
+    _HAND_POSES_CACHE = loaded
+    return _HAND_POSES_CACHE
+
+
+BUILTIN_HAND_POSES = _load_hand_poses_lib()
 
 FULL_HAND_MASK_L = [
     'hand_l',

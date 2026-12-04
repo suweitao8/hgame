@@ -171,7 +171,7 @@ blender --background --factory-startup --python-exit-code 2 \
   - `humanoid`（人形）：`pose` 支持 `standing` / `sitting` / `lying` / `crouching`（`at` 分别是脚下 / 坐面 / 脚底），`gesture` 支持 `rest` / `hold` / `raise`。
   - **可复用手臂/手势预设（严禁每镜手写歪骨骼与歪旋转）**：
     - `armLPose` / `armRPose`：`rest`、`hold_blade_low`（单手垂握长刀/重刀）、`hold_blade_ready`（持刀斜前戒备）、`hold_blade_shoulder`（扛刀）、`hold_item`（自然持物/托书）、`carry_waist`、`carry_chest`、`chest_clutch`、`raise`、`point`、`behind`。
-    - `handLPose` / `handRPose`：`open`、`relax`、`cup`、`grip`（实握刀柄）、`fist`、`point`。
+    - `handLPose` / `handRPose`（单一事实源 `webasset/public/models/drama-rigs/hand-poses.json`，全部由 UE5 `Anim58` 真实手部动画经解剖学掌面正交基重定向求解至 Anny 15 骨独立手指，左右手自动对称、0 穿模）：`open`（自然展掌）、`relax`（自然垂手微曲，`MM_Idle`）、`palm_flat`（微展摊掌，`DrinkingFemIdle01`）、`cup`（半握托杯/扶书，`DrinkingFemIdle01`）、`grip`（标准兵器环握，掌心留柄腔，`SwordAnimsetPro`）、`fist`（标准紧握拳，大拇指贴扣食指中节外侧，`Unleashed_Boxer`）、`point`（单指指向，`TauntsPack`）、`sword_finger`（仙侠双指剑诀，`TauntsPack`）。
     - 道具 `attach.preset`（写在 `props.json` 的 `attach` 中全项目自动复用，单镜只需写 `"attach": { "actor": "CHAR_02" }`）：`blade_low_r` / `blade_low_l`（垂握长刀）、`blade_ready_r` / `blade_ready_l`（斜举持刀）、`blade_reverse_r`（反手握刃）、`book_r` / `book_l`（单手托书）、`basket_r` / `basket_l`（提篮/提灯）。
   - `fox` / `quadruped`（三尾妖狐 / 四足兽）：`pose` 支持 `standing` / `crouching` / `prowling` / `sitting` / `lying` / `rearing`，`gesture` 支持 `rest` / `snarl` / `raise`（各姿势严格保持骨段定长与截面不变）。
   - `golem`（木石机关傀儡）：方形木雕面甲、宽厚倒梯形胸甲 + 凸出胸口机关核、块状双肩平台与粗长垂地双臂；`pose` 支持 `standing` / `crouching` / `sitting` / `lying` / `carrying`，`gesture` 支持 `rest` / `hold` / `carry` / `raise`。
