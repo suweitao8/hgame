@@ -1211,7 +1211,12 @@ def spawn_rigged_actor(actor, template, spec, at, pose, yaw, ctx, suffix, gestur
     if not rig_spec:
         fail(f"{actor} {suffix}: 未定义骨骼白模模板 {rig_key!r}")
     p = str(pose or ('coiled' if rig_key == 'hydra' else 'standing')).lower()
-    if p not in rig_spec['poses']:
+    bone_overrides = {}
+    if isinstance(spec.get('bones'), dict):
+        bone_overrides.update(spec['bones'])
+    if isinstance((member or {}).get('bones'), dict):
+        bone_overrides.update(member['bones'])
+    if p != 'custom' and p not in rig_spec['poses']:
         avail = ' / '.join(rig_spec['poses'].keys())
         fail(f"{actor} {suffix}: {template} 不支持姿势 {pose!r}（可用：{avail}）")
 
@@ -1283,11 +1288,17 @@ def spawn_rigged_actor(actor, template, spec, at, pose, yaw, ctx, suffix, gestur
     if not custom_glb:
         _apply_rig_body_scale(template, spec, arm, meshes)
 
-    for bname, degs in rig_spec['poses'].get(p, {}).items():
-        _pose_bone_add_euler(arm, bname, degs)
+    if p != 'custom':
+        for bname, degs in rig_spec['poses'].get(p, {}).items():
+            _pose_bone_add_euler(arm, bname, degs)
     g = str(gesture or 'rest').lower()
     for bname, degs in rig_spec.get('gestures', {}).get(g, {}).items():
         _pose_bone_add_euler(arm, bname, degs)
+    for bname, degs in bone_overrides.items():
+        pb = arm.pose.bones.get(bname)
+        if pb and isinstance(degs, (list, tuple)) and len(degs) == 3:
+            pb.rotation_mode = 'XYZ'
+            pb.rotation_euler = Euler(tuple(math.radians(float(v)) for v in degs), 'XYZ')
 
     head_yaw = float((member or {}).get('headYaw', 0.0))
     head_pitch = float((member or {}).get('headPitch', 0.0))

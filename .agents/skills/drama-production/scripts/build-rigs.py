@@ -868,23 +868,27 @@ POSES_SPEC = {
                 },
                 "lying": {
                     "pelvis": [-90, 0, 0],
-                    "upperarm_l": [-6, 0, -8],
-                    "upperarm_r": [-6, 0, 8],
-                    "lowerarm_l": [-12, 0, 0],
-                    "lowerarm_r": [-12, 0, 0],
-                    "thigh_l": [0, 0, 4],
-                    "thigh_r": [0, 0, -4],
-                    "calf_l": [8, 0, 0],
-                    "calf_r": [8, 0, 0],
+                    "spine_01": [4, 0, 0],
+                    "spine_02": [4, 0, 0],
+                    "neck_01": [10, 0, 0],
+                    "head": [10, 0, 0],
+                    "upperarm_l": [4, 0, 8],
+                    "lowerarm_l": [20, 0, 0],
+                    "upperarm_r": [4, 0, -8],
+                    "lowerarm_r": [20, 0, 0],
+                    "thigh_l": [0, 0, -2],
+                    "thigh_r": [0, 0, 2],
+                    "calf_l": [6, 0, 0],
+                    "calf_r": [6, 0, 0],
                 },
             },
             "gestures": {
                 "rest": {},
                 "hold": {
-                    "upperarm_l": [-42, -16, -12],
-                    "upperarm_r": [-42, 16, 12],
-                    "lowerarm_l": [-58, 0, 22],
-                    "lowerarm_r": [-58, 0, -22],
+                    "upperarm_l": [-22, -16, 4],
+                    "lowerarm_l": [-18, 0, 0],
+                    "upperarm_r": [-22, 16, -4],
+                    "lowerarm_r": [-18, 0, 0],
                 },
                 "raise": {
                     "upperarm_r": [-88, 0, 10],
@@ -1239,7 +1243,6 @@ ANIM23_POSE_CLIPS = {
     'crouching': ('_AnimDaily/MaleLocomotionSet/A_INP_Crouch_Idle.glb', 1),
     'kneeling': ('_AnimBattleHand/ClassicFemaleGhost/ClassicFemaleGhost_Idle_EmotionalKneel.glb', 160),
     'sitting': ('_AnimDaily/Dialogue_mocap/IP_Static_sitting_on_bench_loop_01.glb', 1),
-    'lying': ('_AnimBattleWeapon/WudangSword_Animset/dead01.glb', 70),
 }
 
 
