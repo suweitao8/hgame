@@ -1249,8 +1249,8 @@ def _apply_rig_body_scale(template, spec, arm, meshes):
 
 # 标准可复用手臂姿势扩展（单源对齐 build-rigs.py；无需重烘焙 .blend 即可全局复用）
 BUILTIN_ARM_POSES = {
-    'hold_blade_low': {'upperarm': [-6, -12, 10], 'lowerarm': [16, 0, 0], 'hand': [0, 0, 0]},
-    'hold_blade_ready': {'upperarm': [-32, -10, 10], 'lowerarm': [-42, 0, 0], 'hand': [-12, 0, 0]},
+    'hold_blade_low': {'upperarm': [8, -16, 14], 'lowerarm': [-12, 0, 0], 'hand': [58, -18, 0]},
+    'hold_blade_ready': {'upperarm': [-26, -12, 10], 'lowerarm': [-46, 0, 0], 'hand': [-10, 8, 0]},
     'hold_blade_shoulder': {'upperarm': [-72, -18, 12], 'lowerarm': [-95, 0, 0], 'hand': [15, 0, 0]},
     'hold_item': {'upperarm': [-24, -14, 6], 'lowerarm': [-72, 0, 0], 'hand': [0, 48, 0]},
 }
@@ -1293,15 +1293,17 @@ FULL_HAND_MASK_L = [
 ]
 FULL_HAND_MASK_R = [b[:-2] + '_r' for b in FULL_HAND_MASK_L]
 
-# 标准可复用道具手部抓握挂点预设（匹配 build-props.py 兵器沿 +Z 伸出、握心 z≈0.18m 标准）
+# 标准可复用道具手部抓握挂点预设（按 Anny 15 骨 grip 手势掌心握腔数学求解共轴对齐，
+# 刀柄严格锁死在四指环抱圆柱腔正中，刀刃朝向一律由手臂/手腕骨骼驱动，严禁掰歪刀柄）
 ATTACH_PRESETS = {
-    'blade_low_r': {'bone': 'hand_r', 'offset': [0.0, -0.080, 0.052], 'grip': 0.17, 'rot': [82, -16, 0]},
-    'blade_low_l': {'bone': 'hand_l', 'offset': [0.0, -0.080, -0.052], 'grip': 0.17, 'rot': [82, 16, 0]},
-    'blade_ready_r': {'bone': 'hand_r', 'offset': [0.0, -0.075, 0.032], 'grip': 0.17, 'rot': [70, -8, 0]},
-    'blade_ready_l': {'bone': 'hand_l', 'offset': [0.0, -0.075, -0.032], 'grip': 0.17, 'rot': [70, 8, 0]},
-    'blade_reverse_r': {'bone': 'hand_r', 'offset': [0.0, -0.075, 0.032], 'grip': 0.17, 'rot': [-72, -6, 0]},
+    'blade_low_r': {'bone': 'hand_r', 'offset': [0.0163, -0.0758, 0.0711], 'grip': 0.18, 'rot': [29.5, -1.9, 169.8]},
+    'blade_low_l': {'bone': 'hand_l', 'offset': [-0.0163, -0.0758, 0.0711], 'grip': 0.18, 'rot': [29.5, 1.9, -169.8]},
+    'blade_ready_r': {'bone': 'hand_r', 'offset': [0.0163, -0.0758, 0.0711], 'grip': 0.18, 'rot': [29.5, -1.9, 169.8]},
+    'blade_ready_l': {'bone': 'hand_l', 'offset': [-0.0163, -0.0758, 0.0711], 'grip': 0.18, 'rot': [29.5, 1.9, -169.8]},
+    'blade_reverse_r': {'bone': 'hand_r', 'offset': [0.0163, -0.0758, 0.0711], 'grip': 0.18, 'rot': [150.5, 1.9, -10.2]},
+    'blade_reverse_l': {'bone': 'hand_l', 'offset': [-0.0163, -0.0758, 0.0711], 'grip': 0.18, 'rot': [150.5, -1.9, 10.2]},
     'book_r': {'bone': 'hand_r', 'offset': [0.10, -0.09, 0.02], 'grip': 0.0, 'rot': [-26, 0, 10]},
-    'book_l': {'bone': 'hand_l', 'offset': [0.10, -0.09, -0.02], 'grip': 0.0, 'rot': [-26, 0, -10]},
+    'book_l': {'bone': 'hand_l', 'offset': [-0.10, -0.09, 0.02], 'grip': 0.0, 'rot': [-26, 0, -10]},
     'basket_r': {'bone': 'hand_r', 'offset': [0.0, 0.08, -0.18], 'grip': 0.0, 'rot': [0, 0, 0]},
     'basket_l': {'bone': 'hand_l', 'offset': [0.0, 0.08, -0.18], 'grip': 0.0, 'rot': [0, 0, 0]},
 }
@@ -2497,9 +2499,11 @@ def stage_props(shot, props, ctx, prefs, start, end, marks, index, roots=None):
             off = Vector(attach.get('offset', [0.0, 0.0, 0.0]))
             arot = [math.radians(float(v)) for v in attach.get('rot', [0.0, 0.0, 0.0])]
             grip = float(attach.get('grip', 0.0))
-            local_m = Matrix.Translation(off) @ Euler(arot, 'XYZ').to_matrix().to_4x4() @ Matrix.Translation((0.0, 0.0, -grip))
             hand_w = arm.matrix_world @ pb.matrix
-            # 剥离角色骨架的身高缩放，确保附着道具严格保持 1:1 真实米制尺寸（避免刀柄被放大 1.8x 导致穿模）
+            # 握腔偏移随角色手部缩放等比自适应（以 1.82m 标准男性为基准），道具本体保持 1:1 真实米制尺寸
+            hand_s = hand_w.to_scale().x
+            off_scaled = off * (hand_s / 1.82) if hand_s > 0.1 else off
+            local_m = Matrix.Translation(off_scaled) @ Euler(arot, 'XYZ').to_matrix().to_4x4() @ Matrix.Translation((0.0, 0.0, -grip))
             hand_w_rigid = Matrix.Translation(hand_w.to_translation()) @ hand_w.to_quaternion().to_matrix().to_4x4()
             root.parent = actor_root
             root.matrix_parent_inverse = actor_root.matrix_world.inverted()

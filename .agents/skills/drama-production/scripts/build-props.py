@@ -340,11 +340,11 @@ def build_prop_05_heavy_blade():
     # 刀柄尾环首（z=0.00 ~ 0.055）
     ring_pts = [(0.0, math.cos(2 * math.pi * k / 16) * 0.028, 0.028 + math.sin(2 * math.pi * k / 16) * 0.028) for k in range(17)]
     objs.append(add_tube_along('blade_pommel_ring', ring_pts, 0.008, m_guard, segments=8, cap=False))
-    # 缠绳刀柄（z=0.055 ~ 0.305，握心约 z=0.18m）
-    objs.append(add_cyl('blade_grip', (0, 0, 0.055), 0.022, 0.024, 0.25, m_grip, segments=14, anchor='bottom'))
+    # 缠绳刀柄（z=0.055 ~ 0.305，握心约 z=0.18m，真实单手重刀握径 3.5–3.8cm，完美贴合 Anny grip 掌心握腔）
+    objs.append(add_cyl('blade_grip', (0, 0, 0.055), 0.0175, 0.019, 0.25, m_grip, segments=14, anchor='bottom'))
     # 几道缠绳凸棱
     for kz in (0.095, 0.145, 0.195, 0.245):
-        objs.append(add_cyl(f'blade_wrap_{kz:.2f}', (0, 0, kz), 0.025, 0.025, 0.014, m_guard, segments=14, anchor='bottom'))
+        objs.append(add_cyl(f'blade_wrap_{kz:.2f}', (0, 0, kz), 0.0205, 0.0205, 0.014, m_guard, segments=14, anchor='bottom'))
     # 厚重盘形/方形护手格（z=0.305 ~ 0.340）
     objs.append(add_box('blade_guard', (0, 0.010, 0.305), (0.068, 0.145, 0.034), m_guard, anchor='bottom', bevel=0.006))
 
