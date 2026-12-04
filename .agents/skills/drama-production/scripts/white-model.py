@@ -1077,8 +1077,12 @@ def _mirror_side_pose(pose_dict, side):
             continue
         bname = f'{k}_{side}'
         if side == 'r':
-            # 左右镜像：绕 X 俯仰同号，绕 Y/Z 偏转反号
-            out[bname] = [rx, -ry, -rz]
+            if k.startswith(('thumb_', 'index_', 'fingers_')):
+                # 手指局部轴为 X=前(+X), Y=上(+Z), Z=右(-Y)；对 Y=0 对称面做镜像反射：rx, ry 反号，rz 同号
+                out[bname] = [-rx, -ry, rz]
+            else:
+                # 手臂/腿部左右镜像：绕 X 俯仰同号，绕 Y/Z 偏转反号
+                out[bname] = [rx, -ry, -rz]
         else:
             out[bname] = [rx, ry, rz]
     return out
@@ -1255,10 +1259,40 @@ BUILTIN_ARM_POSES = {
     'hold_item': {'upperarm': [-18, -8, 6], 'lowerarm': [52, 0, 0], 'hand': [0, 0, 0]},
 }
 
+# 标准可复用手势预设（按 Anny 真实手部局部轴 X=前, Y=上, Z=右 标定：L 侧四指绕 +X 卷向掌心，大拇指绕 -Y/+X 内扣压指）
+BUILTIN_HAND_POSES = {
+    'open': {},
+    'relax': {
+        'thumb_01': [12, -24, 0], 'thumb_02': [8, -16, 0],
+        'index_01': [22, 0, 0], 'index_02': [20, 0, 0],
+        'fingers_01': [28, 0, 0], 'fingers_02': [24, 0, 0],
+    },
+    'cup': {
+        'thumb_01': [18, -36, 0], 'thumb_02': [12, -26, 0],
+        'index_01': [42, 0, 0], 'index_02': [38, 0, 0],
+        'fingers_01': [48, 0, 0], 'fingers_02': [42, 0, 0],
+    },
+    'grip': {
+        'thumb_01': [34, -66, 0], 'thumb_02': [22, -56, 0],
+        'index_01': [82, 0, 0], 'index_02': [88, 0, 0],
+        'fingers_01': [86, 0, 0], 'fingers_02': [92, 0, 0],
+    },
+    'fist': {
+        'thumb_01': [30, -68, 0], 'thumb_02': [18, -56, 0],
+        'index_01': [90, 0, 0], 'index_02': [96, 0, 0],
+        'fingers_01': [94, 0, 0], 'fingers_02': [98, 0, 0],
+    },
+    'point': {
+        'thumb_01': [26, -62, 0], 'thumb_02': [16, -50, 0],
+        'index_01': [4, 0, 0], 'index_02': [4, 0, 0],
+        'fingers_01': [92, 0, 0], 'fingers_02': [96, 0, 0],
+    },
+}
+
 # 标准可复用道具手部抓握挂点预设（匹配 build-props.py 兵器沿 +Z 伸出、握心 z≈0.18m 标准）
 ATTACH_PRESETS = {
-    'blade_low_r': {'bone': 'hand_r', 'offset': [0.0, 0.045, 0.0], 'grip': 0.16, 'rot': [84, -18, 0]},
-    'blade_low_l': {'bone': 'hand_l', 'offset': [0.0, 0.045, 0.0], 'grip': 0.16, 'rot': [84, 18, 0]},
+    'blade_low_r': {'bone': 'hand_r', 'offset': [0.015, 0.035, -0.022], 'grip': 0.16, 'rot': [84, -18, 0]},
+    'blade_low_l': {'bone': 'hand_l', 'offset': [0.015, 0.035, 0.022], 'grip': 0.16, 'rot': [84, 18, 0]},
     'blade_ready_r': {'bone': 'hand_r', 'offset': [0.0, 0.055, -0.02], 'grip': 0.16, 'rot': [76, -6, 0]},
     'blade_ready_l': {'bone': 'hand_l', 'offset': [0.0, 0.055, -0.02], 'grip': 0.16, 'rot': [76, 6, 0]},
     'blade_reverse_r': {'bone': 'hand_r', 'offset': [0.0, 0.055, -0.02], 'grip': 0.16, 'rot': [-72, -6, 0]},
@@ -1368,7 +1402,7 @@ def spawn_rigged_actor(actor, template, spec, at, pose, yaw, ctx, suffix, gestur
     lower_lib = rig_spec.get('lowerPoses', {})
     upper_lib = rig_spec.get('upperPoses', {})
     arm_lib = {**rig_spec.get('armPoses', {}), **BUILTIN_ARM_POSES}
-    hand_lib = rig_spec.get('handPoses', {})
+    hand_lib = {**rig_spec.get('handPoses', {}), **BUILTIN_HAND_POSES}
     head_lib = rig_spec.get('headPoses', {})
 
     if p != 'custom':
