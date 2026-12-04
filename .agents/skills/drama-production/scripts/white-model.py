@@ -1255,35 +1255,56 @@ BUILTIN_ARM_POSES = {
     'hold_item': {'upperarm': [-24, -14, 6], 'lowerarm': [-72, 0, 0], 'hand': [0, 48, 0]},
 }
 
-# 标准可复用手势预设（按 Anny 真实手部局部轴 X=前, Y=上, Z=右 标定：L 侧四指绕 +X 卷向掌心，大拇指绕 -Y/+X 内扣压指）
+# 5 指 15 骨独立手指精确手势库（每根手指绕自身真实指节枢轴独立弯曲，大拇指 3 节依次内收+屈曲扣向掌心，0 撕裂 0 翘拇指）
 BUILTIN_HAND_POSES = {
     'open': {},
     'relax': {
-        'thumb_01': [12, -24, 0], 'thumb_02': [8, -16, 0],
-        'index_01': [22, 0, 0], 'index_02': [20, 0, 0],
-        'fingers_01': [28, 0, 0], 'fingers_02': [24, 0, 0],
+        'thumb_01': [14, -22, 0], 'thumb_02': [10, -14, 0], 'thumb_03': [8, -10, 0],
+        'index_01': [18, 0, 0], 'index_02': [16, 0, 0], 'index_03': [12, 0, 0],
+        'middle_01': [22, 0, 0], 'middle_02': [20, 0, 0], 'middle_03': [14, 0, 0],
+        'ring_01': [26, 0, 0], 'ring_02': [24, 0, 0], 'ring_03': [16, 0, 0],
+        'pinky_01': [30, 0, 0], 'pinky_02': [26, 0, 0], 'pinky_03': [18, 0, 0],
     },
     'cup': {
-        'thumb_01': [18, -36, 0], 'thumb_02': [12, -26, 0],
-        'index_01': [42, 0, 0], 'index_02': [38, 0, 0],
-        'fingers_01': [48, 0, 0], 'fingers_02': [42, 0, 0],
+        'thumb_01': [22, -34, 0], 'thumb_02': [14, -24, 0], 'thumb_03': [12, -18, 0],
+        'index_01': [38, 0, 0], 'index_02': [34, 0, 0], 'index_03': [24, 0, 0],
+        'middle_01': [42, 0, 0], 'middle_02': [38, 0, 0], 'middle_03': [26, 0, 0],
+        'ring_01': [46, 0, 0], 'ring_02': [40, 0, 0], 'ring_03': [28, 0, 0],
+        'pinky_01': [48, 0, 0], 'pinky_02': [42, 0, 0], 'pinky_03': [28, 0, 0],
     },
     'grip': {
-        'thumb_01': [30, -58, 0], 'thumb_02': [18, -46, 0],
-        'index_01': [68, 0, 0], 'index_02': [76, 0, 0],
-        'fingers_01': [72, 0, 0], 'fingers_02': [80, 0, 0],
+        'thumb_01': [48, -32, 32], 'thumb_02': [42, -16, 36], 'thumb_03': [45, 0, 28],
+        'index_01': [64, 0, 0], 'index_02': [72, 0, 0], 'index_03': [48, 0, 0],
+        'middle_01': [68, 0, 0], 'middle_02': [76, 0, 0], 'middle_03': [50, 0, 0],
+        'ring_01': [72, 0, 0], 'ring_02': [78, 0, 0], 'ring_03': [52, 0, 0],
+        'pinky_01': [74, 0, 0], 'pinky_02': [80, 0, 0], 'pinky_03': [52, 0, 0],
     },
     'fist': {
-        'thumb_01': [30, -68, 0], 'thumb_02': [18, -56, 0],
-        'index_01': [90, 0, 0], 'index_02': [96, 0, 0],
-        'fingers_01': [94, 0, 0], 'fingers_02': [98, 0, 0],
+        'thumb_01': [52, -36, 38], 'thumb_02': [46, -18, 42], 'thumb_03': [48, 0, 32],
+        'index_01': [84, 0, 0], 'index_02': [92, 0, 0], 'index_03': [64, 0, 0],
+        'middle_01': [86, 0, 0], 'middle_02': [94, 0, 0], 'middle_03': [66, 0, 0],
+        'ring_01': [88, 0, 0], 'ring_02': [96, 0, 0], 'ring_03': [68, 0, 0],
+        'pinky_01': [90, 0, 0], 'pinky_02': [96, 0, 0], 'pinky_03': [68, 0, 0],
     },
     'point': {
-        'thumb_01': [26, -62, 0], 'thumb_02': [16, -50, 0],
-        'index_01': [4, 0, 0], 'index_02': [4, 0, 0],
-        'fingers_01': [92, 0, 0], 'fingers_02': [96, 0, 0],
+        'thumb_01': [38, -58, -20], 'thumb_02': [28, -36, -14], 'thumb_03': [32, -24, 0],
+        'index_01': [4, 0, 0], 'index_02': [4, 0, 0], 'index_03': [2, 0, 0],
+        'middle_01': [86, 0, 0], 'middle_02': [94, 0, 0], 'middle_03': [66, 0, 0],
+        'ring_01': [88, 0, 0], 'ring_02': [96, 0, 0], 'ring_03': [68, 0, 0],
+        'pinky_01': [90, 0, 0], 'pinky_02': [96, 0, 0], 'pinky_03': [68, 0, 0],
     },
 }
+
+FULL_HAND_MASK_L = [
+    'hand_l',
+    'thumb_01_l', 'thumb_02_l', 'thumb_03_l',
+    'index_01_l', 'index_02_l', 'index_03_l',
+    'middle_01_l', 'middle_02_l', 'middle_03_l',
+    'ring_01_l', 'ring_02_l', 'ring_03_l',
+    'pinky_01_l', 'pinky_02_l', 'pinky_03_l',
+    'fingers_01_l', 'fingers_02_l',
+]
+FULL_HAND_MASK_R = [b[:-2] + '_r' for b in FULL_HAND_MASK_L]
 
 # 标准可复用道具手部抓握挂点预设（匹配 build-props.py 兵器沿 +Z 伸出、握心 z≈0.18m 标准）
 ATTACH_PRESETS = {
@@ -1428,7 +1449,10 @@ def spawn_rigged_actor(actor, template, spec, at, pose, yaw, ctx, suffix, gestur
     head_pose = str((member or {}).get('headPose') or spec.get('headPose') or '').strip().lower()
     pose_layers = (member or {}).get('poseLayers') or spec.get('poseLayers') or []
 
-    masks = rig_spec.get('bodyMasks', {})
+    masks = dict(rig_spec.get('bodyMasks', {}))
+    if template == 'humanoid':
+        masks['hand_l'] = FULL_HAND_MASK_L
+        masks['hand_r'] = FULL_HAND_MASK_R
     lower_lib = rig_spec.get('lowerPoses', {})
     upper_lib = rig_spec.get('upperPoses', {})
     arm_lib = {**rig_spec.get('armPoses', {}), **BUILTIN_ARM_POSES}

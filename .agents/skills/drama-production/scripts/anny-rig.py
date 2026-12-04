@@ -33,20 +33,38 @@ BONE_TREE = [
     ('hand_l', 'lowerarm_l', 'wrist.L'),
     ('thumb_01_l', 'hand_l', 'finger1-1.L'),
     ('thumb_02_l', 'thumb_01_l', 'finger1-2.L'),
+    ('thumb_03_l', 'thumb_02_l', 'finger1-3.L'),
     ('index_01_l', 'hand_l', 'finger2-1.L'),
     ('index_02_l', 'index_01_l', 'finger2-2.L'),
-    ('fingers_01_l', 'hand_l', 'finger3-1.L'),
-    ('fingers_02_l', 'fingers_01_l', 'finger3-2.L'),
+    ('index_03_l', 'index_02_l', 'finger2-3.L'),
+    ('middle_01_l', 'hand_l', 'finger3-1.L'),
+    ('middle_02_l', 'middle_01_l', 'finger3-2.L'),
+    ('middle_03_l', 'middle_02_l', 'finger3-3.L'),
+    ('ring_01_l', 'hand_l', 'finger4-1.L'),
+    ('ring_02_l', 'ring_01_l', 'finger4-2.L'),
+    ('ring_03_l', 'ring_02_l', 'finger4-3.L'),
+    ('pinky_01_l', 'hand_l', 'finger5-1.L'),
+    ('pinky_02_l', 'pinky_01_l', 'finger5-2.L'),
+    ('pinky_03_l', 'pinky_02_l', 'finger5-3.L'),
     ('clavicle_r', 'spine_03', 'clavicle.R'),
     ('upperarm_r', 'clavicle_r', 'upperarm01.R'),
     ('lowerarm_r', 'upperarm_r', 'lowerarm01.R'),
     ('hand_r', 'lowerarm_r', 'wrist.R'),
     ('thumb_01_r', 'hand_r', 'finger1-1.R'),
     ('thumb_02_r', 'thumb_01_r', 'finger1-2.R'),
+    ('thumb_03_r', 'thumb_02_r', 'finger1-3.R'),
     ('index_01_r', 'hand_r', 'finger2-1.R'),
     ('index_02_r', 'index_01_r', 'finger2-2.R'),
-    ('fingers_01_r', 'hand_r', 'finger3-1.R'),
-    ('fingers_02_r', 'fingers_01_r', 'finger3-2.R'),
+    ('index_03_r', 'index_02_r', 'finger2-3.R'),
+    ('middle_01_r', 'hand_r', 'finger3-1.R'),
+    ('middle_02_r', 'middle_01_r', 'finger3-2.R'),
+    ('middle_03_r', 'middle_02_r', 'finger3-3.R'),
+    ('ring_01_r', 'hand_r', 'finger4-1.R'),
+    ('ring_02_r', 'ring_01_r', 'finger4-2.R'),
+    ('ring_03_r', 'ring_02_r', 'finger4-3.R'),
+    ('pinky_01_r', 'hand_r', 'finger5-1.R'),
+    ('pinky_02_r', 'pinky_01_r', 'finger5-2.R'),
+    ('pinky_03_r', 'pinky_02_r', 'finger5-3.R'),
     ('thigh_l', 'pelvis', 'upperleg01.L'),
     ('calf_l', 'thigh_l', 'lowerleg01.L'),
     ('foot_l', 'calf_l', 'foot.L'),
@@ -82,16 +100,34 @@ def build_anny_to_target_map(anny_bone_labels):
             t = 'hand_l'
         elif lbl == 'finger1-1.L':
             t = 'thumb_01_l'
-        elif lbl in ('finger1-2.L', 'finger1-3.L'):
+        elif lbl == 'finger1-2.L':
             t = 'thumb_02_l'
+        elif lbl == 'finger1-3.L':
+            t = 'thumb_03_l'
         elif lbl == 'finger2-1.L':
             t = 'index_01_l'
-        elif lbl in ('finger2-2.L', 'finger2-3.L'):
+        elif lbl == 'finger2-2.L':
             t = 'index_02_l'
-        elif lbl in ('finger3-1.L', 'finger4-1.L', 'finger5-1.L'):
-            t = 'fingers_01_l'
-        elif lbl in ('finger3-2.L', 'finger3-3.L', 'finger4-2.L', 'finger4-3.L', 'finger5-2.L', 'finger5-3.L'):
-            t = 'fingers_02_l'
+        elif lbl == 'finger2-3.L':
+            t = 'index_03_l'
+        elif lbl == 'finger3-1.L':
+            t = 'middle_01_l'
+        elif lbl == 'finger3-2.L':
+            t = 'middle_02_l'
+        elif lbl == 'finger3-3.L':
+            t = 'middle_03_l'
+        elif lbl == 'finger4-1.L':
+            t = 'ring_01_l'
+        elif lbl == 'finger4-2.L':
+            t = 'ring_02_l'
+        elif lbl == 'finger4-3.L':
+            t = 'ring_03_l'
+        elif lbl == 'finger5-1.L':
+            t = 'pinky_01_l'
+        elif lbl == 'finger5-2.L':
+            t = 'pinky_02_l'
+        elif lbl == 'finger5-3.L':
+            t = 'pinky_03_l'
         elif lbl == 'clavicle.R' or lbl == 'shoulder01.R':
             t = 'clavicle_r'
         elif lbl in ('upperarm01.R', 'upperarm02.R'):
@@ -102,16 +138,34 @@ def build_anny_to_target_map(anny_bone_labels):
             t = 'hand_r'
         elif lbl == 'finger1-1.R':
             t = 'thumb_01_r'
-        elif lbl in ('finger1-2.R', 'finger1-3.R'):
+        elif lbl == 'finger1-2.R':
             t = 'thumb_02_r'
+        elif lbl == 'finger1-3.R':
+            t = 'thumb_03_r'
         elif lbl == 'finger2-1.R':
             t = 'index_01_r'
-        elif lbl in ('finger2-2.R', 'finger2-3.R'):
+        elif lbl == 'finger2-2.R':
             t = 'index_02_r'
-        elif lbl in ('finger3-1.R', 'finger4-1.R', 'finger5-1.R'):
-            t = 'fingers_01_r'
-        elif lbl in ('finger3-2.R', 'finger3-3.R', 'finger4-2.R', 'finger4-3.R', 'finger5-2.R', 'finger5-3.R'):
-            t = 'fingers_02_r'
+        elif lbl == 'finger2-3.R':
+            t = 'index_03_r'
+        elif lbl == 'finger3-1.R':
+            t = 'middle_01_r'
+        elif lbl == 'finger3-2.R':
+            t = 'middle_02_r'
+        elif lbl == 'finger3-3.R':
+            t = 'middle_03_r'
+        elif lbl == 'finger4-1.R':
+            t = 'ring_01_r'
+        elif lbl == 'finger4-2.R':
+            t = 'ring_02_r'
+        elif lbl == 'finger4-3.R':
+            t = 'ring_03_r'
+        elif lbl == 'finger5-1.R':
+            t = 'pinky_01_r'
+        elif lbl == 'finger5-2.R':
+            t = 'pinky_02_r'
+        elif lbl == 'finger5-3.R':
+            t = 'pinky_03_r'
         elif lbl in ('upperleg01.L', 'upperleg02.L'):
             t = 'thigh_l'
         elif lbl in ('lowerleg01.L', 'lowerleg02.L'):
