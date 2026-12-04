@@ -1148,7 +1148,7 @@ def _apply_rig_body_scale(template, spec, arm, meshes):
                         continue
             if not is_fox:
                 scale_mesh('Mesh_ear_', 0.9, 0.9, 0.72)
-            for p in ('Mesh_rump', 'Mesh_chest', 'Mesh_fox_ruff'):
+            for p in ('Mesh_waist', 'Mesh_rump', 'Mesh_chest', 'Mesh_fox_ruff'):
                 scale_mesh(p, rw, rl, 1.0)
             spread = 30.0 if tails <= 3 else 20.0
             for k in range(tails):
@@ -2084,8 +2084,6 @@ def stage_cast(shot, cast, actors, start, end, ctx, prefs, marks, index):
         yaw = member.get('yaw', 0.0)
         gesture = member.get('gesture')
         if template == 'humanoid':
-            if pose not in ('standing', 'sitting', 'lying', 'crouching'):
-                fail(f"{shot['id']}: 未知姿势 {pose!r}")
             root, objs = mannequin(actor, spec, at, pose, yaw, ctx, shot['id'], gesture=gesture)
         elif template in ('fox', 'quadruped'):
             root, objs = quadruped_actor(actor, spec, at, pose, yaw, ctx, shot['id'], gesture=gesture, member=member)

@@ -60,16 +60,20 @@ const TEMPLATE_ASPECTS = {
 export const TEMPLATE_POSES = {
   humanoid: [
     ['standing', '站立'],
+    ['walking', '行进'],
+    ['combat', '戒备迎战'],
     ['crouching', '蹲伏'],
+    ['kneeling', '半跪'],
     ['sitting', '坐姿'],
     ['lying', '平躺'],
   ],
   fox: [
     ['standing', '站立'],
-    ['crouching', '伏低扑击'],
+    ['prowling', '潜行扑击'],
+    ['crouching', '伏低蓄势'],
     ['sitting', '蹲坐'],
     ['lying', '伏卧'],
-    ['rearing', '人立'],
+    ['rearing', '人立咆哮'],
   ],
   quadruped: [
     ['standing', '站立'],
@@ -771,7 +775,7 @@ function applyRigBodyScaleThree(tpl, spec, clone, posesSpec) {
         }
       });
       if (!isFox) scaleMeshes('Mesh_ear_', 0.9, 0.72, 0.9);
-      for (const p of ['Mesh_rump', 'Mesh_chest', 'Mesh_fox_ruff']) scaleMeshes(p, rw, 1, rl);
+      for (const p of ['Mesh_waist', 'Mesh_rump', 'Mesh_chest', 'Mesh_fox_ruff']) scaleMeshes(p, rw, 1, rl);
       const spread = tails <= 3 ? 30 : 20;
       for (let k = 0; k < tails; k++) {
         applyNodeEulerDeg(clone, `tail_${k}_0`, [0, (k - (tails - 1) / 2) * spread, 0]);
@@ -1014,7 +1018,7 @@ export function openCharacterWhiteModelViewer({
     if (showRef) {
       entries.push({
         label: '标准人 1.70m',
-        spec: { template: 'humanoid', height: 1.7, build: 'average', color: '#9ea6b0' },
+        spec: { template: 'humanoid', height: 1.7, build: 'average', color: '#9ea6b0', hair: 'short', outfit: 'pants' },
         pose: 'standing',
         isRef: true,
       });
