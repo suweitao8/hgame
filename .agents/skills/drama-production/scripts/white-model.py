@@ -1057,6 +1057,50 @@ def _pose_bone_add_euler(arm, bname, degs):
     ), 'XYZ')
 
 
+def _set_bone_euler(arm, bname, degs):
+    pb = arm.pose.bones.get(bname)
+    if not pb or not isinstance(degs, (list, tuple)) or len(degs) != 3:
+        return
+    pb.rotation_mode = 'XYZ'
+    pb.rotation_euler = Euler(tuple(math.radians(float(v)) for v in degs), 'XYZ')
+
+
+def _mirror_side_pose(pose_dict, side):
+    """将通用单侧手臂/手部姿态（L基准定义）展开到指定左右侧骨骼（'l' 或 'r'）。"""
+    out = {}
+    for k, v in (pose_dict or {}).items():
+        if not isinstance(v, (list, tuple)) or len(v) != 3:
+            continue
+        rx, ry, rz = float(v[0]), float(v[1]), float(v[2])
+        if k.endswith('_l') or k.endswith('_r'):
+            out[k] = [rx, ry, rz]
+            continue
+        bname = f'{k}_{side}'
+        if side == 'r':
+            # 左右镜像：绕 X 俯仰同号，绕 Y/Z 偏转反号
+            out[bname] = [rx, -ry, -rz]
+        else:
+            out[bname] = [rx, ry, rz]
+    return out
+
+
+def _apply_masked_pose(arm, pose_dict, mask_bones=None):
+    """按 AvatarMask（骨骼白名单）覆写对应部位关节角；未列出的骨骼不受影响。"""
+    if not pose_dict:
+        return
+    allow = None if (not mask_bones or '*' in mask_bones) else set(mask_bones)
+    # 覆写前将遮罩内未在目标表出现但需要清零复位的主骨架骨骼复位，防止底牌残余（手部独立遮罩除外）
+    if allow is not None:
+        for bname in allow:
+            if bname in pose_dict:
+                _set_bone_euler(arm, bname, pose_dict[bname])
+            else:
+                _set_bone_euler(arm, bname, [0.0, 0.0, 0.0])
+    else:
+        for bname, degs in pose_dict.items():
+            _set_bone_euler(arm, bname, degs)
+
+
 def _infer_human_style(spec, build_name):
     """依据角色档案自动推断默认发型/服饰/胡须，强化分镜面部朝向与轮廓区分。"""
     text = ' '.join(str(x or '') for x in (
@@ -1288,17 +1332,96 @@ def spawn_rigged_actor(actor, template, spec, at, pose, yaw, ctx, suffix, gestur
     if not custom_glb:
         _apply_rig_body_scale(template, spec, arm, meshes)
 
+    lower_pose = str((member or {}).get('lowerPose') or spec.get('lowerPose') or '').strip().lower()
+    upper_pose = str((member or {}).get('upperPose') or spec.get('upperPose') or '').strip().lower()
+    arm_l_pose = str((member or {}).get('armLPose') or spec.get('armLPose') or '').strip().lower()
+    arm_r_pose = str((member or {}).get('armRPose') or spec.get('armRPose') or '').strip().lower()
+    hand_pose = str((member or {}).get('handPose') or spec.get('handPose') or '').strip().lower()
+    hand_l_pose = str((member or {}).get('handLPose') or spec.get('handLPose') or hand_pose).strip().lower()
+    hand_r_pose = str((member or {}).get('handRPose') or spec.get('handRPose') or hand_pose).strip().lower()
+    head_pose = str((member or {}).get('headPose') or spec.get('headPose') or '').strip().lower()
+    pose_layers = (member or {}).get('poseLayers') or spec.get('poseLayers') or []
+
+    masks = rig_spec.get('bodyMasks', {})
+    lower_lib = rig_spec.get('lowerPoses', {})
+    upper_lib = rig_spec.get('upperPoses', {})
+    arm_lib = rig_spec.get('armPoses', {})
+    hand_lib = rig_spec.get('handPoses', {})
+    head_lib = rig_spec.get('headPoses', {})
+
     if p != 'custom':
         for bname, degs in rig_spec['poses'].get(p, {}).items():
             _pose_bone_add_euler(arm, bname, degs)
+    if lower_pose:
+        src = lower_lib.get(lower_pose)
+        if src is None:
+            alias = {'stand': 'standing', 'walk': 'walking', 'sit': 'sitting', 'kneel': 'kneeling', 'crouch': 'crouching', 'lie': 'lying'}.get(lower_pose, lower_pose)
+            src = rig_spec['poses'].get(alias) or rig_spec['poses'].get(lower_pose)
+        if src is None:
+            fail(f"{actor} {suffix}: 未知 lowerPose {lower_pose!r}")
+        _apply_masked_pose(arm, src, masks.get('lower'))
+
     g = str(gesture or 'rest').lower()
-    for bname, degs in rig_spec.get('gestures', {}).get(g, {}).items():
-        _pose_bone_add_euler(arm, bname, degs)
+    if upper_pose:
+        src = upper_lib.get(upper_pose) or rig_spec.get('gestures', {}).get(upper_pose) or rig_spec['poses'].get(upper_pose)
+        if src is None:
+            fail(f"{actor} {suffix}: 未知 upperPose {upper_pose!r}")
+        _apply_masked_pose(arm, src, masks.get('upper'))
+    elif g and g != 'rest':
+        for bname, degs in rig_spec.get('gestures', {}).get(g, {}).items():
+            _pose_bone_add_euler(arm, bname, degs)
+
+    if arm_l_pose:
+        src = arm_lib.get(arm_l_pose) or upper_lib.get(arm_l_pose) or rig_spec.get('gestures', {}).get(arm_l_pose)
+        if src is None:
+            fail(f"{actor} {suffix}: 未知 armLPose {arm_l_pose!r}")
+        _apply_masked_pose(arm, _mirror_side_pose(src, 'l'), masks.get('arm_l'))
+    if arm_r_pose:
+        src = arm_lib.get(arm_r_pose) or upper_lib.get(arm_r_pose) or rig_spec.get('gestures', {}).get(arm_r_pose)
+        if src is None:
+            fail(f"{actor} {suffix}: 未知 armRPose {arm_r_pose!r}")
+        _apply_masked_pose(arm, _mirror_side_pose(src, 'r'), masks.get('arm_r'))
+
+    if hand_l_pose:
+        src = hand_lib.get(hand_l_pose)
+        if src is None:
+            fail(f"{actor} {suffix}: 未知 handLPose {hand_l_pose!r}")
+        # hand_l_pose 只改手部手指遮罩，保留腕部 hand_l 来自手臂层的指向（除非 hand_l 本身在字典里指定）
+        finger_mask_l = [b for b in masks.get('hand_l', []) if b != 'hand_l' or 'hand_l' in _mirror_side_pose(src, 'l')]
+        _apply_masked_pose(arm, _mirror_side_pose(src, 'l'), finger_mask_l)
+    if hand_r_pose:
+        src = hand_lib.get(hand_r_pose)
+        if src is None:
+            fail(f"{actor} {suffix}: 未知 handRPose {hand_r_pose!r}")
+        finger_mask_r = [b for b in masks.get('hand_r', []) if b != 'hand_r' or 'hand_r' in _mirror_side_pose(src, 'r')]
+        _apply_masked_pose(arm, _mirror_side_pose(src, 'r'), finger_mask_r)
+
+    if head_pose:
+        src = head_lib.get(head_pose)
+        if src is None:
+            fail(f"{actor} {suffix}: 未知 headPose {head_pose!r}")
+        _apply_masked_pose(arm, src, masks.get('head'))
+
+    for layer in (pose_layers if isinstance(pose_layers, list) else []):
+        if not isinstance(layer, dict):
+            continue
+        mname = str(layer.get('mask') or 'full').lower()
+        mbones = masks.get(mname) if not isinstance(layer.get('mask'), list) else layer.get('mask')
+        lp = layer.get('bones')
+        if not isinstance(lp, dict):
+            pname = str(layer.get('pose') or '').lower()
+            if mname in ('arm_l', 'arm_r'):
+                raw = arm_lib.get(pname) or upper_lib.get(pname) or {}
+                lp = _mirror_side_pose(raw, 'l' if mname == 'arm_l' else 'r')
+            elif mname in ('hand_l', 'hand_r'):
+                raw = hand_lib.get(pname) or {}
+                lp = _mirror_side_pose(raw, 'l' if mname == 'hand_l' else 'r')
+            else:
+                lp = lower_lib.get(pname) or upper_lib.get(pname) or head_lib.get(pname) or rig_spec['poses'].get(pname) or {}
+        _apply_masked_pose(arm, lp, mbones)
+
     for bname, degs in bone_overrides.items():
-        pb = arm.pose.bones.get(bname)
-        if pb and isinstance(degs, (list, tuple)) and len(degs) == 3:
-            pb.rotation_mode = 'XYZ'
-            pb.rotation_euler = Euler(tuple(math.radians(float(v)) for v in degs), 'XYZ')
+        _set_bone_euler(arm, bname, degs)
 
     head_yaw = float((member or {}).get('headYaw', 0.0))
     head_pitch = float((member or {}).get('headPitch', 0.0))
@@ -1310,7 +1433,8 @@ def spawn_rigged_actor(actor, template, spec, at, pose, yaw, ctx, suffix, gestur
     # 评估贴地偏移：sitting 保持臀部坐面贴齐 at.z（与既有家具坐面兼容）；其余姿势底面贴地 min_z = at.z
     bpy.context.view_layer.update()
     dg = bpy.context.evaluated_depsgraph_get()
-    if p == 'sitting' and rig_key in ('humanoid', 'golem'):
+    eff_lower = lower_pose or p
+    if eff_lower in ('sitting', 'sit') and rig_key in ('humanoid', 'golem'):
         pelvis_h = 0.468 if rig_key == 'humanoid' else 0.358
         arm.location.z = -pelvis_h * H
     else:

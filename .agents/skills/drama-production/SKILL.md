@@ -288,6 +288,10 @@ node .agents/skills/drama-production/scripts/white-model.mjs stage --slug huigui
 #     status：各场景状态有无基础白模；本章各镜有无透视图、是否过期（基础白模重建后哈希对不上 = staleShots）
 node .agents/skills/drama-production/scripts/white-model.mjs status --slug huigui-xiuxian --chapter 1
 #     sheet / reframe：批量建完先看总览联络表，主体布景缩成一角的（大地形上的建筑群）按人工布景包围盒收紧取景后重建
+#     分区遮罩与手势（Unity AvatarMask 模式，drama-rigs/poses.json）：cast 成员除 base `pose`（standing/walking/combat/kneeling/crouching/sitting/lying/custom）外，
+#            可按部位叠加：`lowerPose`（stand/walk/sit/kneel/crouch/lie/lie_bent）、`upperPose`（rest/lie_rest/chest_clutch/carry_waist/carry_chest/weapon_ready/arms_crossed/hands_behind/point_r）、
+#            单臂 `armLPose`/`armRPose`（自动左右镜像）、手部 12 骨握持/放松 `handPose`/`handLPose`/`handRPose`（open/relax/cup/grip/fist/point）、`headPose`（neutral/pillow_rest/look_down/look_up），
+#            以及通用数组 `poseLayers: [{ mask: "lower|upper|arms|arm_l|arm_r|hand_l|hand_r|head|torso", pose: "..." }]` 与逐骨覆盖 `bones: { "<bone>": [rx, ry, rz] }`。
 node .agents/skills/drama-production/scripts/white-model.mjs sheet --slug huigui-xiuxian --out <sheet.png>
 node .agents/skills/drama-production/scripts/white-model.mjs reframe --slug huigui-xiuxian --scene LOC_37 --exclude "far"
 ```
