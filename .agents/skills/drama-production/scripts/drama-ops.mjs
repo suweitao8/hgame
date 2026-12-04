@@ -23,6 +23,7 @@ import { checkChapterLook } from '../../../../webasset/lib/drama-look-check.mjs'
 import { auditEventPlan } from '../../../../webasset/lib/drama-event-plan.mjs';
 import { auditShotContinuity, shotContinuityText, videoContinuityOptions } from '../../../../webasset/lib/drama-shot-continuity.mjs';
 import { getVoicePreview } from '../../../../webasset/lib/drama-voice-preview.mjs';
+import { findShotColorCollisions, resolveWhiteModelColorLabel } from '../../../../webasset/lib/drama-white-model-colors.mjs';
 import { requireContinuityApproval, requireSceneContinuityApproval, reviewSceneContinuity, verifyFlowContinuitySource } from '../../../../webasset/lib/drama-continuity-review.mjs';
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -181,6 +182,11 @@ async function cmdAudit(args) {
   const proj = readJson(path.join(dir, 'project.json'));
   const chars = readJson(path.join(dir, 'characters.json'));
   const scenes = readJson(path.join(dir, 'scenes.json'));
+  const propsPath = path.join(dir, 'props.json');
+  const propsList = fs.existsSync(propsPath) ? readJson(propsPath) : [];
+  const charById = new Map(chars.map((c) => [c.id, c]));
+  const propById = new Map(propsList.map((p) => [p.id, p]));
+  const sceneById = new Map(scenes.map((s) => [s.id, s]));
 
   const validVoiceChars = chars.filter((c) => GOOGLE_FLOW_VOICE_MAP.has(c.voiceId));
   const missingVoiceChars = chars.filter((c) => !GOOGLE_FLOW_VOICE_MAP.has(c.voiceId)).map((c) => c.id);
@@ -295,14 +301,30 @@ async function cmdAudit(args) {
       longLineShots: shots.filter((s) => s.audioType !== 'silent' && spokenCharCount(s.dialogue) > 20).map((s) => s.id),
     };
     const ensembleIds = new Set(chars.filter((c) => /^群像[·:：]/.test(String(c.role || c.name || ''))).map((c) => c.id));
+    const sectionMap = new Map((sb.scenes || []).map((sec) => [sec.id, sec]));
+    const missingColorActors = chars.filter((c) => !c.color).map((c) => c.id);
+    const missingColorProps = propsList.filter((p) => !p.color).map((p) => p.id);
     const vagueGroupShots = [];
     const unboundCharMentions = [];
+    const missingBoundInVisual = [];
+    const missingSceneInVisual = [];
+    const missingColorMapInVisual = [];
+    const whiteModelColorCollisions = [];
     for (const s of shots) {
       const visualText = String(s.visual || '');
-      const boundIds = new Set((s.characterIds || []).map((b) => (typeof b === 'string' ? b : b?.characterId)).filter(Boolean));
+      const boundCharList = (s.characterIds || []).map((b) => (typeof b === 'string' ? { characterId: b } : b)).filter((b) => b?.characterId);
+      const boundIds = new Set(boundCharList.map((b) => b.characterId));
+      const boundPropIds = [...new Set((s.propIds || []).filter(Boolean))];
       const hasEnsemble = [...boundIds].some((id) => ensembleIds.has(id));
-      const visibleText = visualText.replace(/(?:[^，。；;！!]*(?:已离开|已走)|(?:画外|不在画内|未入画|画外音)[^，。；;！!]*)/gu, '');
-      if (!hasEnsemble && /[两三四五六七八九十\d]+[位名个]\s*(?:现代)?(?:男女)?同事|同事们|几(?:位|名|个)同事/u.test(visibleText) && boundIds.size < 4) {
+      const cleanVisualNoTag = visualText.replace(/【场景：[^】]*】/gu, '');
+      const sec = sectionMap.get(s.sceneId);
+      const stateLocId = String(s.sceneStateId || '').includes(':') ? String(s.sceneStateId).split(':')[0] : '';
+      const locId = s.locationId || stateLocId || sec?.locationId || String(s.sceneStateId || '').split(':')[0];
+      const sc = sceneById.get(locId);
+      const visibleText = cleanVisualNoTag
+        .replace(/(?:[^，。；;！!]*(?:已离开|已走)|(?:画外|不在画内|未入画|画外音)[^，。；;！!]*)/gu, '')
+        .replace(sc?.name ? new RegExp(sc.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gu') : /$^/, '');
+      if (!hasEnsemble && /[两三四五六七八九十几数\d]+[位名个]\s*(?:现代)?(?:男女)?(?:同事|武人|混混|弟子|修士|长老|人|路人)|同事们|众人/u.test(visibleText)) {
         vagueGroupShots.push(s.id);
       }
       const missingChars = [];
@@ -311,6 +333,48 @@ async function cmdAudit(args) {
         if (visibleText.includes(c.name)) missingChars.push(c.id);
       }
       if (missingChars.length) unboundCharMentions.push({ shotId: s.id, missingChars });
+
+      const unmentionedChars = [];
+      const missingColorItems = [];
+      const wmColorItems = [];
+      for (const b of boundCharList) {
+        const c = charById.get(b.characterId);
+        if (!c) continue;
+        if (c.name && !visualText.includes(c.name)) unmentionedChars.push(`${c.id}(${c.name})`);
+        const variant = (c.variants || []).find((v) => v.id === b.variantId) || c.variants?.[0];
+        const rawCol = variant?.color ?? c.color;
+        const lbl = resolveWhiteModelColorLabel(rawCol);
+        if (rawCol) wmColorItems.push({ id: c.id, name: c.name, color: rawCol });
+        if (s.whiteModelUrl && lbl && !visualText.includes(lbl.replace(/色$/, ''))) {
+          missingColorItems.push(`${lbl}角色=${c.name}`);
+        }
+      }
+      const unmentionedProps = [];
+      for (const pid of boundPropIds) {
+        const p = propById.get(pid);
+        if (!p) continue;
+        if (p.name && !visualText.includes(p.name)) unmentionedProps.push(`${p.id}(${p.name})`);
+        const lbl = resolveWhiteModelColorLabel(p.color);
+        if (p.color) wmColorItems.push({ id: p.id, name: p.name, color: p.color });
+        if (s.whiteModelUrl && lbl && !visualText.includes(lbl.replace(/色$/, ''))) {
+          missingColorItems.push(`${lbl}道具=${p.name}`);
+        }
+      }
+      if (unmentionedChars.length || unmentionedProps.length) {
+        missingBoundInVisual.push({ shotId: s.id, unmentionedChars, unmentionedProps });
+      }
+      if (s.whiteModelUrl && missingColorItems.length) {
+        missingColorMapInVisual.push({ shotId: s.id, missing: missingColorItems });
+      }
+      const collisions = findShotColorCollisions(wmColorItems);
+      if (collisions.length) whiteModelColorCollisions.push({ shotId: s.id, collisions });
+
+      if (sc?.name) {
+        const coreTokens = sc.name.split('/').map((t) => t.trim()).filter(Boolean);
+        if (!coreTokens.some((tok) => visualText.includes(tok))) {
+          missingSceneInVisual.push({ shotId: s.id, sceneId: locId, sceneName: sc.name });
+        }
+      }
     }
 
     const vp = await getVoicePreview({ projectDir: dir, slug: args.slug, chapterId: Number(args.chapter), project: proj, characters: chars, storyboard: sb });
@@ -328,8 +392,14 @@ async function cmdAudit(args) {
       missingMotionRule,
       speechCheck,
       speechScriptRisk,
+      missingColorActors,
+      missingColorProps,
+      whiteModelColorCollisions,
       vagueGroupShots,
       unboundCharMentions,
+      missingBoundInVisual,
+      missingSceneInVisual,
+      missingColorMapInVisual,
       speechBudget,
       voicePreview: {
         exists: Boolean(vp),

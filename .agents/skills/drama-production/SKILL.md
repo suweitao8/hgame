@@ -51,9 +51,14 @@ description: WebAsset 漫剧项目管理工作区（#drama）端到端制作管�
      2. 若有新增或改字分镜，按 `aistudio-drama-tts` 补录或重映射 WAV 至全员 `ready: true`；
      3. 立即执行 `render-preview.py` 重渲整章，并用 `publish-preview.mjs` 发布到 WebAsset；
      4. 用 `drama-ops.mjs audit --slug <slug> --chapter <n>` 确认 `voicePreview.upToDate === true`（`previewSyncRequired === false`），保证页面「▶ 章节预览」与全部「▶ 场景预览」立即可播。
-9. **多人同框必须逐名绑定 `characterIds` 与全员定妆参考，严禁模糊统称**
-   - 分镜 `visual` **严禁**只写「六位同事」「几位」「众人」等模糊人数统称而不写明具体人物与穿着；只要画面中有有名有姓的固定角色，必须全部绑定进 `shot.characterIds` 并在 `visual` 逐一写清姓名、位置与穿搭（画外未入画人物不要塞进可见景别描述中误导生图）。
-   - 若同框人数 > 3 名导致触发 Codex 5 张参考图上限，必须将多余角色定妆六视图用 `ffmpeg vstack` / `xstack` 拼成 1–2 张多角色拼图（例如男/女同事拼图），与紧邻同框前镜和白模一起作为 `--ref` 传入，确保**每位入画角色均有像素级定妆参考**（`drama-ops.mjs audit` 的 `vagueGroupShots` / `unboundCharMentions` 必须全空）。
+9. **多人同框必须逐名绑定 `characterIds` / `propIds`、锁死高对比白模区分色、并在 `visual` 写明颜色与名称对应**
+   - **高对比互不撞色白模体系**：`characters.json` 与 `props.json` 必须为每个角色、道具指定明确、互相显著区分的 `color`（16 色鲜明区分色板：`blue` 蓝、`red` 红、`orange` 橙、`yellow` 亮黄、`green` 翠绿、`cyan` 天青、`plum` 紫、`rose` 粉、`coral` 橘红、`amber` 金黄、`teal` 青、`olive` 草绿、`purple` 深紫、`indigo` 靛蓝、`crimson` 暗红、`slate` 银灰），**同镜内严禁出现同色系的角色或道具**（`white-model.mjs stage` 与 `drama-ops.mjs audit` 的 `whiteModelColorCollisions` 自动检测）。
+   - **画面描述（`visual`）零模糊四要素**：每条分镜 `visual` 必须同时写清：
+     1. **具体场景地名**（如 `徐知远木屋`、`盘山公路`、`登仙乡草地`，严禁笼统泛指）；
+     2. **具体入画角色姓名与穿搭位置**（严禁「六位同事」「几个武人」「众人」等模糊人数统称；凡画面出现的固定角色须全数绑定 `characterIds`）；
+     3. **具体入画道具名称与位置/手持状态**（凡画面出现的道具须绑定 `propIds` 并在 `visual` 点出道具全名）；
+     4. **白模颜色对应声明**（只要该镜有白模，须明确写清「白模中蓝色角色为徐知远、红色角色为金承岳、翠绿色道具为竹篮煮土豆…」等一对一颜色对应）。`composeShotPrompt` 与 `kf-jobs.mjs` 也会把该颜色映射自动注入生图提示词。
+   - 若同框人数 > 3 名导致触发 Codex 5 张参考图上限，必须将多余角色定妆六视图用 `ffmpeg vstack` / `xstack` 拼成 1–2 张多角色拼图（`kf-jobs.mjs` 已支持自动拼图），确保**每位入画角色均有像素级定妆参考**（`drama-ops.mjs audit` 的 `vagueGroupShots` / `unboundCharMentions` / `missingBoundInVisual` / `missingSceneInVisual` / `missingColorMapInVisual` / `whiteModelColorCollisions` 须全空）。
 
 ## 二、6 步标准作业流
 

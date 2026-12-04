@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createWebAssetServer } from '../server.mjs';
 import { buildFlowMotionPrompt, composeShotPrompt, isAutoMotionPrompt, parseChapterToStoryboard, spokenLineForFlow, splitSpeechToMaxDuration } from '../lib/drama-server.mjs';
+import { findShotColorCollisions, resolveWhiteModelColorLabel } from '../lib/drama-white-model-colors.mjs';
 import { mergeSceneShots } from '../lib/drama-scene-merge.mjs';
 import * as sceneStateModule from '../public/js/hgame-drama-scene-state.mjs';
 import { checkChapterStartFrames, checkShotStartFrame, pearson } from '../lib/drama-kf-match.mjs';
@@ -285,6 +286,34 @@ test('composeShotPrompt injects bound props between characters and camera, skipp
   assert.doesNotMatch(prompt, /PROP_99/);
   assert.ok(prompt.indexOf('银色公司SUV') < prompt.indexOf('车停在泥泞中'), 'props come before the shot description');
   assert.equal(composeShotPrompt({ ...base, props, shot: { propIds: ['PROP_01', 'PROP_01'] } }).split('银色公司SUV').length - 1, 1);
+});
+
+test('composeShotPrompt emits white-model color legend and findShotColorCollisions catches same-family hues', () => {
+  const prompt = composeShotPrompt({
+    project: { aspectRatio: '16:9' },
+    characters: [
+      { id: 'CHAR_01', name: '徐知远', color: 'blue', variants: [{ id: 'v_default', prompt: '蓝衬衫青年' }] },
+      { id: 'CHAR_02', name: '金承岳', color: 'red', variants: [{ id: 'v_default', prompt: '军绿夹克中年' }] },
+    ],
+    scenes: [],
+    props: [{ id: 'PROP_04', name: '竹篮煮土豆', color: 'green', desc: '竹篮' }],
+    shot: {
+      characterIds: ['CHAR_01', 'CHAR_02'],
+      propIds: ['PROP_04'],
+      whiteModelUrl: '/files/drama/test/media/white-model/001/S01-03.png',
+      visual: '徐知远与金承岳同框',
+    },
+  });
+  assert.match(prompt, /白模颜色指定：蓝色角色=徐知远、红色角色=金承岳、翠绿色道具=竹篮煮土豆/);
+  assert.equal(resolveWhiteModelColorLabel('orange'), '橙色');
+  assert.equal(findShotColorCollisions([
+    { id: 'CHAR_01', color: 'blue' }, { id: 'CHAR_02', color: 'red' }, { id: 'CHAR_03', color: 'orange' },
+    { id: 'CHAR_04', color: 'cyan' }, { id: 'CHAR_05', color: 'plum' }, { id: 'CHAR_06', color: 'green' },
+    { id: 'CHAR_07', color: 'rose' }, { id: 'PROP_01', color: 'slate' },
+  ]).length, 0);
+  assert.equal(findShotColorCollisions([
+    { id: 'CHAR_02', color: 'red' }, { id: 'CHAR_85', color: 'coral' },
+  ]).length, 1);
 });
 
 test('drama API stores a props table and keeps shot propIds through storyboard saves', async () => {

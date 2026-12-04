@@ -633,14 +633,22 @@ const WHITE_MODEL_BUILDS = [
 ];
 
 const WHITE_MODEL_COLORS = [
-  { id: 'blue', label: '蓝', hex: '#6b8fc2' },
-  { id: 'coral', label: '珊瑚', hex: '#c27366' },
-  { id: 'amber', label: '琥珀', hex: '#c29e5c' },
-  { id: 'teal', label: '青绿', hex: '#61a394' },
-  { id: 'plum', label: '梅紫', hex: '#9e75ad' },
-  { id: 'olive', label: '橄榄', hex: '#8fa361' },
-  { id: 'slate', label: '石板', hex: '#8a94a8' },
-  { id: 'rose', label: '玫瑰', hex: '#b87a94' },
+  { id: 'blue', label: '蓝', hex: '#2563eb' },
+  { id: 'red', label: '红', hex: '#dc2626' },
+  { id: 'orange', label: '橙', hex: '#f97316' },
+  { id: 'yellow', label: '亮黄', hex: '#eab308' },
+  { id: 'green', label: '翠绿', hex: '#16a34a' },
+  { id: 'cyan', label: '天青', hex: '#22d3ee' },
+  { id: 'plum', label: '紫', hex: '#9333ea' },
+  { id: 'rose', label: '粉', hex: '#ec4899' },
+  { id: 'coral', label: '橘红', hex: '#f04e37' },
+  { id: 'amber', label: '金黄', hex: '#f59e0b' },
+  { id: 'teal', label: '青', hex: '#06b6d4' },
+  { id: 'olive', label: '草绿', hex: '#84cc16' },
+  { id: 'purple', label: '深紫', hex: '#7e22ce' },
+  { id: 'indigo', label: '靛蓝', hex: '#4f46e5' },
+  { id: 'crimson', label: '暗红', hex: '#be123c' },
+  { id: 'slate', label: '银灰', hex: '#94a3b8' },
 ];
 
 const BODY_SPEC_KEYS = ['template', 'height', 'build', 'color', 'size', 'tails', 'heads'];

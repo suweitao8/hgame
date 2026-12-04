@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { composeShotPrompt } from '../../../../webasset/lib/drama-server.mjs';
 import { auditShotContinuity, sceneGenerationOrder, shotContinuityText } from '../../../../webasset/lib/drama-shot-continuity.mjs';
+import { resolveWhiteModelColorLabel } from '../../../../webasset/lib/drama-white-model-colors.mjs';
 
 const FFMPEG_BIN = process.env.HGAME_FFMPEG || 'ffmpeg';
 
@@ -193,7 +194,22 @@ for (const shot of shotList.filter((s) => !only || only.has(s.id))) {
   const anchor = resolveAnchor(shot, ov, run);
   const identity = anchor ? resolveIdentityAnchor(shot, bindings, anchor, run) : null;
   if (whiteModel) {
-    prompt += '；第一张图是本镜白模，仅按其相机机位、焦距透视、构图层次、比例与遮挡位置关系生成 35mm 实拍画面；彻底丢弃白模的素模色块质感（白模中不同颜色仅用于区分角色与主体占位，服装与毛皮真实色彩完全按角色定妆图和文本描述）、平直块面与低模几何折面，全部替换为真实自然的电影材质、岩层肌理、雨雾光影与实拍载具/人物细节。';
+    const colorLegend = [];
+    for (const b of bindings) {
+      const ch = characters.find((c) => c.id === b.characterId);
+      if (!ch) continue;
+      const v = (ch.variants || []).find((item) => item.id === b.variantId) || ch.variants?.[0];
+      const lbl = resolveWhiteModelColorLabel(v?.color ?? ch.color);
+      if (lbl) colorLegend.push(`${lbl}人形是「${ch.name}」`);
+    }
+    for (const pid of shot.propIds || []) {
+      const pr = props.find((p) => p.id === pid);
+      if (!pr) continue;
+      const lbl = resolveWhiteModelColorLabel(pr.color);
+      if (lbl) colorLegend.push(`${lbl}道具是「${pr.name}」`);
+    }
+    const legendText = colorLegend.length ? `（明确对应：${colorLegend.join('，')}；其余服装与外观细节完全按各自定妆图与道具图还原）` : '（白模中不同颜色仅用于区分角色与主体占位，服装与毛皮真实色彩完全按角色定妆图和文本描述）';
+    prompt += `；第一张图是本镜白模，仅按其相机机位、焦距透视、构图层次、比例与遮挡位置关系生成 35mm 实拍画面；彻底丢弃白模的素模色块质感${legendText}、平直块面与低模几何折面，全部替换为真实自然的电影材质、岩层肌理、雨雾光影与实拍载具/人物细节。`;
     if (master && master.file !== whiteModel) {
       prompt += `第二张图是本连续场的基准镜「${master.shot.id}」，只延续其材质、固定光源、色温与曝光，不要沿用它的机位和构图，空间和机位以第一张为准。`;
     }

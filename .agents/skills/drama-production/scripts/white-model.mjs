@@ -20,12 +20,14 @@
 //          总览里布景缩成一角时，按人工布景（排除地形 / 水面 / 树石 / 总览隐藏的构件）的包围盒收紧取景并重建
 // Blender 路径：--blender > 环境变量 HGAME_BLENDER > .hgame.local.json 的 model3d.blenderPath > PATH 上的 blender
 // 通用参数：--data-root <dir> 指定项目数据根目录（默认 webasset/data/drama）
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { findShotColorCollisions, resolveWhiteModelColorLabel } from '../../../../webasset/lib/drama-white-model-colors.mjs';
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(SCRIPT_DIR, '../../../..');
@@ -289,6 +291,76 @@ function mergeActorsFromCharacters(dir, staging, shots, board, { allowActorOverr
   return { actors, conflicts };
 }
 
+let _glbIoPromise = null;
+async function getGlbIo() {
+  if (!_glbIoPromise) {
+    _glbIoPromise = (async () => {
+      const [{ NodeIO }, { KHRONOS_EXTENSIONS, EXTMeshoptCompression }, { MeshoptDecoder }] = await Promise.all([
+        import('@gltf-transform/core'),
+        import('@gltf-transform/extensions'),
+        import('meshoptimizer'),
+      ]);
+      await MeshoptDecoder.ready;
+      return new NodeIO()
+        .registerExtensions([...KHRONOS_EXTENSIONS, EXTMeshoptCompression])
+        .registerDependencies({ 'meshopt.decoder': MeshoptDecoder });
+    })();
+  }
+  return _glbIoPromise;
+}
+
+function resolvePropModelFile(projectPath, rawModel) {
+  const s = String(rawModel || '').trim();
+  if (!s) return null;
+  const candidates = path.isAbsolute(s)
+    ? [s]
+    : [path.join(projectPath, s), path.join(REPO_ROOT, 'webasset', s), path.join(REPO_ROOT, s)];
+  return candidates.find((p) => fs.existsSync(p)) || null;
+}
+
+// Blender 5.0 glTF 导入器不支持 EXT_meshopt_compression：发现时解码并缓存为临时非压缩 GLB，供 staging copy 使用
+async function prepareStagePropsModels(projectPath, stagingData) {
+  const allProps = [
+    ...(Array.isArray(stagingData.props) ? stagingData.props : []),
+    ...(Array.isArray(stagingData.shots) ? stagingData.shots.flatMap((s) => (Array.isArray(s.props) ? s.props : [])) : []),
+  ].filter((p) => p && p.model);
+  if (!allProps.length) return stagingData;
+
+  const cacheDir = path.join(os.tmpdir(), 'hgame-wm-props');
+  const nextRootProps = Array.isArray(stagingData.props) ? stagingData.props.map((p) => ({ ...p })) : stagingData.props;
+  const nextShots = Array.isArray(stagingData.shots)
+    ? stagingData.shots.map((s) => (Array.isArray(s.props) ? { ...s, props: s.props.map((p) => ({ ...p })) } : s))
+    : stagingData.shots;
+
+  const rewriteList = [
+    ...(Array.isArray(nextRootProps) ? nextRootProps : []),
+    ...(Array.isArray(nextShots) ? nextShots.flatMap((s) => (Array.isArray(s.props) ? s.props : [])) : []),
+  ];
+
+  for (const prop of rewriteList) {
+    if (!prop?.model) continue;
+    const resolved = resolvePropModelFile(projectPath, prop.model);
+    if (!resolved || !resolved.toLowerCase().endsWith('.glb')) continue;
+    const rawBuf = fs.readFileSync(resolved);
+    if (!rawBuf.includes('EXT_meshopt_compression')) continue;
+    const st = fs.statSync(resolved);
+    const key = crypto.createHash('sha1').update(`${resolved}|${st.mtimeMs}|${st.size}`).digest('hex').slice(0, 16);
+    const cachedGlb = path.join(cacheDir, `${key}.glb`);
+    if (!fs.existsSync(cachedGlb)) {
+      fs.mkdirSync(cacheDir, { recursive: true });
+      const io = await getGlbIo();
+      const doc = await io.read(resolved);
+      for (const ext of doc.getRoot().listExtensionsUsed()) {
+        if (ext.extensionName === 'EXT_meshopt_compression') ext.dispose();
+      }
+      await io.write(cachedGlb, doc);
+    }
+    prop.model = cachedGlb;
+  }
+
+  return { ...stagingData, props: nextRootProps, shots: nextShots };
+}
+
 // 一份摆位：在基础白模上摆替身 / 道具 / 机位、查轴线与入画遮挡、出逐镜透视图；--register 把每镜 whiteModelUrl 写回分镜
 async function stageOne(flags, stagingPath) {
   const started = Date.now();
@@ -322,10 +394,35 @@ async function stageOne(flags, stagingPath) {
   for (let v = 2; !flags.out && fs.existsSync(outDir); v += 1) outDir = path.join(dir, 'media', 'white-model', chapter, `${name}-v${v}`);
   fs.mkdirSync(outDir, { recursive: true });
   const { actors, conflicts } = mergeActorsFromCharacters(dir, staging, shots, board, { allowActorOverride: Boolean(flags['allow-actor-override']) });
+  const propsPath = path.join(dir, 'props.json');
+  const projectProps = fs.existsSync(propsPath) ? readJson(propsPath) : [];
+  const propColorById = new Map(projectProps.filter((p) => p?.id && p?.color !== undefined).map((p) => [p.id, p.color]));
+  const attachPropColors = (list) => (Array.isArray(list) ? list.map((p) => (
+    p && !p.color && propColorById.has(p.id) ? { ...p, color: propColorById.get(p.id) } : p
+  )) : list);
+  const stagingPropsWithColor = attachPropColors(staging.props);
+  const shotsWithColor = shots.map((s) => (Array.isArray(s.props) ? { ...s, props: attachPropColors(s.props) } : s));
+  for (const s of shotsWithColor) {
+    const boardShot = board.shots.find((b) => b.id === s.id);
+    const hidden = new Set(s.without || []);
+    const activeActors = (boardShot?.characterIds || [])
+      .map((ref) => (typeof ref === 'string' ? ref : ref?.characterId))
+      .filter((id) => id && !hidden.has(id))
+      .map((id) => ({ id, name: id, color: actors[id]?.color }));
+    const activeProps = (s.props || stagingPropsWithColor || [])
+      .filter((p) => p?.id && p?.color !== undefined)
+      .map((p) => ({ id: p.id, name: p.id, color: p.color }));
+    const collisions = findShotColorCollisions([...activeActors, ...activeProps]);
+    if (collisions.length && !flags.force) {
+      const msg = collisions.map((c) => `${c.family}: ${c.items.map((x) => `${x.id}(${x.label})`).join(' & ')}`).join('；');
+      console.warn(`[warn] ${s.id} 白模同镜颜色冲突（请区分 characters.json / props.json 的 color）: ${msg}`);
+    }
+  }
   const baseObjectsPath = path.join(path.dirname(baseBlend), 'objects.json');
   const baseStateId = fs.existsSync(baseObjectsPath) ? (readJson(baseObjectsPath).stateId || staging.stateId) : staging.stateId;
   const stagingCopy = path.join(outDir, 'staging.json');
-  writeJson(stagingCopy, { ...staging, stateId: baseStateId, actors, shots });
+  const preparedStaging = await prepareStagePropsModels(dir, { ...staging, stateId: baseStateId, actors, props: stagingPropsWithColor, shots: shotsWithColor });
+  writeJson(stagingCopy, preparedStaging);
 
   const blenderArgs = ['--base', baseBlend, '--staging', stagingCopy, '--out', outDir];
   if (flags.video) blenderArgs.push('--video');

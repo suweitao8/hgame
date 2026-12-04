@@ -13,6 +13,7 @@ import { getShotVideoStatus } from './drama-production-media.mjs';
 import { getVoicePreview } from './drama-voice-preview.mjs';
 import { auditShotContinuity, shotContinuityText, videoContinuityOptions } from './drama-shot-continuity.mjs';
 import { requireSceneContinuityApproval } from './drama-continuity-review.mjs';
+import { resolveWhiteModelColorLabel } from './drama-white-model-colors.mjs';
 
 export { splitSpeechToMaxDuration, spokenLineForFlow } from './drama-shot-timing.mjs';
 
@@ -316,6 +317,26 @@ export function composeShotPrompt({ project = {}, shot = {}, characters = [], sc
     if (!prop) continue;
     const detail = String(prop.prompt || prop.desc || '').trim();
     parts.push(detail ? `道具「${prop.name}」：${detail}` : `道具「${prop.name}」`);
+  }
+
+  if (shot.whiteModelUrl) {
+    const wmColorMapParts = [];
+    for (const binding of charBindings) {
+      const charId = typeof binding === 'string' ? binding : binding?.characterId;
+      const variantId = typeof binding === 'object' ? binding?.variantId : '';
+      const ch = characters.find((item) => item.id === charId || item.name === charId);
+      if (!ch) continue;
+      const variant = resolveCharacterVariant(ch, { variantId, chapterId });
+      const colorLabel = resolveWhiteModelColorLabel(variant?.color ?? ch.color);
+      if (colorLabel) wmColorMapParts.push(`${colorLabel}角色=${ch.name}`);
+    }
+    for (const propId of propIds) {
+      const prop = props.find((item) => item.id === propId || item.name === propId);
+      if (!prop) continue;
+      const colorLabel = resolveWhiteModelColorLabel(prop.color);
+      if (colorLabel) wmColorMapParts.push(`${colorLabel}道具=${prop.name}`);
+    }
+    if (wmColorMapParts.length) parts.push(`白模颜色指定：${wmColorMapParts.join('、')}`);
   }
 
   if (shot.vfxCue) parts.push(String(shot.vfxCue).trim());
@@ -1383,10 +1404,12 @@ export function createDramaHandler({
           const clean = body.props.map((p, idx) => {
             const id = String(p?.id || `PROP_${String(idx + 1).padStart(2, '0')}`);
             if (!PROP_ID_RE.test(id)) throw new HttpError(400, `道具 ID ${id} 不合法（须为 PROP_数字）`, 'PROP_ID_INVALID');
+            const propColor = normalizeBodySpecs({ color: p?.color }).color;
             return {
               id,
               name: String(p?.name || '未知道具').trim(),
               category: String(p?.category || '').trim(),
+              ...(propColor !== undefined ? { color: propColor } : {}),
               desc: String(p?.desc || '').trim(),
               aliases: Array.isArray(p?.aliases) ? p.aliases.map((a) => String(a || '').trim()).filter(Boolean) : [],
               prompt: String(p?.prompt || '').trim(),
