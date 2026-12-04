@@ -28,24 +28,32 @@ async function ensureRigScene(rigKey) {
 }
 
 const ACTOR_COLORS = {
-  blue: 0x6b8fc2,
-  coral: 0xc27366,
-  amber: 0xc29e5c,
-  teal: 0x61a394,
-  plum: 0x9e75ad,
-  olive: 0x8fa361,
-  slate: 0x8a94a8,
-  rose: 0xb87a94,
+  blue: 0x2563eb,
+  red: 0xdc2626,
+  orange: 0xf97316,
+  yellow: 0xeab308,
+  green: 0x16a34a,
+  cyan: 0x22d3ee,
+  plum: 0x9333ea,
+  rose: 0xec4899,
+  coral: 0xf04e37,
+  amber: 0xf59e0b,
+  teal: 0x06b6d4,
+  olive: 0x84cc16,
+  purple: 0x7e22ce,
+  indigo: 0x4f46e5,
+  crimson: 0xbe123c,
+  slate: 0x94a3b8,
 };
 
 const BUILD_PRESETS = {
   average: { head: 1.00, sh: 1.00, waist: 1.00, hip: 1.00, chestD: 1.00, limb: 1.00 },
-  male: { head: 0.98, sh: 1.05, waist: 0.98, hip: 0.96, chestD: 1.04, limb: 1.04 },
-  female: { head: 0.96, sh: 0.86, waist: 0.78, hip: 1.04, chestD: 0.88, limb: 0.86 },
-  slim: { head: 0.96, sh: 0.88, waist: 0.82, hip: 0.90, chestD: 0.86, limb: 0.86 },
-  child: { head: 1.20, sh: 0.84, waist: 0.90, hip: 0.88, chestD: 0.88, limb: 0.84 },
-  elder: { head: 0.98, sh: 0.90, waist: 0.96, hip: 0.94, chestD: 0.92, limb: 0.88 },
-  broad: { head: 0.98, sh: 1.14, waist: 1.08, hip: 1.04, chestD: 1.14, limb: 1.12 },
+  male: { head: 1.00, sh: 1.08, waist: 0.96, hip: 0.96, chestD: 1.06, limb: 1.05 },
+  female: { head: 0.96, sh: 0.84, waist: 0.72, hip: 1.08, chestD: 0.88, limb: 0.84 },
+  slim: { head: 0.98, sh: 0.88, waist: 0.82, hip: 0.86, chestD: 0.84, limb: 0.84 },
+  child: { head: 1.24, sh: 0.82, waist: 0.92, hip: 0.90, chestD: 0.92, limb: 0.88 },
+  elder: { head: 1.02, sh: 0.86, waist: 0.90, hip: 0.90, chestD: 0.88, limb: 0.84 },
+  broad: { head: 1.05, sh: 1.24, waist: 1.12, hip: 1.10, chestD: 1.24, limb: 1.24 },
 };
 
 const TEMPLATE_ASPECTS = {
@@ -138,7 +146,7 @@ function makeMaterials(colorRaw) {
   const face = base.clone().lerp(new THREE.Color(0xeaecef), 0.58);
   const dark = base.clone().multiplyScalar(0.65);
   const opts = (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.85, metalness: 0.04, flatShading: true });
-  return { body: opts(base), face: opts(face), dark: opts(dark), hair: opts(new THREE.Color(0x222630)) };
+  return { body: opts(base), face: opts(face), dark: opts(dark), hair: opts(new THREE.Color(0x222630)), white: opts(new THREE.Color(0xf4f6f9)) };
 }
 
 // Blender 局部系 (fwd=+X, left=+Y, up=+Z) -> Three.js (left=+X, up=+Y, fwd=+Z)
@@ -690,8 +698,8 @@ function inferHumanStyle(spec, buildKey) {
   const text = [spec?.name, spec?.role, spec?.origin, spec?.description, ...variants.map((v) => v?.prompt || '')].filter(Boolean).join(' ');
   let hair = String(spec?.hair || '').trim().toLowerCase();
   if (!hair) {
-    if (/长发|披肩|秀发|少女|仙子|夫人|女性|女/.test(text) || buildKey === 'female') hair = 'long';
-    else if (/短发|寸头|现代|平头|西装|夹克|孩童|少年/.test(text) || buildKey === 'child') hair = 'short';
+    if (buildKey === 'female' || /长发|披肩|秀发|少女|仙子|夫人|女性|女子|女修/.test(text)) hair = 'long';
+    else if (buildKey === 'child' || /短发|寸头|现代|平头|西装|夹克|孩童|少年/.test(text)) hair = 'short';
     else hair = 'bun';
   }
   let outfit = String(spec?.outfit || '').trim().toLowerCase();
@@ -729,8 +737,9 @@ function applyRigBodyScaleThree(tpl, spec, clone, posesSpec) {
     const { hair, outfit, beard } = inferHumanStyle(spec, buildKey);
     if (hair !== 'short') hideMeshes('Mesh_hair_short');
     if (hair !== 'bun') hideMeshes('Mesh_hair_bun', 'Mesh_hair_pin');
-    if (hair !== 'long') hideMeshes('Mesh_hair_long');
+    if (hair !== 'long') hideMeshes('Mesh_hair_long', 'Mesh_hair_side_');
     if (!beard) hideMeshes('Mesh_beard');
+    if (buildKey !== 'female') hideMeshes('Mesh_bust');
     if (outfit === 'pants') hideMeshes('Mesh_robe_');
 
     scaleMeshes('Mesh_pelvis', b.hip, 1, 1);
@@ -738,20 +747,26 @@ function applyRigBodyScaleThree(tpl, spec, clone, posesSpec) {
     scaleMeshes('Mesh_buckle', b.waist, 1, b.chestD);
     scaleMeshes('Mesh_waist', b.waist, 1, b.chestD);
     scaleMeshes('Mesh_torso', b.sh, 1, b.chestD);
+    scaleMeshes('Mesh_bust', b.sh, 1, b.chestD);
+    scaleMeshes('Mesh_back_panel', b.sh, 1, b.chestD);
+    scaleMeshes('Mesh_placket', b.sh, 1, b.chestD);
     scaleMeshes('Mesh_collar', (b.sh + b.limb) * 0.5, 1, b.chestD);
     scaleMeshes('Mesh_lapel', (b.sh + b.waist) * 0.5, 1, b.chestD);
     scaleMeshes('Mesh_neck', b.limb, 1, b.limb);
-    for (const p of ['Mesh_head', 'Mesh_nose', 'Mesh_brow', 'Mesh_eye_', 'Mesh_hair_', 'Mesh_beard']) {
+    scaleMeshes('Mesh_robe_back', b.hip, 1, 1);
+    for (const p of ['Mesh_head', 'Mesh_nose', 'Mesh_brow', 'Mesh_eye_', 'Mesh_ear_', 'Mesh_hair_', 'Mesh_beard']) {
       scaleMeshes(p, b.head, b.head, b.head);
     }
-    for (const p of ['Mesh_sh_', 'Mesh_uarm_', 'Mesh_elb_', 'Mesh_larm_', 'Mesh_cuff_', 'Mesh_hand_',
-      'Mesh_thigh_', 'Mesh_knee_', 'Mesh_calf_', 'Mesh_boot_', 'Mesh_foot_', 'Mesh_robe_']) {
+    for (const p of ['Mesh_uarm_', 'Mesh_larm_', 'Mesh_thigh_', 'Mesh_calf_', 'Mesh_boot_', 'Mesh_robe_l', 'Mesh_robe_r']) {
+      scaleMeshes(p, b.limb, 1, b.limb);
+    }
+    for (const p of ['Mesh_sh_', 'Mesh_elb_', 'Mesh_cuff_', 'Mesh_hand_', 'Mesh_thumb_', 'Mesh_knee_', 'Mesh_foot_']) {
       scaleMeshes(p, b.limb, b.limb, b.limb);
     }
     for (const [s, sx] of [['l', 1], ['r', -1]]) {
       shiftNodeX(`clavicle_${s}`, sx * 0.042 * (b.sh - 1));
-      shiftNodeX(`upperarm_${s}`, sx * (0.114 - 0.042) * (b.sh - 1));
-      shiftNodeX(`thigh_${s}`, sx * 0.056 * (b.hip - 1));
+      shiftNodeX(`upperarm_${s}`, sx * (0.122 - 0.042) * (b.sh - 1));
+      shiftNodeX(`thigh_${s}`, sx * 0.058 * (b.hip - 1));
     }
     if (buildKey === 'elder') {
       applyNodeEulerDeg(clone, 'spine_01', [4, 0, 0]);
@@ -823,7 +838,7 @@ async function buildRiggedWhiteModelGroup(spec, pose) {
   clone.traverse((o) => {
     if (!o.isMesh) return;
     const mname = String(o.material?.name || '');
-    o.material = mname.startsWith('wm_face') ? mats.face : mname.startsWith('wm_dark') ? mats.dark : mname.startsWith('wm_hair') ? mats.hair : mats.body;
+    o.material = mname.startsWith('wm_face') ? mats.face : mname.startsWith('wm_dark') ? mats.dark : mname.startsWith('wm_hair') ? mats.hair : mname.startsWith('wm_white') ? mats.white : mats.body;
     o.castShadow = true;
     o.receiveShadow = true;
   });

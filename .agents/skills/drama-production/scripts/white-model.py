@@ -106,25 +106,33 @@ def material(kind):
 
 
 ACTOR_COLORS = {
-    'blue': (0.42, 0.56, 0.76),
-    'coral': (0.76, 0.45, 0.40),
-    'amber': (0.76, 0.62, 0.36),
-    'teal': (0.38, 0.64, 0.58),
-    'plum': (0.62, 0.46, 0.68),
-    'olive': (0.56, 0.64, 0.38),
-    'slate': (0.54, 0.58, 0.66),
-    'rose': (0.72, 0.48, 0.58),
+    'blue': (0.145, 0.388, 0.922),
+    'red': (0.863, 0.149, 0.149),
+    'orange': (0.976, 0.451, 0.086),
+    'yellow': (0.918, 0.702, 0.031),
+    'green': (0.086, 0.639, 0.290),
+    'cyan': (0.133, 0.827, 0.933),
+    'plum': (0.576, 0.200, 0.918),
+    'rose': (0.925, 0.282, 0.600),
+    'coral': (0.941, 0.306, 0.216),
+    'amber': (0.961, 0.620, 0.043),
+    'teal': (0.024, 0.714, 0.831),
+    'olive': (0.518, 0.800, 0.086),
+    'purple': (0.494, 0.133, 0.808),
+    'indigo': (0.310, 0.275, 0.898),
+    'crimson': (0.745, 0.071, 0.235),
+    'slate': (0.580, 0.639, 0.722),
 }
 ACTOR_COLOR_KEYS = list(ACTOR_COLORS.keys())
 
 BUILD_PRESETS = {
     'average': {'head_scale': 1.00, 'shoulder_w': 1.00, 'waist_w': 1.00, 'hip_w': 1.00, 'chest_d': 1.00, 'limb_scale': 1.00},
-    'male': {'head_scale': 0.98, 'shoulder_w': 1.05, 'waist_w': 0.98, 'hip_w': 0.96, 'chest_d': 1.04, 'limb_scale': 1.04},
-    'female': {'head_scale': 0.96, 'shoulder_w': 0.86, 'waist_w': 0.78, 'hip_w': 1.04, 'chest_d': 0.88, 'limb_scale': 0.86},
-    'slim': {'head_scale': 0.96, 'shoulder_w': 0.88, 'waist_w': 0.82, 'hip_w': 0.90, 'chest_d': 0.86, 'limb_scale': 0.86},
-    'child': {'head_scale': 1.20, 'shoulder_w': 0.84, 'waist_w': 0.90, 'hip_w': 0.88, 'chest_d': 0.88, 'limb_scale': 0.84},
-    'elder': {'head_scale': 0.98, 'shoulder_w': 0.90, 'waist_w': 0.96, 'hip_w': 0.94, 'chest_d': 0.92, 'limb_scale': 0.88},
-    'broad': {'head_scale': 0.98, 'shoulder_w': 1.14, 'waist_w': 1.08, 'hip_w': 1.04, 'chest_d': 1.14, 'limb_scale': 1.12},
+    'male': {'head_scale': 1.00, 'shoulder_w': 1.08, 'waist_w': 0.96, 'hip_w': 0.96, 'chest_d': 1.06, 'limb_scale': 1.05},
+    'female': {'head_scale': 0.96, 'shoulder_w': 0.84, 'waist_w': 0.72, 'hip_w': 1.08, 'chest_d': 0.88, 'limb_scale': 0.84},
+    'slim': {'head_scale': 0.98, 'shoulder_w': 0.88, 'waist_w': 0.82, 'hip_w': 0.86, 'chest_d': 0.84, 'limb_scale': 0.84},
+    'child': {'head_scale': 1.24, 'shoulder_w': 0.82, 'waist_w': 0.92, 'hip_w': 0.90, 'chest_d': 0.92, 'limb_scale': 0.88},
+    'elder': {'head_scale': 1.02, 'shoulder_w': 0.86, 'waist_w': 0.90, 'hip_w': 0.90, 'chest_d': 0.88, 'limb_scale': 0.84},
+    'broad': {'head_scale': 1.05, 'shoulder_w': 1.24, 'waist_w': 1.12, 'hip_w': 1.10, 'chest_d': 1.24, 'limb_scale': 1.24},
 }
 
 TEMPLATE_ASPECTS = {
@@ -180,6 +188,14 @@ def actor_materials(actor, spec):
     face_rgb = tuple(min(0.95, c * 0.45 + 0.90 * 0.55) for c in rgb)
     dark_rgb = tuple(max(0.08, c * 0.65) for c in rgb)
     return body, _make_solid_mat(f'wm_actor_{tag}_face', face_rgb), _make_solid_mat(f'wm_actor_{tag}_dark', dark_rgb)
+
+
+def prop_material(prop, fallback='prop'):
+    """道具若指定 color 则使用高对比区分色材质，否则退回默认灰阶材质。"""
+    if isinstance(prop, dict) and prop.get('color'):
+        body, _, _ = actor_materials(f"prop_{prop.get('id', '')}", {'color': prop.get('color')})
+        return body
+    return material(prop.get('mat', fallback) if isinstance(prop, dict) else fallback)
 
 
 def new_collection(name):
@@ -1049,9 +1065,9 @@ def _infer_human_style(spec, build_name):
     ))
     hair = str(spec.get('hair') or '').strip().lower()
     if not hair:
-        if any(k in text for k in ('长发', '披肩', '秀发', '少女', '仙子', '夫人', '女性', '女')) or build_name == 'female':
+        if build_name == 'female' or any(k in text for k in ('长发', '披肩', '秀发', '少女', '仙子', '夫人', '女性', '女子', '女修')):
             hair = 'long'
-        elif any(k in text for k in ('短发', '寸头', '现代', '平头', '西装', '夹克', '孩童', '少年')) or build_name == 'child':
+        elif build_name == 'child' or any(k in text for k in ('短发', '寸头', '现代', '平头', '西装', '夹克', '孩童', '少年')):
             hair = 'short'
         else:
             hair = 'bun'
@@ -1098,9 +1114,11 @@ def _apply_rig_body_scale(template, spec, arm, meshes):
         if hair != 'bun':
             drop_meshes('Mesh_hair_bun', 'Mesh_hair_pin')
         if hair != 'long':
-            drop_meshes('Mesh_hair_long')
+            drop_meshes('Mesh_hair_long', 'Mesh_hair_side_')
         if not has_beard:
             drop_meshes('Mesh_beard')
+        if build_name != 'female':
+            drop_meshes('Mesh_bust')
         if outfit == 'pants':
             drop_meshes('Mesh_robe_')
 
@@ -1109,18 +1127,23 @@ def _apply_rig_body_scale(template, spec, arm, meshes):
         scale_mesh('Mesh_buckle', ww, cd, 1.0)
         scale_mesh('Mesh_waist', ww, cd, 1.0)
         scale_mesh('Mesh_torso', sh, cd, 1.0)
+        scale_mesh('Mesh_bust', sh, cd, 1.0)
+        scale_mesh('Mesh_back_panel', sh, cd, 1.0)
+        scale_mesh('Mesh_placket', sh, cd, 1.0)
         scale_mesh('Mesh_collar', (sh + ls) * 0.5, cd, 1.0)
         scale_mesh('Mesh_lapel', (sh + ww) * 0.5, cd, 1.0)
         scale_mesh('Mesh_neck', ls, ls, 1.0)
-        for p in ('Mesh_head', 'Mesh_nose', 'Mesh_brow', 'Mesh_eye_', 'Mesh_hair_', 'Mesh_beard'):
+        scale_mesh('Mesh_robe_back', hw, 1.0, 1.0)
+        for p in ('Mesh_head', 'Mesh_nose', 'Mesh_brow', 'Mesh_eye_', 'Mesh_ear_', 'Mesh_hair_', 'Mesh_beard'):
             scale_mesh(p, hs, hs, hs)
-        for p in ('Mesh_sh_', 'Mesh_uarm_', 'Mesh_elb_', 'Mesh_larm_', 'Mesh_cuff_', 'Mesh_hand_',
-                  'Mesh_thigh_', 'Mesh_knee_', 'Mesh_calf_', 'Mesh_boot_', 'Mesh_foot_', 'Mesh_robe_'):
+        for p in ('Mesh_uarm_', 'Mesh_larm_', 'Mesh_thigh_', 'Mesh_calf_', 'Mesh_boot_', 'Mesh_robe_l', 'Mesh_robe_r'):
+            scale_mesh(p, ls, ls, 1.0)
+        for p in ('Mesh_sh_', 'Mesh_elb_', 'Mesh_cuff_', 'Mesh_hand_', 'Mesh_thumb_', 'Mesh_knee_', 'Mesh_foot_'):
             scale_mesh(p, ls, ls, ls)
         for s, sx in (('l', 1.0), ('r', -1.0)):
             shift_bone_x(f'clavicle_{s}', sx * 0.042 * (sh - 1.0))
-            shift_bone_x(f'upperarm_{s}', sx * (0.114 - 0.042) * (sh - 1.0))
-            shift_bone_x(f'thigh_{s}', sx * 0.056 * (hw - 1.0))
+            shift_bone_x(f'upperarm_{s}', sx * (0.122 - 0.042) * (sh - 1.0))
+            shift_bone_x(f'thigh_{s}', sx * 0.058 * (hw - 1.0))
         if build_name == 'elder':
             _pose_bone_add_euler(arm, 'spine_01', [4, 0, 0])
             _pose_bone_add_euler(arm, 'spine_02', [5, 0, 0])
@@ -1213,6 +1236,7 @@ def spawn_rigged_actor(actor, template, spec, at, pose, yaw, ctx, suffix, gestur
     root = _make_actor_root(actor, template, H, size, p, at, yaw, ctx, suffix)
     body_mat, face_mat, dark_mat = actor_materials(actor, spec_mat)
     hair_mat = _make_solid_mat('wm_actor_hair_ink', (0.14, 0.16, 0.21))
+    white_mat = _make_solid_mat('wm_actor_white', (0.95, 0.96, 0.98))
 
     before = set(bpy.data.objects)
     bpy.ops.import_scene.gltf(filepath=glb_path)
@@ -1245,6 +1269,8 @@ def spawn_rigged_actor(actor, template, spec, at, pose, yaw, ctx, suffix, gestur
                 m.data.materials[idx] = dark_mat
             elif mname.startswith('wm_hair'):
                 m.data.materials[idx] = hair_mat
+            elif mname.startswith('wm_white'):
+                m.data.materials[idx] = white_mat
             else:
                 m.data.materials[idx] = body_mat
 
@@ -1383,7 +1409,10 @@ def solve_camera(shot, roots, props, scene, marks, index, default_side):
     for root, member, *_ in roots:
         points[member['actor']] = head_of(root)
     for root, prop in props:
-        points[prop['id']] = root.matrix_world @ Vector((0.0, 0.0, float(prop['size'][2]) * (0.5 if prop.get('anchor') == 'center' else 1.0)))
+        if prop.get('size'):
+            points[prop['id']] = root.matrix_world @ Vector((0.0, 0.0, float(prop['size'][2]) * (0.5 if prop.get('anchor') == 'center' else 1.0)))
+        else:
+            points[prop['id']] = root.matrix_world.translation.copy()
     subjects = frame.get('subjects') or list(points)
     missing = [s for s in subjects if s not in points]
     if missing:
@@ -1526,11 +1555,21 @@ def check_visibility(shot, cam, roots, props, scene, depsgraph):
     from bpy_extras.object_utils import world_to_camera_view
     origin = cam.matrix_world.translation
     rows, issues = [], []
-    targets = [(member['actor'], root, head_of(root)) for root, member, *_ in roots]
-    targets += [(prop['id'], root, root.matrix_world @ Vector((0.0, 0.0, float(prop['size'][2]) * (0.5 if prop.get('anchor') == 'center' else 1.0)))) for root, prop in props]
+    actor_roots = {member['actor']: root for root, member, *_ in roots}
+    targets = [(member['actor'], root, head_of(root), {root}) for root, member, *_ in roots]
+    for root, prop in props:
+        ign = {root}
+        attach_actor = (prop.get('attach') or {}).get('actor')
+        if attach_actor and attach_actor in actor_roots:
+            ign.add(actor_roots[attach_actor])
+            pt = root.matrix_world.translation
+        else:
+            sz = prop.get('size') or [0.2, 0.2, 1.0]
+            pt = root.matrix_world @ Vector((0.0, 0.0, float(sz[2]) * (0.5 if prop.get('anchor') == 'center' else 1.0)))
+        targets.append((prop['id'], root, pt, ign))
     named = (shot.get('frame') or {}).get('subjects')
-    for name, root, point in targets:
-        blocker = ray_hit(scene, depsgraph, origin, point, {root})
+    for name, root, point, ign in targets:
+        blocker = ray_hit(scene, depsgraph, origin, point, ign)
         uv = world_to_camera_view(scene, cam, point)
         in_frame = 0.0 <= uv.x <= 1.0 and 0.0 <= uv.y <= 1.0 and uv.z > 0
         rows.append({'id': name, 'x': round(uv.x, 2), 'y': round(uv.y, 2), 'inFrame': in_frame, 'occludedBy': label_of(blocker)})
@@ -2113,19 +2152,62 @@ def stage_cast(shot, cast, actors, start, end, ctx, prefs, marks, index):
     return roots
 
 
-def stage_props(shot, props, ctx, prefs, start, end, marks, index):
-    """道具占位：默认长方体，支持 vehicle/suv 载具与 quadruped/fox/golem/serpent/flying 生物代理（+Y 为正前方）。"""
+def _resolve_prop_model(raw_model):
+    p = str(raw_model or '').strip()
+    if not p:
+        return None
+    if os.path.isabs(p) and os.path.exists(p):
+        return p
+    webasset_dir = os.path.abspath(os.path.join(RIGS_DIR, '..', '..', '..'))
+    for candidate in (
+        os.path.join(webasset_dir, p.lstrip('/')),
+        os.path.join(webasset_dir, '..', p.lstrip('/')),
+    ):
+        cand = os.path.abspath(candidate)
+        if os.path.exists(cand):
+            return cand
+    fail(f'找不到道具模型 {raw_model!r}')
+
+
+def stage_props(shot, props, ctx, prefs, start, end, marks, index, roots=None):
+    """道具占位：默认长方体，支持 model(.glb) 导入与 attach({actor,bone,offset,rot}) 附着到角色手部骨骼，及 vehicle/suv/生物代理。"""
     placed = []
+    actor_map = {member['actor']: (root, objs) for root, member, objs in (roots or [])}
     for prop in props:
         root = bpy.data.objects.new(f"{prop['id']} {shot['id']}", None)
         root.empty_display_type = 'PLAIN_AXES'
-        root.location = resolve_point(prop['at'], marks, index, f"{shot['id']} {prop['id']} at")
-        root.rotation_euler = (0, 0, math.radians(float(prop.get('yaw', 0.0))))
+        attach = prop.get('attach')
+        if attach and attach.get('actor') in actor_map:
+            actor_root, actor_objs = actor_map[attach['actor']]
+            arm = next((o for o in [*actor_objs, *actor_root.children] if o.type == 'ARMATURE'), None)
+            if arm is None:
+                fail(f"{shot['id']} {prop['id']}: 附着角色 {attach['actor']!r} 缺少骨架")
+            bname = str(attach.get('bone', 'hand_r'))
+            pb = arm.pose.bones.get(bname)
+            if pb is None:
+                fail(f"{shot['id']} {prop['id']}: 角色 {attach['actor']!r} 没有骨骼 {bname!r}")
+            bpy.context.view_layer.update()
+            off = Vector(attach.get('offset', [0.0, 0.0, 0.0]))
+            arot = [math.radians(float(v)) for v in attach.get('rot', [0.0, 0.0, 0.0])]
+            grip = float(attach.get('grip', 0.0))
+            local_m = Matrix.Translation(off) @ Euler(arot, 'XYZ').to_matrix().to_4x4() @ Matrix.Translation((0.0, 0.0, -grip))
+            hand_w = arm.matrix_world @ pb.matrix
+            root.parent = actor_root
+            root.matrix_parent_inverse = actor_root.matrix_world.inverted()
+            root.matrix_world = hand_w @ local_m
+        else:
+            root.location = resolve_point(prop['at'], marks, index, f"{shot['id']} {prop['id']} at")
+            if 'rot' in prop:
+                r = [math.radians(float(v)) for v in prop['rot']]
+                root.rotation_euler = Euler(r, 'XYZ')
+            else:
+                root.rotation_euler = (0, 0, math.radians(float(prop.get('yaw', 0.0))))
         ctx.props.objects.link(root)
         parts = []
         raw_shape = str(prop.get('shape') or '').strip().lower()
+        model_path = _resolve_prop_model(prop.get('model'))
         pid_upper = str(prop.get('id') or '').upper()
-        if not raw_shape:
+        if not raw_shape and not model_path:
             if 'FOX' in pid_upper:
                 raw_shape = 'fox'
             elif any(k in pid_upper for k in ('PYTHON', 'SNAKE', 'SERPENT', 'HYDRA')):
@@ -2133,9 +2215,29 @@ def stage_props(shot, props, ctx, prefs, start, end, marks, index):
             elif 'GOLEM' in pid_upper or 'PUPPET' in pid_upper:
                 raw_shape = 'golem'
         prefix = f"{prop['id']} {shot['id']}"
-        if raw_shape in ('vehicle', 'suv'):
+        if model_path:
+            before = set(bpy.data.objects)
+            bpy.ops.import_scene.gltf(filepath=model_path)
+            added = [o for o in bpy.data.objects if o not in before]
+            prop_mat = prop_material(prop, 'metal')
+            sc = prop.get('scale', 1.0)
+            s_vec = tuple(float(v) for v in sc) if isinstance(sc, (list, tuple)) else (float(sc),) * 3
+            for ob in added:
+                for col in list(ob.users_collection):
+                    col.objects.unlink(ob)
+                ctx.props.objects.link(ob)
+                if ob.parent is None or ob.parent not in added:
+                    ob.parent = root
+                    ob.scale = tuple(ob.scale[k] * s_vec[k] for k in range(3))
+                if ob.type == 'MESH':
+                    ob.name = f"{prefix} {ob.name.split('.')[0]}"
+                    ob.data.materials.clear()
+                    ob.data.materials.append(prop_mat)
+                parts.append(ob)
+            bpy.context.view_layer.update()
+        elif raw_shape in ('vehicle', 'suv'):
             w, l, h = (float(v) for v in prop['size'])
-            prop_mat = material(prop.get('mat', 'prop'))
+            prop_mat = prop_material(prop, 'prop')
             metal_mat = material('metal')
             wheel_r = 0.22 * h
             wheel_w = 0.14 * w
@@ -2172,10 +2274,11 @@ def stage_props(shot, props, ctx, prefs, start, end, marks, index):
             parts, _, _ = build_flying(prefix, prop['size'], actor_materials(prop['id'], spec), ctx.props)
             _orient_prop_parts(parts)
         else:
-            parts.append(box(f"{prefix} body", (0, 0, 0), prop['size'], material(prop.get('mat', 'prop')), ctx.props,
+            parts.append(box(f"{prefix} body", (0, 0, 0), prop['size'], prop_material(prop, 'prop'), ctx.props,
                              anchor=prop.get('anchor', 'bottom')))
         for part in parts:
-            part.parent = root
+            if part.parent is None or (model_path and part.parent not in parts):
+                part.parent = root
         move = prop.get('move')
         if move:
             prefs.keyframe_new_interpolation_type = 'LINEAR'
@@ -2378,7 +2481,7 @@ def cmd_stage(args):
         props = [p for p in merge_members(default_props, shot.get('props', []), 'id') if p['id'] not in without]
         doors = {**default_doors, **(shot.get('doors') or {})}
         roots = stage_cast(shot, cast, actors, start, end, ctx, prefs, marks, index)
-        placed = stage_props(shot, props, ctx, prefs, start, end, marks, index)
+        placed = stage_props(shot, props, ctx, prefs, start, end, marks, index, roots=roots)
         opened = stage_set_state(shot, doors, base, scene, start, end, prefs)
         scene.frame_set(start)
         spec = solve_camera(shot, roots, placed, scene, marks, index, default_side)

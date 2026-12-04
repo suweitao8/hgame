@@ -36,6 +36,7 @@ def make_materials():
         'wm_face': (0.82, 0.85, 0.90, 1.0),
         'wm_dark': (0.27, 0.36, 0.49, 1.0),
         'wm_hair': (0.14, 0.16, 0.21, 1.0),
+        'wm_white': (0.95, 0.96, 0.98, 1.0),
     }
     mats = {}
     for name, rgba in specs.items():
@@ -151,6 +152,50 @@ def bm_box(center, size):
     return bm
 
 
+def bm_oct_ring(center, rx, ry_front, ry_back, diag=0.72):
+    """8 顶点非对称八角截面：-Y 为前（平直面部/胸廓），+Y 为后（圆润后脑/背脊），适合 Synty Polygon 切面造型。"""
+    cx, cy, cz = center
+    pts = [
+        (cx + rx, cy, cz),
+        (cx + rx * diag, cy - ry_front * diag, cz),
+        (cx, cy - ry_front, cz),
+        (cx - rx * diag, cy - ry_front * diag, cz),
+        (cx - rx, cy, cz),
+        (cx - rx * diag, cy + ry_back * diag, cz),
+        (cx, cy + ry_back, cz),
+        (cx + rx * diag, cy + ry_back * diag, cz),
+    ]
+    return [Vector(p) for p in pts]
+
+
+def bm_loft_rings(rings):
+    """把多圈等长截面串联成闭合低模几何体。"""
+    bm = bmesh.new()
+    v_rings = [[bm.verts.new(p) for p in ring] for ring in rings]
+    n = len(v_rings[0])
+    for r_idx in range(len(v_rings) - 1):
+        r0, r1 = v_rings[r_idx], v_rings[r_idx + 1]
+        for i in range(n):
+            ni = (i + 1) % n
+            bm.faces.new((r0[i], r0[ni], r1[ni], r1[i]))
+    bm.faces.new(list(reversed(v_rings[0])))
+    bm.faces.new(v_rings[-1])
+    return bm
+
+
+def bm_taper_box(p_bot, sx0, sy0, p_top, sx1, sy1):
+    """双端矩形截面斜切块（用来做楔形鼻梁、领片、肩甲、前额刘海块等）。"""
+    def rect(p, sx, sy):
+        hx, hy = sx * 0.5, sy * 0.5
+        return [
+            Vector((p[0] + hx, p[1] - hy, p[2])),
+            Vector((p[0] - hx, p[1] - hy, p[2])),
+            Vector((p[0] - hx, p[1] + hy, p[2])),
+            Vector((p[0] + hx, p[1] + hy, p[2])),
+        ]
+    return bm_loft_rings([rect(p_bot, sx0, sy0), rect(p_top, sx1, sy1)])
+
+
 def export_rig(arm_obj, filepath):
     bpy.ops.object.select_all(action='DESELECT')
     arm_obj.select_set(True)
@@ -176,10 +221,11 @@ def build_humanoid_rig():
     mats = make_materials()
     arm, arm_data = new_armature('RigHumanoid')
 
-    sw, cw, ww, hw = 0.114, 0.104, 0.088, 0.098
-    cd, wd = 0.082, 0.072
-    nw, nd = 0.044, 0.046
-    hip_x = 0.056
+    # Synty Polygon 比例对齐：总高 H=1.0m，肩关半宽 ~0.122m（全肩宽 ~0.244+三角肌 0.30），饱满胸廓与头部轮廓
+    sw, cw, ww, hw = 0.122, 0.112, 0.088, 0.098
+    cd, wd = 0.086, 0.072
+    nw, nd = 0.046, 0.046
+    hip_x = 0.058
 
     bones = [
         ('pelvis', None, (0.0, 0.0, 0.490)),
@@ -201,99 +247,168 @@ def build_humanoid_rig():
         ])
     add_bones(arm, arm_data, bones)
 
-    # Torso segments + Polygon clothing cues (front = -Y, left = +X)
-    attach_bmesh('Mesh_pelvis', bm_ring_prism((0, 0, 0.470), (hw, 0, 0), (0, -wd, 0),
-                                              (0, 0, 0.560), (ww, 0, 0), (0, -wd * 0.94, 0)),
-                 (0, 0, 0.515), mats['wm_dark'], arm, 'pelvis')
-    attach_bmesh('Mesh_belt', bm_ring_prism((0, 0, 0.532), (ww * 1.05, 0, 0), (0, -wd * 1.03, 0),
-                                            (0, 0, 0.562), (ww * 1.05, 0, 0), (0, -wd * 1.02, 0)),
-                 (0, 0, 0.547), mats['wm_hair'], arm, 'pelvis')
-    attach_bmesh('Mesh_buckle', bm_box((0.0, -wd * 1.06, 0.547), (0.036, 0.014, 0.028)),
-                 (0, 0, 0.547), mats['wm_face'], arm, 'pelvis')
+    # 1. 骨盆与腰带（正面强白金属带扣 + 围绕式深色腰带）
+    attach_bmesh('Mesh_pelvis', bm_loft_rings([
+        bm_oct_ring((0, 0, 0.468), hw * 0.96, wd * 0.95, wd * 0.98, 0.74),
+        bm_oct_ring((0, 0, 0.520), hw * 1.04, wd * 1.00, wd * 1.02, 0.76),
+        bm_oct_ring((0, 0, 0.562), ww * 1.02, wd * 0.94, wd * 0.92, 0.76),
+    ]), (0, 0, 0.515), mats['wm_dark'], arm, 'pelvis')
+    attach_bmesh('Mesh_belt', bm_loft_rings([
+        bm_oct_ring((0, 0, 0.530), ww * 1.08, wd * 1.03, wd * 1.00, 0.76),
+        bm_oct_ring((0, 0, 0.566), ww * 1.07, wd * 1.02, wd * 0.98, 0.76),
+    ]), (0, 0, 0.548), mats['wm_hair'], arm, 'pelvis')
+    attach_bmesh('Mesh_buckle', bm_box((0.0, -wd * 1.07, 0.548), (0.042, 0.016, 0.032)),
+                 (0, 0, 0.548), mats['wm_white'], arm, 'pelvis')
 
-    attach_bmesh('Mesh_waist', bm_ring_prism((0, 0, 0.560), (ww, 0, 0), (0, -wd * 0.94, 0),
-                                             (0, 0, 0.650), (ww * 1.06, 0, 0), (0, -cd * 0.92, 0)),
-                 (0, 0, 0.605), mats['wm_body'], arm, 'spine_01')
-    attach_bmesh('Mesh_torso', bm_ring_prism((0, 0, 0.650), (ww * 1.06, 0, 0), (0, -cd * 0.92, 0),
-                                             (0, 0, 0.765), (cw, 0, 0), (0, -cd, 0)),
-                 (0, 0, 0.708), mats['wm_body'], arm, 'spine_02')
-    attach_bmesh('Mesh_collar', bm_ring_prism((0, 0, 0.765), (cw, 0, 0), (0, -cd, 0),
-                                              (0, 0, 0.818), (nw, 0, 0), (0, -nd, 0)),
-                 (0, 0, 0.790), mats['wm_body'], arm, 'chest')
-    # 胸前交领/开襟领片（-Y 正面强方向识别）
-    attach_bmesh('Mesh_lapel', bm_ring_prism((0, -cd * 0.72, 0.695), (0.020, 0, 0), (0, -0.016, 0),
-                                             (0, -nd * 0.85, 0.816), (0.044, 0, 0), (0, -0.020, 0), segments=4),
-                 (0, 0, 0.765), mats['wm_face'], arm, 'chest')
-    attach_bmesh('Mesh_neck', bm_limb((0, 0, 0.818), (0, 0, 0.862), 0.032, 0.028),
+    # 2. 躯干（八角 Polygon 胸背分型：前胸微挺，后背收肩胛骨+深色背脊条，正反一目了然）
+    attach_bmesh('Mesh_waist', bm_loft_rings([
+        bm_oct_ring((0, 0, 0.558), ww * 0.98, wd * 0.92, wd * 0.90, 0.76),
+        bm_oct_ring((0, 0, 0.606), ww * 0.96, wd * 0.94, wd * 0.88, 0.76),
+        bm_oct_ring((0, 0, 0.654), ww * 1.06, cd * 0.96, cd * 0.86, 0.76),
+    ]), (0, 0, 0.606), mats['wm_body'], arm, 'spine_01')
+
+    attach_bmesh('Mesh_torso', bm_loft_rings([
+        bm_oct_ring((0, 0, 0.650), ww * 1.06, cd * 0.96, cd * 0.86, 0.76),
+        bm_oct_ring((0, 0, 0.715), cw * 1.06, cd * 1.08, cd * 0.88, 0.75),
+        bm_oct_ring((0, 0, 0.768), cw * 1.08, cd * 0.96, cd * 0.88, 0.74),
+    ]), (0, 0, 0.709), mats['wm_body'], arm, 'spine_02')
+
+    # 女性胸部微轮廓（仅 build=female 时保留，其余隐藏）
+    attach_bmesh('Mesh_bust', bm_taper_box((0.0, -cd * 0.82, 0.684), 0.148, 0.048,
+                                           (0.0, -cd * 0.76, 0.748), 0.132, 0.036),
+                 (0, 0, 0.715), mats['wm_body'], arm, 'spine_02')
+
+    # 背面肩胛/背脊区分条（+Y 背面识别：暗色垂直背缝 + 后肩轭）
+    attach_bmesh('Mesh_back_panel', bm_taper_box((0.0, cd * 0.88, 0.568), 0.036, 0.016,
+                                                 (0.0, cd * 0.91, 0.768), 0.136, 0.018),
+                 (0, 0, 0.680), mats['wm_dark'], arm, 'spine_02')
+
+    # 肩颈领区 + 正面醒目 V 字翻领与中襟/领带（-Y 正面超强辨识）
+    attach_bmesh('Mesh_collar', bm_loft_rings([
+        bm_oct_ring((0, 0, 0.765), cw * 1.05, cd * 0.94, cd * 0.88, 0.74),
+        bm_oct_ring((0, 0, 0.818), nw * 1.15, nd * 1.05, nd * 0.96, 0.74),
+    ]), (0, 0, 0.790), mats['wm_body'], arm, 'chest')
+    attach_bmesh('Mesh_lapel', bm_taper_box((0.0, -cd * 1.00, 0.692), 0.054, 0.022,
+                                            (0.0, -nd * 1.04, 0.820), 0.106, 0.028),
+                 (0, 0, 0.765), mats['wm_white'], arm, 'chest')
+    attach_bmesh('Mesh_placket', bm_taper_box((0.0, -cd * 0.96, 0.570), 0.026, 0.014,
+                                              (0.0, -cd * 1.02, 0.740), 0.022, 0.014),
+                 (0, 0, 0.660), mats['wm_dark'], arm, 'spine_02')
+    attach_bmesh('Mesh_neck', bm_limb((0, 0, 0.814), (0, 0, 0.868), 0.038, 0.034, segments=8),
                  (0, 0, 0.818), mats['wm_face'], arm, 'neck_01')
 
-    # Head: Polygon/Minecraft 风格清晰面部（亮肤脸 + 鼻梁楔 + 浓眉 + 双眼块 + 后脑深色头发 + 多种发髻/长发/短发/胡须）
+    # 3. Synty Polygon 雕塑感头部：下颌线 -> 颧骨 -> 平直脸面 -> 浓眉檐 -> 眼白+黑瞳 -> 鼻梁 -> 立体耳
     hc = (0.0, -0.008, 0.922)
-    attach_bmesh('Mesh_head', bm_ellipsoid(hc, (0.053, 0.060, 0.070), subdiv=2),
+    attach_bmesh('Mesh_head', bm_loft_rings([
+        bm_oct_ring((0.0, -0.012, 0.856), 0.036, 0.048, 0.034, 0.72),
+        bm_oct_ring((0.0, -0.010, 0.878), 0.054, 0.066, 0.054, 0.72),
+        bm_oct_ring((0.0, -0.008, 0.910), 0.062, 0.072, 0.068, 0.72),
+        bm_oct_ring((0.0, -0.008, 0.948), 0.064, 0.072, 0.074, 0.72),
+        bm_oct_ring((0.0, -0.006, 0.976), 0.056, 0.062, 0.068, 0.72),
+        bm_oct_ring((0.0, -0.004, 0.994), 0.030, 0.034, 0.042, 0.72),
+    ]), hc, mats['wm_face'], arm, 'head')
+    # 立体楔形鼻梁（从鼻根直达鼻尖，侧面/3/4 一眼分清朝向）
+    attach_bmesh('Mesh_nose', bm_taper_box((0.0, -0.084, 0.905), 0.018, 0.024,
+                                           (0.0, -0.074, 0.938), 0.012, 0.014),
                  hc, mats['wm_face'], arm, 'head')
-    attach_bmesh('Mesh_nose', bm_box((0.0, -0.067, 0.918), (0.012, 0.016, 0.022)),
-                 hc, mats['wm_face'], arm, 'head')
-    attach_bmesh('Mesh_brow', bm_box((0.0, -0.062, 0.942), (0.064, 0.014, 0.012)),
+    # Polygon 招牌前突浓眉檐（阴影压眼眶）
+    attach_bmesh('Mesh_brow', bm_box((0.0, -0.077, 0.943), (0.094, 0.022, 0.015)),
                  hc, mats['wm_hair'], arm, 'head')
     for s, sx in (('l', 1.0), ('r', -1.0)):
-        attach_bmesh(f'Mesh_eye_{s}', bm_box((sx * 0.020, -0.064, 0.926), (0.015, 0.012, 0.011)),
+        # 眼白 + 黑瞳（纯白眼白与墨黑瞳孔高对比，远近都能一眼看到视线方向！）
+        attach_bmesh(f'Mesh_eye_white_{s}', bm_box((sx * 0.024, -0.076, 0.924), (0.024, 0.014, 0.015)),
+                     hc, mats['wm_white'], arm, 'head')
+        attach_bmesh(f'Mesh_eye_{s}', bm_box((sx * 0.023, -0.080, 0.924), (0.013, 0.012, 0.014)),
                      hc, mats['wm_hair'], arm, 'head')
+        # 左右切面耳朵（区分正面/侧面/背面）
+        attach_bmesh(f'Mesh_ear_{s}', bm_box((sx * 0.068, 0.002, 0.914), (0.018, 0.026, 0.036)),
+                     hc, mats['wm_face'], arm, 'head')
 
-    # Hair layers (cap covers top + back +Y + temples; variants add short hair / Daoist bun / long back hair / elder beard)
-    attach_bmesh('Mesh_hair_cap', bm_ring_prism((0, 0.012, 0.908), (0.056, 0, 0), (0, -0.044, 0),
-                                                (0, 0.004, 0.992), (0.046, 0, 0), (0, -0.042, 0), segments=8),
+    # 4. Synty Polygon 贴头包覆发型（无悬浮方块，完整覆盖头顶与后脑，按发式切换）
+    attach_bmesh('Mesh_hair_cap', bm_loft_rings([
+        bm_oct_ring((0.0, 0.024, 0.874), 0.062, 0.014, 0.064, 0.74),
+        bm_oct_ring((0.0, 0.014, 0.922), 0.068, 0.030, 0.072, 0.74),
+        bm_oct_ring((0.0, 0.002, 0.954), 0.069, 0.056, 0.078, 0.74),
+        bm_oct_ring((0.0, -0.004, 0.984), 0.060, 0.064, 0.072, 0.74),
+        bm_oct_ring((0.0, -0.004, 1.004), 0.034, 0.038, 0.046, 0.74),
+    ]), hc, mats['wm_hair'], arm, 'head')
+    attach_bmesh('Mesh_hair_back', bm_taper_box((0.0, 0.054, 0.876), 0.096, 0.044,
+                                                (0.0, 0.050, 0.962), 0.116, 0.046),
                  hc, mats['wm_hair'], arm, 'head')
-    attach_bmesh('Mesh_hair_back', bm_box((0.0, 0.044, 0.914), (0.086, 0.040, 0.078)),
+    # 短发：斜切微蓬刘海扫额 + 左右鬓角
+    attach_bmesh('Mesh_hair_short', bm_taper_box((0.0, -0.042, 0.956), 0.114, 0.048,
+                                                 (0.0, -0.024, 0.996), 0.098, 0.060),
                  hc, mats['wm_hair'], arm, 'head')
-    attach_bmesh('Mesh_hair_short', bm_box((0.0, -0.036, 0.966), (0.084, 0.034, 0.026)),
-                 hc, mats['wm_hair'], arm, 'head')
-    attach_bmesh('Mesh_hair_bun', bm_ellipsoid((0.0, 0.008, 1.004), (0.026, 0.026, 0.022), subdiv=1),
-                 hc, mats['wm_hair'], arm, 'head')
-    attach_bmesh('Mesh_hair_pin', bm_box((0.0, 0.008, 1.006), (0.082, 0.008, 0.007)),
-                 hc, mats['wm_face'], arm, 'head')
-    attach_bmesh('Mesh_hair_long', bm_ring_prism((0, 0.056, 0.920), (0.052, 0, 0), (0, -0.022, 0),
-                                                 (0, 0.072, 0.775), (0.042, 0, 0), (0, -0.016, 0), segments=6),
-                 hc, mats['wm_hair'], arm, 'head')
-    attach_bmesh('Mesh_beard', bm_ring_prism((0, -0.048, 0.888), (0.028, 0, 0), (0, -0.014, 0),
-                                             (0, -0.056, 0.818), (0.012, 0, 0), (0, -0.008, 0), segments=5),
+    # 道士束发发髻 + 发簪 + 前额发箍束带
+    attach_bmesh('Mesh_hair_bun', bm_loft_rings([
+        bm_oct_ring((0.0, 0.012, 0.986), 0.036, 0.034, 0.034, 0.74),
+        bm_oct_ring((0.0, 0.014, 1.022), 0.028, 0.026, 0.026, 0.74),
+    ]), hc, mats['wm_hair'], arm, 'head')
+    attach_bmesh('Mesh_hair_pin', bm_box((0.0, 0.014, 1.016), (0.096, 0.010, 0.008)),
+                 hc, mats['wm_white'], arm, 'head')
+    # 长发：顺滑厚实后披长发 + 两侧贴脸垂发
+    attach_bmesh('Mesh_hair_long', bm_loft_rings([
+        bm_oct_ring((0.0, 0.070, 0.735), 0.088, 0.024, 0.036, 0.72),
+        bm_oct_ring((0.0, 0.062, 0.835), 0.082, 0.024, 0.038, 0.72),
+        bm_oct_ring((0.0, 0.046, 0.945), 0.068, 0.022, 0.042, 0.72),
+    ]), hc, mats['wm_hair'], arm, 'head')
+    for s, sx in (('l', 1.0), ('r', -1.0)):
+        attach_bmesh(f'Mesh_hair_side_{s}', bm_taper_box((sx * 0.062, -0.018, 0.840), 0.022, 0.030,
+                                                          (sx * 0.064, -0.022, 0.955), 0.020, 0.032),
+                     hc, mats['wm_hair'], arm, 'head')
+    # 老者胡须（上唇髭 + 尖长山羊须）
+    attach_bmesh('Mesh_beard', bm_taper_box((0.0, -0.068, 0.805), 0.024, 0.018,
+                                            (0.0, -0.066, 0.892), 0.066, 0.030),
                  hc, mats['wm_face'], arm, 'head')
 
+    # 5. Synty Polygon 手臂、衣袖与带拇指手掌
     for s, sx in (('l', 1.0), ('r', -1.0)):
         sh = (sx * sw, 0.0, 0.775)
         elb = (sx * (sw + 0.018), 0.015, 0.620)
         hd = (sx * (sw + 0.012), -0.025, 0.465)
-        attach_bmesh(f'Mesh_sh_{s}', bm_ellipsoid(sh, (0.032, 0.032, 0.032), subdiv=1),
+        attach_bmesh(f'Mesh_sh_{s}', bm_loft_rings([
+            bm_oct_ring((sh[0] - sx * 0.012, sh[1], sh[2] - 0.020), 0.040, 0.042, 0.042, 0.74),
+            bm_oct_ring((sh[0], sh[1], sh[2] + 0.024), 0.036, 0.038, 0.038, 0.74),
+        ]), sh, mats['wm_body'], arm, f'upperarm_{s}')
+        attach_bmesh(f'Mesh_uarm_{s}', bm_limb(sh, elb, 0.038, 0.032, segments=6),
                      sh, mats['wm_body'], arm, f'upperarm_{s}')
-        attach_bmesh(f'Mesh_uarm_{s}', bm_limb(sh, elb, 0.029, 0.025),
-                     sh, mats['wm_body'], arm, f'upperarm_{s}')
-        attach_bmesh(f'Mesh_elb_{s}', bm_ellipsoid(elb, (0.025, 0.025, 0.025), subdiv=1),
+        attach_bmesh(f'Mesh_elb_{s}', bm_ellipsoid(elb, (0.031, 0.031, 0.031), subdiv=1),
                      elb, mats['wm_dark'], arm, f'lowerarm_{s}')
-        attach_bmesh(f'Mesh_larm_{s}', bm_limb(elb, hd, 0.024, 0.021),
+        attach_bmesh(f'Mesh_larm_{s}', bm_limb(elb, hd, 0.031, 0.027, segments=6),
                      elb, mats['wm_body'], arm, f'lowerarm_{s}')
         cuff_p = (sx * (sw + 0.013), -0.019, 0.488)
-        attach_bmesh(f'Mesh_cuff_{s}', bm_limb((cuff_p[0], cuff_p[1] + 0.004, cuff_p[2] + 0.020), cuff_p, 0.025, 0.026, segments=8),
-                     elb, mats['wm_face'], arm, f'lowerarm_{s}')
-        attach_bmesh(f'Mesh_hand_{s}', bm_ellipsoid(hd, (0.014, 0.024, 0.036), subdiv=1),
+        attach_bmesh(f'Mesh_cuff_{s}', bm_limb((cuff_p[0], cuff_p[1] + 0.004, cuff_p[2] + 0.022), cuff_p, 0.032, 0.033, segments=6),
+                     elb, mats['wm_white'], arm, f'lowerarm_{s}')
+        attach_bmesh(f'Mesh_hand_{s}', bm_box(hd, (0.024, 0.042, 0.056)),
+                     hd, mats['wm_face'], arm, f'hand_{s}')
+        attach_bmesh(f'Mesh_thumb_{s}', bm_box((hd[0] - sx * 0.006, hd[1] - 0.024, hd[2] + 0.008), (0.016, 0.020, 0.026)),
                      hd, mats['wm_face'], arm, f'hand_{s}')
 
+        # 6. 下装裤腿、前护膝折面、长袍下摆与厚实靴子
         hp = (sx * hip_x, 0.0, 0.490)
         kn = (sx * hip_x, -0.015, 0.275)
         ak = (sx * hip_x, 0.0, 0.045)
-        ft0 = (sx * hip_x, 0.020, 0.023)
-        ft1 = (sx * hip_x, -0.075, 0.023)
-        attach_bmesh(f'Mesh_thigh_{s}', bm_limb(hp, kn, 0.046, 0.035),
+        ft_c = (sx * hip_x, -0.034, 0.024)
+        attach_bmesh(f'Mesh_thigh_{s}', bm_limb(hp, kn, 0.056, 0.043, segments=6),
                      hp, mats['wm_dark'], arm, f'thigh_{s}')
-        attach_bmesh(f'Mesh_robe_{s}', bm_ring_prism((sx * hip_x, 0.0, 0.490), (0.056, 0, 0), (0, -0.068, 0),
-                                                     (sx * hip_x, -0.006, 0.340), (0.062, 0, 0), (0, -0.074, 0), segments=6),
-                     hp, mats['wm_body'], arm, f'thigh_{s}')
-        attach_bmesh(f'Mesh_knee_{s}', bm_ellipsoid(kn, (0.034, 0.034, 0.034), subdiv=1),
+        attach_bmesh(f'Mesh_robe_{s}', bm_loft_rings([
+            bm_oct_ring((sx * hip_x, -0.006, 0.320), 0.068, 0.082, 0.080, 0.72),
+            bm_oct_ring((sx * hip_x, 0.0, 0.495), 0.060, 0.072, 0.070, 0.72),
+        ]), hp, mats['wm_body'], arm, f'thigh_{s}')
+        attach_bmesh(f'Mesh_knee_{s}', bm_box((kn[0], kn[1] - 0.018, kn[2]), (0.062, 0.048, 0.052)),
                      kn, mats['wm_dark'], arm, f'calf_{s}')
-        attach_bmesh(f'Mesh_calf_{s}', bm_limb(kn, ak, 0.034, 0.024),
+        attach_bmesh(f'Mesh_calf_{s}', bm_limb(kn, ak, 0.043, 0.032, segments=6),
                      kn, mats['wm_dark'], arm, f'calf_{s}')
-        attach_bmesh(f'Mesh_boot_{s}', bm_limb((sx * hip_x, -0.006, 0.145), ak, 0.032, 0.028, segments=8),
+        attach_bmesh(f'Mesh_boot_{s}', bm_limb((sx * hip_x, -0.006, 0.155), ak, 0.042, 0.036, segments=6),
                      kn, mats['wm_hair'], arm, f'calf_{s}')
-        attach_bmesh(f'Mesh_foot_{s}', bm_limb(ft0, ft1, 0.027, 0.022, segments=6),
+        attach_bmesh(f'Mesh_foot_{s}', bm_taper_box((ft_c[0], ft_c[1], 0.014), 0.066, 0.132,
+                                                    (ft_c[0], ft_c[1] + 0.012, 0.044), 0.058, 0.098),
                      ak, mats['wm_hair'], arm, f'foot_{s}')
+
+    # 长袍后片（outfit='robe' 时与 Mesh_robe_l/r 同步启用，增强背面长衫剪影）
+    attach_bmesh('Mesh_robe_back', bm_taper_box((0.0, 0.054, 0.300), 0.210, 0.044,
+                                                (0.0, 0.046, 0.510), 0.186, 0.046),
+                 (0, 0, 0.490), mats['wm_body'], arm, 'pelvis')
 
     export_rig(arm, os.path.join(OUT_DIR, 'humanoid.glb'))
 
@@ -372,17 +487,26 @@ def build_fox_rig():
 
     attach_bmesh('Mesh_neck', bm_limb(neck_base, neck_top, 0.115 * w, 0.085 * w),
                  tuple(neck_base), mats['wm_body'], arm, 'neck')
-    attach_bmesh('Mesh_head', bm_ellipsoid(head_c, (0.12 * w, 0.105 * l, 0.095), subdiv=2),
+    attach_bmesh('Mesh_head', bm_ellipsoid(head_c, (0.125 * w, 0.110 * l, 0.098), subdiv=1),
                  tuple(head_c), mats['wm_body'], arm, 'head')
-    snout_tip = head_c + Vector((0.0, -0.16 * l, -0.03))
-    attach_bmesh('Mesh_snout', bm_limb(head_c + Vector((0.0, -0.04 * l, -0.01)), snout_tip, 0.072 * w, 0.024 * w, segments=6),
+    snout_tip = head_c + Vector((0.0, -0.175 * l, -0.022))
+    attach_bmesh('Mesh_snout', bm_limb(head_c + Vector((0.0, -0.045 * l, -0.005)), snout_tip, 0.075 * w, 0.028 * w, segments=6),
                  tuple(head_c), mats['wm_face'], arm, 'head')
-    attach_bmesh('Mesh_nose', bm_ellipsoid(snout_tip, (0.024 * w, 0.018 * l, 0.018)),
+    attach_bmesh('Mesh_jaw', bm_limb(head_c + Vector((0.0, -0.055 * l, -0.044)), snout_tip + Vector((0.0, 0.015 * l, -0.024)), 0.054 * w, 0.020 * w, segments=5),
+                 tuple(head_c), mats['wm_dark'], arm, 'head')
+    attach_bmesh('Mesh_nose', bm_ellipsoid(snout_tip, (0.028 * w, 0.020 * l, 0.020)),
                  tuple(head_c), mats['wm_hair'], arm, 'head')
     for s, sx in (('l', 1.0), ('r', -1.0)):
-        attach_bmesh(f'Mesh_eye_{s}', bm_box(head_c + Vector((sx * 0.062 * w, -0.076 * l, 0.026)), (0.028 * w, 0.024 * l, 0.024)),
+        attach_bmesh(f'Mesh_brow_{s}', bm_box(head_c + Vector((sx * 0.062 * w, -0.078 * l, 0.048)), (0.046 * w, 0.026 * l, 0.016)),
                      tuple(head_c), mats['wm_hair'], arm, 'head')
-        attach_bmesh(f'Mesh_fox_cheek_{s}', bm_ellipsoid(head_c + Vector((sx * 0.095 * w, 0.01 * l, -0.015)), (0.055 * w, 0.055 * l, 0.05)),
+        attach_bmesh(f'Mesh_eye_white_{s}', bm_box(head_c + Vector((sx * 0.064 * w, -0.080 * l, 0.028)), (0.040 * w, 0.020 * l, 0.024)),
+                     tuple(head_c), mats['wm_white'], arm, 'head')
+        attach_bmesh(f'Mesh_eye_{s}', bm_box(head_c + Vector((sx * 0.068 * w, -0.085 * l, 0.028)), (0.018 * w, 0.018 * l, 0.022)),
+                     tuple(head_c), mats['wm_hair'], arm, 'head')
+        attach_bmesh(f'Mesh_fang_{s}', bm_limb(snout_tip + Vector((sx * 0.022 * w, 0.022 * l, -0.006)),
+                                               snout_tip + Vector((sx * 0.022 * w, 0.022 * l, -0.036)), 0.010 * w, 0.002 * w, segments=4),
+                     tuple(head_c), mats['wm_white'], arm, 'head')
+        attach_bmesh(f'Mesh_fox_cheek_{s}', bm_ellipsoid(head_c + Vector((sx * 0.105 * w, 0.01 * l, -0.018)), (0.060 * w, 0.058 * l, 0.054)),
                      tuple(head_c), mats['wm_face'], arm, 'head')
         eb = head_c + Vector((sx * 0.065 * w, 0.01 * l, 0.06))
         et = eb + Vector((sx * 0.035 * w, 0.01 * l, 0.175))
