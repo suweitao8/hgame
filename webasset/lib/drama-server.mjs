@@ -1403,7 +1403,50 @@ export function createDramaHandler({
         return;
       }
 
-      // 道具表：保存整张 props（ID 固定 PROP_xx，refImageUrl 指向 media/ 下的参考图）
+      // 道具 3D 白模规格规范化（支持 model(.glb) / shape / size / scale / attach / color，供分镜摆位直接复用）
+      const VALID_PROP_SHAPES = new Set(['box', 'suv', 'vehicle', 'fox', 'quadruped', 'beast', 'golem', 'puppet', 'serpent', 'hydra', 'flying']);
+      const normalizeProp3dSpecs = (raw = {}) => {
+        const out = {};
+        const col = normalizeBodySpecs({ color: raw?.color }).color;
+        if (col !== undefined) out.color = col;
+        const shape = String(raw?.shape || '').trim().toLowerCase();
+        if (shape && VALID_PROP_SHAPES.has(shape)) out.shape = shape;
+        const model = String(raw?.model || '').trim().replace(/\\/g, '/');
+        if (model && !model.includes('..')) out.model = model;
+        if (Array.isArray(raw?.size) && raw.size.length === 3) {
+          const nums = raw.size.map((n) => Number(n));
+          if (nums.every((n) => Number.isFinite(n) && n > 0 && n <= 100)) {
+            out.size = nums.map((n) => Math.round(n * 1000) / 1000);
+          }
+        }
+        if (Array.isArray(raw?.scale) && raw.scale.length === 3) {
+          const nums = raw.scale.map((n) => Number(n));
+          if (nums.every((n) => Number.isFinite(n) && n > 0 && n <= 100)) {
+            out.scale = nums.map((n) => Math.round(n * 1000) / 1000);
+          }
+        } else if (raw?.scale !== undefined && raw?.scale !== null && raw?.scale !== '') {
+          const sc = Number(raw.scale);
+          if (Number.isFinite(sc) && sc > 0 && sc <= 100) out.scale = Math.round(sc * 1000) / 1000;
+        }
+        if (raw?.attach && typeof raw.attach === 'object') {
+          const att = {};
+          const bone = String(raw.attach.bone || '').trim();
+          if (bone) att.bone = bone;
+          if (Array.isArray(raw.attach.offset) && raw.attach.offset.length === 3 && raw.attach.offset.every((n) => Number.isFinite(Number(n)))) {
+            att.offset = raw.attach.offset.map((n) => Math.round(Number(n) * 1000) / 1000);
+          }
+          if (raw.attach.grip !== undefined && raw.attach.grip !== null && raw.attach.grip !== '' && Number.isFinite(Number(raw.attach.grip))) {
+            att.grip = Math.round(Number(raw.attach.grip) * 1000) / 1000;
+          }
+          if (Array.isArray(raw.attach.rot) && raw.attach.rot.length === 3 && raw.attach.rot.every((n) => Number.isFinite(Number(n)))) {
+            att.rot = raw.attach.rot.map((n) => Math.round(Number(n) * 100) / 100);
+          }
+          if (Object.keys(att).length > 0) out.attach = att;
+        }
+        return out;
+      };
+
+      // 道具表：保存整张 props（ID 固定 PROP_xx，refImageUrl 指向 media/ 下的参考图，支持可复用 3D 白模规格）
       if (rest === '/props' && request.method === 'PUT') {
         const body = await readJsonBody(request);
         if (!Array.isArray(body.props)) {
@@ -1414,12 +1457,12 @@ export function createDramaHandler({
           const clean = body.props.map((p, idx) => {
             const id = String(p?.id || `PROP_${String(idx + 1).padStart(2, '0')}`);
             if (!PROP_ID_RE.test(id)) throw new HttpError(400, `道具 ID ${id} 不合法（须为 PROP_数字）`, 'PROP_ID_INVALID');
-            const propColor = normalizeBodySpecs({ color: p?.color }).color;
+            const specs3d = normalizeProp3dSpecs(p);
             return {
               id,
               name: String(p?.name || '未知道具').trim(),
               category: String(p?.category || '').trim(),
-              ...(propColor !== undefined ? { color: propColor } : {}),
+              ...specs3d,
               desc: String(p?.desc || '').trim(),
               aliases: Array.isArray(p?.aliases) ? p.aliases.map((a) => String(a || '').trim()).filter(Boolean) : [],
               prompt: String(p?.prompt || '').trim(),
@@ -1434,6 +1477,44 @@ export function createDramaHandler({
           return clean;
         });
         sendJson(response, 200, { props: saved });
+        return;
+      }
+
+      // 单个道具增量更新（主要用于前端道具页保存可复用的 3D 白模规格）
+      const propPatchMatch = /^\/props\/([^/]+)$/.exec(rest);
+      if (propPatchMatch && request.method === 'PATCH') {
+        const propId = decodeURIComponent(propPatchMatch[1]);
+        const body = await readJsonBody(request);
+        const updated = await enqueue(rawSlug, async () => {
+          const bundle = await loadProjectBundle(rawSlug);
+          const list = Array.isArray(bundle.props) ? bundle.props : [];
+          const idx = list.findIndex((p) => p.id === propId);
+          if (idx < 0) throw new HttpError(404, `道具 ${propId} 不存在`, 'PROP_NOT_FOUND');
+          const prev = list[idx];
+          const merged = { ...prev };
+          for (const key of ['color', 'shape', 'model', 'size', 'scale', 'attach']) {
+            if (Object.prototype.hasOwnProperty.call(body, key)) {
+              if (body[key] === null || body[key] === '') delete merged[key];
+              else merged[key] = body[key];
+            }
+          }
+          const specs3d = normalizeProp3dSpecs(merged);
+          const next = {
+            id: prev.id,
+            name: body.name !== undefined ? String(body.name || '未知道具').trim() : prev.name,
+            category: body.category !== undefined ? String(body.category || '').trim() : (prev.category || ''),
+            ...specs3d,
+            desc: body.desc !== undefined ? String(body.desc || '').trim() : (prev.desc || ''),
+            aliases: Array.isArray(prev.aliases) ? prev.aliases : [],
+            prompt: prev.prompt || '',
+            refImageUrl: prev.refImageUrl || '',
+            generatedAt: prev.generatedAt || '',
+          };
+          list[idx] = next;
+          await writeJsonAtomic(path.join(bundle.projectDir, 'props.json'), list);
+          return next;
+        });
+        sendJson(response, 200, { ok: true, prop: updated });
         return;
       }
 

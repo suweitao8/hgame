@@ -502,16 +502,28 @@ async function stageOne(flags, stagingPath) {
   const { actors, conflicts } = mergeActorsFromCharacters(dir, staging, shots, board, { allowActorOverride: Boolean(flags['allow-actor-override']) });
   const propsPath = path.join(dir, 'props.json');
   const projectProps = fs.existsSync(propsPath) ? readJson(propsPath) : [];
-  const propColorById = new Map(projectProps.filter((p) => p?.id && p?.color !== undefined).map((p) => [p.id, p.color]));
-  const attachPropColors = (list) => (Array.isArray(list) ? list.map((p) => (
-    p && !p.color && propColorById.has(p.id) ? { ...p, color: propColorById.get(p.id) } : p
-  )) : list);
-  const stagingPropsWithColor = attachPropColors(staging.props);
+  const propDefById = new Map(projectProps.filter((p) => p?.id).map((p) => [p.id, p]));
+  // 从 props.json 自动继承可复用的 3D 规格（color / model / shape / size / scale / 默认 attach 挂点），单镜可按需覆盖
+  const mergePropSpecs = (list) => (Array.isArray(list) ? list.map((p) => {
+    if (!p?.id || !propDefById.has(p.id)) return p;
+    const def = propDefById.get(p.id);
+    const next = { ...p };
+    if (!next.color && def.color !== undefined) next.color = def.color;
+    if (!next.model && !next.shape && def.model) next.model = def.model;
+    if (!next.shape && !next.model && def.shape) next.shape = def.shape;
+    if (!next.size && Array.isArray(def.size) && def.size.length === 3) next.size = [...def.size];
+    if (next.scale === undefined && def.scale !== undefined) next.scale = def.scale;
+    if (next.attach && typeof next.attach === 'object' && def.attach && typeof def.attach === 'object') {
+      next.attach = { ...def.attach, ...next.attach };
+    }
+    return next;
+  }) : list);
+  const stagingPropsWithColor = mergePropSpecs(staging.props);
   const shotColorsById = {};
   const autoPalette = WHITE_MODEL_COLORS.filter((c) => c.id !== 'slate');
   const shotsWithColor = shots.map((s) => {
     const boardShot = board.shots.find((b) => b.id === s.id);
-    const propsList = Array.isArray(s.props) ? attachPropColors(s.props) : stagingPropsWithColor;
+    const propsList = Array.isArray(s.props) ? mergePropSpecs(s.props) : stagingPropsWithColor;
     const rawCast = Array.isArray(s.cast) ? s.cast : (Array.isArray(staging.cast) ? staging.cast : []);
     const usedFamilies = new Set((propsList || []).map((p) => resolveWhiteModelColorFamily(p?.color)).filter(Boolean));
     const colorMap = {};

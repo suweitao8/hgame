@@ -375,6 +375,26 @@ test('drama API stores a props table and keeps shot propIds through storyboard s
     const reloaded = await (await fetch(project)).json();
     assert.equal(reloaded.props.length, 2);
 
+    // PATCH /props/:propId persists reusable 3D white-model specs (model, shape, size, scale, attach)
+    const patchRes = await fetch(`${project}/props/PROP_01`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        shape: 'suv',
+        model: 'hgame-assets-cn/built/models/prop_vehicle/prop_polygonmilitary_sk_veh_suv_01.glb',
+        size: [1.9, 4.7, 1.75],
+        scale: 1,
+        attach: { bone: 'hand_r', offset: [0.02, 0.05, 0], grip: 0.18, rot: [34, 0, -22] },
+      }),
+    });
+    assert.equal(patchRes.status, 200);
+    const patched = (await patchRes.json()).prop;
+    assert.equal(patched.shape, 'suv');
+    assert.equal(patched.model, 'hgame-assets-cn/built/models/prop_vehicle/prop_polygonmilitary_sk_veh_suv_01.glb');
+    assert.deepEqual(patched.size, [1.9, 4.7, 1.75]);
+    assert.equal(patched.scale, 1);
+    assert.deepEqual(patched.attach, { bone: 'hand_r', offset: [0.02, 0.05, 0], grip: 0.18, rot: [34, 0, -22] });
+
     // Storyboard save keeps propIds, drops malformed ids, and composes the prop into an empty prompt
     const parse = await fetch(`${project}/storyboards/1/auto-parse`, { method: 'POST' });
     assert.equal(parse.status, 200);

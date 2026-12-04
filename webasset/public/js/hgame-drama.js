@@ -1340,7 +1340,37 @@ function renderScenesStage() {
   });
 }
 
-// 道具页：参考图 + 出图提示词 + 本章绑定它的分镜；道具本身由 CLI / API 维护，这里只读
+const PROP_SHAPE_OPTIONS = [
+  { id: '', label: '自动 / GLB模型' },
+  { id: 'box', label: '长方体' },
+  { id: 'suv', label: 'SUV载具' },
+  { id: 'vehicle', label: '通用载具' },
+  { id: 'quadruped', label: '四足兽' },
+  { id: 'golem', label: '木石傀儡' },
+  { id: 'serpent', label: '巨蟒' },
+  { id: 'flying', label: '飞禽' },
+];
+
+function resolvePropGlbUrl(rawModel) {
+  const s = String(rawModel || '').trim().replace(/\\/g, '/');
+  if (!s) return '';
+  if (s.startsWith('/')) return s;
+  if (s.startsWith('hgame-assets-cn/built/')) return `/assets/cn/${s.slice('hgame-assets-cn/built/'.length)}`;
+  if (s.startsWith('media/')) return `/files/drama/${encodeURIComponent(state.activeSlug)}/${s}`;
+  return `/${s}`;
+}
+
+function formatProp3dReadout(pr) {
+  const parts = [];
+  if (pr.model) parts.push(`GLB:${pr.model.split('/').pop()}`);
+  else if (pr.shape) parts.push(pr.shape);
+  if (Array.isArray(pr.size) && pr.size.length === 3) parts.push(`${pr.size.join('×')}m`);
+  if (pr.scale !== undefined) parts.push(`×${Array.isArray(pr.scale) ? pr.scale.join(',') : pr.scale}`);
+  if (pr.attach?.bone) parts.push(`挂点:${pr.attach.bone}`);
+  return parts.join(' · ');
+}
+
+// 道具页：参考图 + 3D 白模规格（可复用）+ 出图提示词 + 本章绑定它的分镜
 function renderPropsStage() {
   const props = Array.isArray(state.bundle?.props) ? state.bundle.props : [];
   if (!props.length) {
@@ -1353,6 +1383,11 @@ function renderPropsStage() {
   const promptText = String(pr.prompt || '').trim();
   const aliases = Array.isArray(pr.aliases) ? pr.aliases.map((a) => String(a || '').trim()).filter(Boolean) : [];
   const usedShots = (state.storyboard?.shots || []).filter((sh) => Array.isArray(sh.propIds) && sh.propIds.includes(pr.id));
+  const [szW, szL, szH] = Array.isArray(pr.size) && pr.size.length === 3 ? pr.size : ['', '', ''];
+  const scaleVal = Array.isArray(pr.scale) ? pr.scale[0] : (pr.scale ?? '');
+  const attachBone = pr.attach?.bone || '';
+  const specSummary = formatProp3dReadout(pr);
+  const glbUrl = resolvePropGlbUrl(pr.model);
 
   stageBody.innerHTML = `
     <div class="drama-char-workbench">
@@ -1361,9 +1396,27 @@ function renderPropsStage() {
           <h2 id="dp-title">${esc(pr.name)}</h2>
           ${pr.category ? `<span class="drama-char-meta-pill">${esc(pr.category)}</span>` : ''}
           <span class="drama-char-meta-pill">${esc(pr.id)}</span>
+          ${specSummary ? `<span class="drama-char-meta-pill" id="dp-3d-pill">${esc(specSummary)}</span>` : ''}
         </div>
         ${pr.desc ? `<div class="drama-char-origin">${esc(pr.desc)}</div>` : ''}
         ${aliases.length ? `<div class="drama-char-aliases">别名：${esc(aliases.join('、'))}</div>` : ''}
+        <form class="drama-spec-bar" id="dp-spec-form" autocomplete="off">
+          <label class="drama-spec-field"><span>形态</span><select class="drama-select drama-spec-select" data-prop-field="shape">${PROP_SHAPE_OPTIONS.map((o) => `<option value="${esc(o.id)}"${(pr.shape || '') === o.id ? ' selected' : ''}>${esc(o.label)}</option>`).join('')}</select></label>
+          <label class="drama-spec-field"><span>3D模型</span><input type="text" class="drama-input" style="min-width:210px" data-prop-field="model" value="${esc(pr.model || '')}" placeholder="hgame-assets-cn/built/models/...glb"></label>
+          <label class="drama-spec-field"><span>缩放</span><input type="number" class="drama-input drama-spec-num" data-prop-field="scale" min="0.01" max="50" step="0.05" value="${esc(scaleVal)}" placeholder="1"></label>
+          <div class="drama-nonhuman-inputs">
+            <label class="drama-inline-num"><span>宽</span><input type="number" class="drama-input drama-spec-num" data-prop-field="sizeW" min="0.01" max="50" step="0.05" value="${esc(szW)}"></label>
+            <label class="drama-inline-num"><span>长</span><input type="number" class="drama-input drama-spec-num" data-prop-field="sizeL" min="0.01" max="50" step="0.05" value="${esc(szL)}"></label>
+            <label class="drama-inline-num"><span>高</span><input type="number" class="drama-input drama-spec-num" data-prop-field="sizeH" min="0.01" max="50" step="0.05" value="${esc(szH)}"></label>
+          </div>
+          <label class="drama-spec-field"><span>挂点</span><select class="drama-select drama-spec-select" data-prop-field="bone">
+            <option value=""${attachBone === '' ? ' selected' : ''}>地面/自由</option>
+            <option value="hand_r"${attachBone === 'hand_r' ? ' selected' : ''}>右手 hand_r</option>
+            <option value="hand_l"${attachBone === 'hand_l' ? ' selected' : ''}>左手 hand_l</option>
+          </select></label>
+          <button type="submit" class="drama-btn-mini is-primary" id="dp-spec-save">保存3D</button>
+          <button type="button" class="drama-btn-mini" id="dp-preview-3d"${glbUrl ? '' : ' disabled title="先填写 .glb 模型路径"'}>3D预览</button>
+        </form>
         <div class="drama-sb-tags">${usedShots.length
           ? usedShots.map((sh) => `<button type="button" class="drama-chip drama-chip-link" data-dp-shot="${esc(sh.id)}" title="跳到分镜 ${esc(sh.id)}">${esc(sh.id)}</button>`).join('')
           : '<span class="drama-muted">本章分镜未绑定</span>'}</div>
@@ -1385,12 +1438,60 @@ function renderPropsStage() {
     </div>
   `;
 
+  const form = stageBody.querySelector('#dp-spec-form');
+  const getF = (name) => form?.querySelector(`[data-prop-field="${name}"]`);
+  form?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const saveBtn = form.querySelector('#dp-spec-save');
+    const shape = String(getF('shape')?.value || '').trim();
+    const model = String(getF('model')?.value || '').trim();
+    const scaleRaw = String(getF('scale')?.value || '').trim();
+    const w = Number(getF('sizeW')?.value);
+    const l = Number(getF('sizeL')?.value);
+    const h = Number(getF('sizeH')?.value);
+    const bone = String(getF('bone')?.value || '').trim();
+    const patch = {
+      shape: shape || null,
+      model: model || null,
+      scale: scaleRaw !== '' && Number.isFinite(Number(scaleRaw)) ? Number(scaleRaw) : null,
+      size: [w, l, h].every((n) => Number.isFinite(n) && n > 0) ? [w, l, h] : null,
+      attach: bone ? { ...(pr.attach || {}), bone } : null,
+    };
+    if (saveBtn) saveBtn.disabled = true;
+    try {
+      const res = await api(`/api/drama/projects/${encodeURIComponent(state.activeSlug)}/props/${encodeURIComponent(pr.id)}`, {
+        method: 'PATCH',
+        body: JSON.stringify(patch),
+      });
+      const idx = props.findIndex((p) => p.id === pr.id);
+      if (idx >= 0 && res?.prop) props[idx] = res.prop;
+      renderPropsStage();
+    } catch (err) {
+      showError(err?.message || '保存道具 3D 规格失败');
+    } finally {
+      if (saveBtn) saveBtn.disabled = false;
+    }
+  });
+
+  stageBody.querySelector('#dp-preview-3d')?.addEventListener('click', async (e) => {
+    const curUrl = resolvePropGlbUrl(getF('model')?.value || pr.model);
+    if (!curUrl) return;
+    if (activeLightboxCleanup) activeLightboxCleanup();
+    const { openWhiteModelViewer } = await import('./hgame-drama-white-model.js');
+    activeLightboxCleanup = openWhiteModelViewer({
+      glbUrl: curUrl,
+      metaUrl: '',
+      label: `${pr.name} 3D`,
+      opener: e.currentTarget,
+    });
+  });
+
   stageBody.querySelectorAll('[data-dp-shot]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const idx = (state.storyboard?.shots || []).findIndex((sh) => sh.id === btn.dataset.dpShot);
       if (idx < 0) return;
       setSubtab('storyboard');
-      stageBody.querySelector(`[data-video-shot="${idx}"]`)?.scrollIntoView({ block: 'center' });
+      stageBody.querySelector(`[data-preview-shot="${idx}"]`)?.scrollIntoView({ block: 'center' });
     });
   });
 }

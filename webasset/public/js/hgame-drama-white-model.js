@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { createUnrealCameraRig } from './unreal-fly-controls.js';
 
@@ -24,7 +25,20 @@ const disposeGltf = (root) => root?.traverse((node) => {
 function buildViewpoints(meta, bounds, size, center) {
   const points = [];
   const overview = meta.cameras?.overview;
-  if (overview?.at && overview?.look) points.push({ id: 'overview', label: '总览', at: overview.at, look: overview.look, lens: overview.lens || 32 });
+  if (overview?.at && overview?.look) {
+    points.push({ id: 'overview', label: '总览', at: overview.at, look: overview.look, lens: overview.lens || 32 });
+  } else {
+    const radius = Math.max(0.25, size.length() * 0.5);
+    const dist = Math.max(radius * 2.4, 0.8);
+    points.push({
+      id: 'overview',
+      label: '总览',
+      lens: 35,
+      viewer: true,
+      at: [center.x + dist * 0.65, center.y + dist * 0.45, center.z + dist * 0.85],
+      look: center.toArray(),
+    });
+  }
   for (const v of meta.views || []) {
     if (v.at && v.look) points.push({ id: v.id, label: v.id === 'ref' ? '验证视图' : v.id, at: v.at, look: v.look, lens: v.lens || 35 });
   }
@@ -286,12 +300,16 @@ async function mountWhiteModel(live, { backdrop, stage, canvasHost, glbUrl, meta
   let gltf;
   let meta;
   try {
+    const loader = new GLTFLoader();
+    loader.setMeshoptDecoder(MeshoptDecoder);
     [gltf, meta] = await Promise.all([
-      new GLTFLoader().loadAsync(glbUrl),
-      fetch(metaUrl).then((res) => {
-        if (!res.ok) throw new Error(`objects.json ${res.status}`);
-        return res.json();
-      }),
+      loader.loadAsync(glbUrl),
+      metaUrl
+        ? fetch(metaUrl).then((res) => {
+          if (!res.ok) throw new Error(`objects.json ${res.status}`);
+          return res.json();
+        })
+        : Promise.resolve({}),
     ]);
   } catch (err) {
     if (backdrop.isConnected) canvasHost.innerHTML = `<div class="drama-wm-status is-error">白模 3D 文件加载失败：${String(err.message || err)}</div>`;
