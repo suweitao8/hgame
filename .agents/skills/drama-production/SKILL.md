@@ -7,6 +7,8 @@ description: WebAsset 漫剧项目管理工作区（#drama）端到端制作管�
 
 面向 `http://127.0.0.1:4174/#drama` 漫剧工作区与 `webasset/data/drama/<slug>/` 的标准化 AI 影视漫剧生产规范。所有高频审计、入库、提示词刷新与校验操作统一通过 [drama-ops.mjs](scripts/drama-ops.mjs) 完成。
 
+> **分镜设计前置必读**：凡涉及分镜拆解、景别规划、对话正反打/越肩镜头（OTS）、180° 轴线、白模机位摆位或首帧构图验收，必须先阅读并严格执行专职技能 [drama-storyboard-design](../drama-storyboard-design/SKILL.md)。
+
 ## 一、核心制作铁律（已实测踩坑沉淀）
 
 1. **统一画风与三类画幅规范（全横屏）**
