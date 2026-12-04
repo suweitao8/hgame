@@ -150,8 +150,12 @@ blender --background --factory-startup --python-exit-code 2 \
 替身与非人形角色白模模板（**`cast` 统一以 `+X` 为正前方，`yaw=0` 朝 `+X`**；`props` 仍以 `+Y` 为正前方）：
 
 - **模板、身高与高对比颜色标准**：在 `characters.json`（及 `variants[]`）为每个角色固化 `template`（`humanoid` | `fox` | `quadruped` | `golem` | `serpent` | `hydra` | `flying`）、`height`（0.3–30 m）、`build`（`average`/`male`/`female`/`slim`/`child`/`elder`/`broad`）、**`color`**（15 色高饱和鲜明区分色：`blue`/`red`/`orange`/`yellow`/`green`/`cyan`/`plum`/`rose`/`coral`/`amber`/`teal`/`olive`/`purple`/`indigo`/`crimson`）、以及非人形专属的 `size [w,l,h]` / `tails` / `heads`；在 `props.json` 同样为关键道具绑定不撞色的鲜明 **`color`**（如 `red`/`yellow`/`cyan`/`green`/`plum`）。**因为白模场景本身是灰阶，严禁给任何角色或道具指定 `slate`（银灰）/ 灰 / 白 / 黑色**；同镜内所有入画角色与道具严禁使用同色系，`white-model.mjs stage` 会自动继承 `props.json` 颜色并核对同镜颜色冲突，`composeShotPrompt` 与 `kf-jobs.mjs` 会自动在提示词及分镜画面描述里注入「白模中某颜色角色/道具 = 具体名称」的一对一映射；`stage` 与 `audit-cast` 会强制校验跨分镜身高与体型比例零漂移，且 `root.scale` 锁死 `(1,1,1)`。
-- **姿势与手势**：
+- **姿势、手势与可复用持械/持物抓握预设**：
   - `humanoid`（人形）：`pose` 支持 `standing` / `sitting` / `lying` / `crouching`（`at` 分别是脚下 / 坐面 / 脚底），`gesture` 支持 `rest` / `hold` / `raise`。
+  - **可复用手臂/手势预设（严禁每镜手写歪骨骼与歪旋转）**：
+    - `armLPose` / `armRPose`：`rest`、`hold_blade_low`（单手垂握长刀/重刀）、`hold_blade_ready`（持刀斜前戒备）、`hold_blade_shoulder`（扛刀）、`hold_item`（自然持物/托书）、`carry_waist`、`carry_chest`、`chest_clutch`、`raise`、`point`、`behind`。
+    - `handLPose` / `handRPose`：`open`、`relax`、`cup`、`grip`（实握刀柄）、`fist`、`point`。
+    - 道具 `attach.preset`（写在 `props.json` 的 `attach` 中全项目自动复用，单镜只需写 `"attach": { "actor": "CHAR_02" }`）：`blade_low_r` / `blade_low_l`（垂握长刀）、`blade_ready_r` / `blade_ready_l`（斜举持刀）、`blade_reverse_r`（反手握刃）、`book_r` / `book_l`（单手托书）、`basket_r` / `basket_l`（提篮/提灯）。
   - `fox` / `quadruped`（三尾妖狐 / 四足兽）：`pose` 支持 `standing` / `crouching` / `prowling` / `sitting` / `lying` / `rearing`，`gesture` 支持 `rest` / `snarl` / `raise`（各姿势严格保持骨段定长与截面不变）。
   - `golem`（木石机关傀儡）：方形木雕面甲、宽厚倒梯形胸甲 + 凸出胸口机关核、块状双肩平台与粗长垂地双臂；`pose` 支持 `standing` / `crouching` / `sitting` / `lying` / `carrying`，`gesture` 支持 `rest` / `hold` / `carry` / `raise`。
   - `serpent` / `hydra`（单/双头巨蟒）：螺旋盘踞蛇身 + S 形昂起躯干 + 分叉蛇首与信子；`pose` 支持 `standing` / `coiled` / `rearing` / `crouching` / `striking` / `lying` / `resting`，`gesture` 支持 `rest` / `raise` / `strike`。

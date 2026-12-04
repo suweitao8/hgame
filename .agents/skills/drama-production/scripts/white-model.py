@@ -1247,6 +1247,28 @@ def _apply_rig_body_scale(template, spec, arm, meshes):
                 shift_bone_x(f'wing_in_{s}', sx * 0.145 * (rw - 1.0))
 
 
+# 标准可复用手臂姿势扩展（单源对齐 build-rigs.py；无需重烘焙 .blend 即可全局复用）
+BUILTIN_ARM_POSES = {
+    'hold_blade_low': {'upperarm': [-6, -12, 10], 'lowerarm': [16, 0, 0], 'hand': [0, 0, 0]},
+    'hold_blade_ready': {'upperarm': [-32, -10, 10], 'lowerarm': [38, 0, 0], 'hand': [-12, 0, 0]},
+    'hold_blade_shoulder': {'upperarm': [-72, -18, 12], 'lowerarm': [95, 0, 0], 'hand': [15, 0, 0]},
+    'hold_item': {'upperarm': [-18, -8, 6], 'lowerarm': [52, 0, 0], 'hand': [0, 0, 0]},
+}
+
+# 标准可复用道具手部抓握挂点预设（匹配 build-props.py 兵器沿 +Z 伸出、握心 z≈0.18m 标准）
+ATTACH_PRESETS = {
+    'blade_low_r': {'bone': 'hand_r', 'offset': [0.0, 0.045, 0.0], 'grip': 0.16, 'rot': [84, -18, 0]},
+    'blade_low_l': {'bone': 'hand_l', 'offset': [0.0, 0.045, 0.0], 'grip': 0.16, 'rot': [84, 18, 0]},
+    'blade_ready_r': {'bone': 'hand_r', 'offset': [0.0, 0.055, -0.02], 'grip': 0.16, 'rot': [76, -6, 0]},
+    'blade_ready_l': {'bone': 'hand_l', 'offset': [0.0, 0.055, -0.02], 'grip': 0.16, 'rot': [76, 6, 0]},
+    'blade_reverse_r': {'bone': 'hand_r', 'offset': [0.0, 0.055, -0.02], 'grip': 0.16, 'rot': [-72, -6, 0]},
+    'book_r': {'bone': 'hand_r', 'offset': [0.02, 0.08, 0.03], 'grip': 0.0, 'rot': [0, 0, 0]},
+    'book_l': {'bone': 'hand_l', 'offset': [-0.02, 0.08, 0.03], 'grip': 0.0, 'rot': [0, 0, 0]},
+    'basket_r': {'bone': 'hand_r', 'offset': [0.0, 0.08, -0.18], 'grip': 0.0, 'rot': [0, 0, 0]},
+    'basket_l': {'bone': 'hand_l', 'offset': [0.0, 0.08, -0.18], 'grip': 0.0, 'rot': [0, 0, 0]},
+}
+
+
 def spawn_rigged_actor(actor, template, spec, at, pose, yaw, ctx, suffix, gesture=None, member=None):
     """基于 Blender Armature + glTF 骨骼模板摆位：骨长恒定、外法线校验、支持自定义身高/体型/多尾多头/姿势/手势。"""
     rig_key = 'fox' if template in ('fox', 'quadruped') else 'hydra' if template in ('hydra', 'serpent') else template
@@ -1345,7 +1367,7 @@ def spawn_rigged_actor(actor, template, spec, at, pose, yaw, ctx, suffix, gestur
     masks = rig_spec.get('bodyMasks', {})
     lower_lib = rig_spec.get('lowerPoses', {})
     upper_lib = rig_spec.get('upperPoses', {})
-    arm_lib = rig_spec.get('armPoses', {})
+    arm_lib = {**rig_spec.get('armPoses', {}), **BUILTIN_ARM_POSES}
     hand_lib = rig_spec.get('handPoses', {})
     head_lib = rig_spec.get('headPoses', {})
 
@@ -2382,6 +2404,12 @@ def stage_props(shot, props, ctx, prefs, start, end, marks, index, roots=None):
         root.empty_display_type = 'PLAIN_AXES'
         attach = prop.get('attach')
         if attach and attach.get('actor') in actor_map:
+            preset_name = str(attach.get('preset') or '').strip().lower()
+            if preset_name:
+                preset = ATTACH_PRESETS.get(preset_name)
+                if preset is None:
+                    fail(f"{shot['id']} {prop['id']}: 未知 attach.preset {preset_name!r}（可用：{', '.join(sorted(ATTACH_PRESETS))}）")
+                attach = {**preset, **attach}
             actor_root, actor_objs = actor_map[attach['actor']]
             arm = next((o for o in [*actor_objs, *actor_root.children] if o.type == 'ARMATURE'), None)
             if arm is None:
