@@ -1278,7 +1278,7 @@ def spawn_rigged_actor(actor, template, spec, at, pose, yaw, ctx, suffix, gestur
     elif template == 'fox':
         spec_mat.setdefault('color', 'coral')
     elif template == 'quadruped':
-        spec_mat.setdefault('color', 'slate')
+        spec_mat.setdefault('color', 'cyan')
     elif template == 'golem':
         spec_mat.setdefault('color', 'olive')
     elif template in ('hydra', 'serpent'):
@@ -2457,7 +2457,7 @@ def stage_props(shot, props, ctx, prefs, start, end, marks, index, roots=None):
                     parts.append(wheel)
         elif raw_shape in ('quadruped', 'fox', 'beast'):
             spec = dict(prop)
-            spec.setdefault('color', 'amber' if raw_shape == 'fox' else 'slate')
+            spec.setdefault('color', 'amber' if raw_shape == 'fox' else 'red')
             tails = prop.get('tails', 3 if raw_shape == 'fox' else 1)
             parts, _, _ = build_quadruped(prefix, prop['size'], actor_materials(prop['id'], spec), ctx.props, tails=tails, is_fox=(raw_shape == 'fox'))
             _orient_prop_parts(parts)

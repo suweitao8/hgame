@@ -24,7 +24,7 @@ import { auditEventPlan } from '../../../../webasset/lib/drama-event-plan.mjs';
 import { auditShotFraming } from '../../../../webasset/lib/drama-shot-framing.mjs';
 import { auditShotContinuity, shotContinuityText, videoContinuityOptions } from '../../../../webasset/lib/drama-shot-continuity.mjs';
 import { getVoicePreview } from '../../../../webasset/lib/drama-voice-preview.mjs';
-import { findShotColorCollisions, resolveWhiteModelColorLabel } from '../../../../webasset/lib/drama-white-model-colors.mjs';
+import { findShotColorCollisions, isForbiddenWhiteModelColor, resolveWhiteModelColorLabel } from '../../../../webasset/lib/drama-white-model-colors.mjs';
 import { requireContinuityApproval, requireSceneContinuityApproval, reviewSceneContinuity, verifyFlowContinuitySource } from '../../../../webasset/lib/drama-continuity-review.mjs';
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -305,6 +305,8 @@ async function cmdAudit(args) {
     const sectionMap = new Map((sb.scenes || []).map((sec) => [sec.id, sec]));
     const missingColorActors = chars.filter((c) => !c.color).map((c) => c.id);
     const missingColorProps = propsList.filter((p) => !p.color).map((p) => p.id);
+    const forbiddenColorActors = chars.filter((c) => isForbiddenWhiteModelColor(c.color)).map((c) => `${c.id}:${c.color}`);
+    const forbiddenColorProps = propsList.filter((p) => isForbiddenWhiteModelColor(p.color)).map((p) => `${p.id}:${p.color}`);
     const vagueGroupShots = [];
     const unboundCharMentions = [];
     const missingBoundInVisual = [];
@@ -399,6 +401,8 @@ async function cmdAudit(args) {
       speechScriptRisk,
       missingColorActors,
       missingColorProps,
+      forbiddenColorActors,
+      forbiddenColorProps,
       whiteModelColorCollisions,
       vagueGroupShots,
       unboundCharMentions,

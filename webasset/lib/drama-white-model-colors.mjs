@@ -14,8 +14,14 @@ export const WHITE_MODEL_COLORS = [
   { id: 'purple', label: '深紫色', hex: '#7e22ce', rgb: [0.494, 0.133, 0.808], family: 'purple' },
   { id: 'indigo', label: '靛蓝色', hex: '#4f46e5', rgb: [0.310, 0.275, 0.898], family: 'blue' },
   { id: 'crimson', label: '暗红色', hex: '#be123c', rgb: [0.745, 0.071, 0.235], family: 'red' },
-  { id: 'slate', label: '银灰色', hex: '#94a3b8', rgb: [0.580, 0.639, 0.722], family: 'slate' },
 ];
+
+// 白模场景本身为灰阶，角色与道具严禁使用银灰/灰/白/黑色，以免与场景混色失去区分意义。
+export const FORBIDDEN_WHITE_MODEL_COLORS = new Set(['slate', 'gray', 'grey', 'silver', 'white', 'black']);
+
+export function isForbiddenWhiteModelColor(raw) {
+  return typeof raw === 'string' && FORBIDDEN_WHITE_MODEL_COLORS.has(raw.trim().toLowerCase());
+}
 
 export const WHITE_MODEL_COLOR_MAP = new Map(WHITE_MODEL_COLORS.map((c) => [c.id, c]));
 

@@ -380,7 +380,7 @@ function buildHumanoid(spec, pose) {
 function buildQuadruped(spec, pose, isFox) {
   const group = new THREE.Group();
   const [w, l, h] = resolveSize(spec, isFox ? 'fox' : 'quadruped');
-  const mats = makeMaterials(spec?.color || (isFox ? 'coral' : 'slate'));
+  const mats = makeMaterials(spec?.color || (isFox ? 'coral' : 'blue'));
   const tails = Math.max(1, Math.min(9, Number(spec?.tails ?? (isFox ? 3 : 1)) || 1));
 
   const rumpWaistLen = 0.20 * l;

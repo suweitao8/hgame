@@ -261,6 +261,8 @@ function showWhiteModel(item) {
   if (emptyEl) emptyEl.hidden = true;
   if (previewVideo) {
     previewVideo.src = item.url;
+    previewVideo.defaultPlaybackRate = 2;
+    previewVideo.playbackRate = 2;
     previewVideo.hidden = false;
     previewVideo.play().catch(() => {});
   }
@@ -483,6 +485,8 @@ function showResult(item) {
     }
     if (previewVideo) {
       previewVideo.src = item.url;
+      previewVideo.defaultPlaybackRate = 2;
+      previewVideo.playbackRate = 2;
       previewVideo.hidden = false;
       previewVideo.play().catch(() => {});
     }

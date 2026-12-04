@@ -1662,7 +1662,7 @@ function formatClock(sec) {
 }
 
 let activeLightboxCleanup = null;
-let lightboxPlaybackRate = 1;
+let lightboxPlaybackRate = 2;
 
 function mediaBust(url) {
   if (!url) return '';
@@ -1933,13 +1933,18 @@ function openMediaLightbox({ src, poster = '', video = false, cues = null, range
   });
   el.addEventListener('loadedmetadata', () => {
     if (range && el.currentTime < start) el.currentTime = start;
+    el.defaultPlaybackRate = lightboxPlaybackRate;
+    el.playbackRate = lightboxPlaybackRate;
     fit();
     syncProgress();
   });
   el.addEventListener('durationchange', syncProgress);
   window.addEventListener('resize', fit);
   el.addEventListener('timeupdate', syncProgress);
-  el.addEventListener('play', syncToggle);
+  el.addEventListener('play', () => {
+    el.playbackRate = lightboxPlaybackRate;
+    syncToggle();
+  });
   el.addEventListener('pause', syncToggle);
   bar.addEventListener('input', () => {
     if (el.readyState === 0) return;
