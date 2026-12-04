@@ -1247,11 +1247,44 @@ def _apply_rig_body_scale(template, spec, arm, meshes):
                 shift_bone_x(f'wing_in_{s}', sx * 0.145 * (rw - 1.0))
 
 
+# 标准可复用电影级全身姿势扩展（无需重烘焙 poses.json 即可全项目复用）
+BUILTIN_FULL_POSES = {
+    # 武侠沉腰提刀三七步（Contrapposto 拧腰沉肩、前脚踏实微屈、后脚稳撑、极具武道张力）
+    'martial_blade_stance': {
+        'pelvis': [4.0, 14.0, -2.0],
+        'spine_01': [4.0, -8.0, 1.5],
+        'spine_02': [2.0, -10.0, 1.0],
+        'neck_01': [-2.0, -6.0, 0.0],
+        'head': [3.0, -14.0, -2.0],
+        'thigh_l': [-18.0, -8.0, 6.0],
+        'calf_l': [22.0, 0.0, 0.0],
+        'foot_l': [-4.0, 6.0, -4.0],
+        'thigh_r': [12.0, 10.0, -7.0],
+        'calf_r': [12.0, 0.0, 0.0],
+        'foot_r': [-22.0, -8.0, 5.0],
+    },
+    # 宗师临渊持刀背影（稳步挺立、阔肩挺胸、抬头远望云海，孤绝威严）
+    'martial_blade_overlook': {
+        'pelvis': [-2.0, 6.0, 0.0],
+        'spine_01': [-3.0, -4.0, 0.0],
+        'spine_02': [-4.0, -4.0, 0.0],
+        'neck_01': [-6.0, -4.0, 0.0],
+        'head': [-10.0, -6.0, 0.0],
+        'thigh_l': [-6.0, -4.0, 4.0],
+        'calf_l': [6.0, 0.0, 0.0],
+        'foot_l': [0.0, 3.0, -3.0],
+        'thigh_r': [5.0, 5.0, -4.0],
+        'calf_r': [5.0, 0.0, 0.0],
+        'foot_r': [-8.0, -3.0, 3.0],
+    },
+}
+
 # 标准可复用手臂姿势扩展（单源对齐 build-rigs.py；无需重烘焙 .blend 即可全局复用）
 BUILTIN_ARM_POSES = {
-    'hold_blade_low': {'upperarm': [8, -16, 14], 'lowerarm': [-12, 0, 0], 'hand': [58, -18, 0]},
+    'hold_blade_low': {'upperarm': [6, -16, 18], 'lowerarm': [-14, 0, 0], 'hand': [46, -12, 34]},
     'hold_blade_ready': {'upperarm': [-26, -12, 10], 'lowerarm': [-46, 0, 0], 'hand': [-10, 8, 0]},
     'hold_blade_shoulder': {'upperarm': [-72, -18, 12], 'lowerarm': [-95, 0, 0], 'hand': [15, 0, 0]},
+    'guard_low': {'upperarm': [-16, -16, 16], 'lowerarm': [-42, 0, -12], 'hand': [6, 12, 0]},
     'hold_item': {'upperarm': [-24, -14, 6], 'lowerarm': [-72, 0, 0], 'hand': [0, 48, 0]},
 }
 
@@ -1348,8 +1381,9 @@ def spawn_rigged_actor(actor, template, spec, at, pose, yaw, ctx, suffix, gestur
         bone_overrides.update(spec['bones'])
     if isinstance((member or {}).get('bones'), dict):
         bone_overrides.update(member['bones'])
-    if p != 'custom' and p not in rig_spec['poses']:
-        avail = ' / '.join(rig_spec['poses'].keys())
+    full_pose_pool = {**rig_spec['poses'], **(BUILTIN_FULL_POSES if template == 'humanoid' else {})}
+    if p != 'custom' and p not in full_pose_pool:
+        avail = ' / '.join(full_pose_pool.keys())
         fail(f"{actor} {suffix}: {template} 不支持姿势 {pose!r}（可用：{avail}）")
 
     custom_glb = str(spec.get('model') or '').strip()
@@ -1448,8 +1482,9 @@ def spawn_rigged_actor(actor, template, spec, at, pose, yaw, ctx, suffix, gestur
     hand_lib = {**rig_spec.get('handPoses', {}), **BUILTIN_HAND_POSES}
     head_lib = rig_spec.get('headPoses', {})
 
+    full_poses = {**rig_spec['poses'], **BUILTIN_FULL_POSES}
     if p != 'custom':
-        for bname, degs in rig_spec['poses'].get(p, {}).items():
+        for bname, degs in full_poses.get(p, {}).items():
             _pose_bone_add_euler(arm, bname, degs)
     if lower_pose:
         src = lower_lib.get(lower_pose)
