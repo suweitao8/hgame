@@ -21,6 +21,7 @@ import { checkChapterStartFrames, checkShotStartFrame } from '../../../../webass
 import { checkChapterComic, renderComicPairSheet } from '../../../../webasset/lib/drama-comic-check.mjs';
 import { checkChapterLook } from '../../../../webasset/lib/drama-look-check.mjs';
 import { auditEventPlan } from '../../../../webasset/lib/drama-event-plan.mjs';
+import { auditShotFraming } from '../../../../webasset/lib/drama-shot-framing.mjs';
 import { auditShotContinuity, shotContinuityText, videoContinuityOptions } from '../../../../webasset/lib/drama-shot-continuity.mjs';
 import { getVoicePreview } from '../../../../webasset/lib/drama-voice-preview.mjs';
 import { findShotColorCollisions, resolveWhiteModelColorLabel } from '../../../../webasset/lib/drama-white-model-colors.mjs';
@@ -404,6 +405,7 @@ async function cmdAudit(args) {
       missingBoundInVisual,
       missingColorMapInVisual,
       visualHygieneIssues,
+      framing: auditShotFraming(sb),
       speechBudget,
       voicePreview: {
         exists: Boolean(vp),
@@ -1227,6 +1229,40 @@ function cmdCheckEvents(args) {
   console.log(JSON.stringify({ ok: true, chapterId: Number(args.chapter), repeats, eventSfx, startEvents, thinVisuals, needsReview }, null, 2));
 }
 
+// 景别规则审计：检查标准 8 档景别合法性、shotType 与 visual 冲突、景别与身体部位越界、多人特写、空镜特写、连续同景别单调与整章配比。
+function cmdCheckFraming(args) {
+  if (!args.chapter) fail('Usage: check-framing --slug <slug> --chapter <n>');
+  const dir = getDramaDir(args.slug);
+  const sbPath = path.join(dir, 'storyboards', `${padChapter(args.chapter)}.json`);
+  if (!fs.existsSync(sbPath)) fail(`Storyboard not found: ${sbPath}`);
+  const result = auditShotFraming(readJson(sbPath));
+  for (const r of result.invalidShotTypes) {
+    console.log(`INVALID ${r.shotId.padEnd(10)} shotType=${r.shotType}${r.suggested ? ` -> 建议改为「${r.suggested}」` : ''}`);
+  }
+  for (const r of result.visualMismatches) {
+    console.log(`MISMATCH ${r.shotId.padEnd(9)} ${r.reason}`);
+  }
+  for (const r of result.bodyRangeConflicts) {
+    console.log(`RANGE   ${r.shotId.padEnd(10)} ${r.reason}`);
+  }
+  for (const r of result.crowdCloseUps) {
+    console.log(`CROWD   ${r.shotId.padEnd(10)} ${r.reason}`);
+  }
+  for (const r of result.emptyCloseUps) {
+    console.log(`EMPTY   ${r.shotId.padEnd(10)} ${r.reason}`);
+  }
+  for (const r of result.monotonousRuns) {
+    console.log(`MONO    ${r.sceneId.padEnd(10)} 连续 ${r.shotIds.length} 镜同为「${r.shotType}」: ${r.shotIds.join(', ')}`);
+  }
+  for (const r of result.cliffJumps) {
+    console.log(`JUMP    ${r.from} -> ${r.to}  ${r.fromType} -> ${r.toType} (跨 ${r.jump} 档，复核是否有反转/冲击意图)`);
+  }
+  for (const w of result.distribution.balanceWarnings) {
+    console.log(`BALANCE ${w}`);
+  }
+  console.log(JSON.stringify({ ok: result.issueCount === 0, chapterId: Number(args.chapter), ...result }, null, 2));
+}
+
 function cmdContinuity(args, review) {
   if (!args.chapter) fail('Missing required --chapter');
   if (args.stage && !['keyframes', 'video'].includes(args.stage)) fail('--stage 必须是 keyframes 或 video');
@@ -1355,6 +1391,7 @@ else if (subcommand === 'check-frames') await cmdCheckFrames(values);
 else if (subcommand === 'check-comic') cmdCheckComic(values);
 else if (subcommand === 'review-keyframes') await cmdReviewKeyframes(values);
 else if (subcommand === 'check-events') cmdCheckEvents(values);
+else if (subcommand === 'check-framing') cmdCheckFraming(values);
 else if (subcommand === 'check-continuity') cmdContinuity(values, false);
 else if (subcommand === 'review-continuity') cmdContinuity(values, true);
-else fail(`Unknown subcommand "${subcommand}". Expected: audit | check-voices | check-frames | check-comic | check-events | check-continuity | review-continuity | view-prompt | register-char | register-scene | register-shot | register-videos | register-prop | bind-prop | merge-scene | check-speech | refresh-prompts | contact-sheet`);
+else fail(`Unknown subcommand "${subcommand}". Expected: audit | check-voices | check-frames | check-comic | check-events | check-framing | check-continuity | review-continuity | view-prompt | register-char | register-scene | register-shot | register-videos | register-prop | bind-prop | merge-scene | check-speech | refresh-prompts | contact-sheet`);

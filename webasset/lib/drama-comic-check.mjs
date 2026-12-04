@@ -50,7 +50,8 @@ export function checkChapterComic({ projectDir, storyboard }) {
     }
 
     const charCount = Array.isArray(shot.characterIds) ? shot.characterIds.length : 0;
-    if (charCount === 0 && CLOSE_SHOT_TYPES.has(String(shot.shotType || '').trim())) {
+    const propCount = Array.isArray(shot.propIds) ? shot.propIds.length : 0;
+    if (charCount === 0 && propCount === 0 && CLOSE_SHOT_TYPES.has(String(shot.shotType || '').trim())) {
       issues.push({ code: 'TYPE', hard: false, message: `空镜景别标注可疑（${shot.shotType}）` });
     }
 

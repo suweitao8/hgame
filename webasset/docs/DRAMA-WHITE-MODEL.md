@@ -124,7 +124,7 @@ blender --background --factory-startup --python-exit-code 2 \
       "id": "S01-03",                             // 分镜镜号；frames 缺省按时长 × 24
       "frame": {                                  // 语义化取景 → 自动解算机位（camera 显式写的 at / look / lens 优先）
         "subjects": ["CHAR_01", "CHAR_26"],       // 要收进画面的替身 / 道具（缺省 = 本镜全部）
-        "size": 2.7,                              // wide 3.4 / full 2.0 / medium 1.1 / close 0.7 / insert 0.45，或直接写主体处的画幅高度（米）
+        "size": "全景",                           // 8 档标准中英文：大远景/ews(12m) 远景/ls(5m) 全景/fs(2.35m) 中全景/mls(1.55m) 中景/ms(1.05m) 近景/mcu(0.68m) 特写/cu(0.42m) 大特写/ecu(0.22m)，兼容旧键 wide/full/medium/close/insert，或直接写画幅高度米数；自动按景别解剖高度定注视点
         "lens": 21.5,                             // 缺省按景别
         "from": -12,                              // 机位相对主体的方位角（度）：0 = 主体正南朝北看，90 = 正东朝西看；缺省按轴线垂线自动选
         "height": 1.45,                           // 机位高（米）

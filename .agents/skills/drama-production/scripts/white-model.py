@@ -1522,12 +1522,42 @@ def merge_members(defaults, overrides, key):
     return list(merged.values())
 
 
-# 景别 → (主体处的画幅高度（米）, 缺省焦距 mm)；size 也可以直接写数字（米）
-SHOT_SIZES = {'wide': (3.4, 20.0), 'full': (2.0, 32.0), 'medium': (1.1, 40.0), 'close': (0.7, 50.0), 'insert': (0.45, 50.0)}
+# 景别 → (主体处的画幅高度（米）, 缺省焦距 mm, 解剖注视点比例 look_ratio)；size 也可以直接写数字（米）
+# 8 档标准中英文景别（与 webasset/lib/drama-shot-framing.mjs 单源对齐），同时兼容旧键 wide/full/medium/close/insert
+SHOT_SIZES = {
+    'ews': (12.0, 21.0, 0.50), '大远景': (12.0, 21.0, 0.50),
+    'ls': (5.0, 24.0, 0.50), '远景': (5.0, 24.0, 0.50), 'wide': (3.4, 24.0, 0.52),
+    'fs': (2.35, 32.0, 0.52), '全景': (2.35, 32.0, 0.52), 'full': (2.35, 32.0, 0.52),
+    'mls': (1.55, 35.0, 0.63), '中全景': (1.55, 35.0, 0.63),
+    'ms': (1.05, 45.0, 0.73), '中景': (1.05, 45.0, 0.73), 'medium': (1.05, 45.0, 0.73),
+    'mcu': (0.68, 65.0, 0.84), '近景': (0.68, 65.0, 0.84),
+    'cu': (0.42, 85.0, 0.91), '特写': (0.42, 85.0, 0.91), 'close': (0.42, 85.0, 0.91),
+    'ecu': (0.22, 100.0, 0.93), '大特写': (0.22, 100.0, 0.93), 'insert': (0.22, 100.0, 0.93),
+}
 
 
 def head_of(root):
     return root.matrix_world @ Vector(list(root['wm_head']))
+
+
+def torso_of(root):
+    if 'wm_torso' in root:
+        return root.matrix_world @ Vector(list(root['wm_torso']))
+    h = head_of(root)
+    base_z = root.matrix_world.translation.z
+    return Vector((h.x, h.y, base_z + (h.z - base_z) * 0.62))
+
+
+def anchor_of(root, look_ratio):
+    """按景别的 look_ratio 在躯干(0.55)与头部(0.88+)之间插值解剖注视点，兼容站/坐/蹲/卧姿态。"""
+    head_w = head_of(root)
+    if look_ratio >= 0.88:
+        return head_w
+    torso_w = torso_of(root)
+    if look_ratio <= 0.55:
+        return torso_w
+    t = (look_ratio - 0.55) / (0.88 - 0.55)
+    return torso_w.lerp(head_w, t)
 
 
 def azimuth_of(direction):
@@ -1547,14 +1577,30 @@ def solve_camera(shot, roots, props, scene, marks, index, default_side):
     camera 里显式写的 at / look / lens 仍然优先；move 原样保留。"""
     frame = shot.get('frame') or {}
     spec = dict(shot.get('camera') or {})
+    size = frame.get('size', 'ms')
+    if isinstance(size, (int, float)) and not isinstance(size, bool):
+        frame_h = float(size)
+        lens = float(frame.get('lens', 45.0))
+        look_ratio = 0.52 if frame_h >= 2.0 else (0.73 if frame_h >= 0.9 else 0.90)
+    else:
+        key = str(size).strip()
+        spec_tuple = SHOT_SIZES.get(key) or SHOT_SIZES.get(key.lower())
+        if not spec_tuple:
+            fail(f"{shot['id']}: 未知景别 {size!r}（可用：大远景/远景/全景/中全景/中景/近景/特写/大特写 或 ews/ls/fs/mls/ms/mcu/cu/ecu，或直接写画幅高度米数）")
+        frame_h, default_lens, look_ratio = spec_tuple
+        lens = float(frame.get('lens', default_lens))
     points = {}
+    head_points = {}
     for root, member, *_ in roots:
-        points[member['actor']] = head_of(root)
+        points[member['actor']] = anchor_of(root, look_ratio)
+        head_points[member['actor']] = head_of(root)
     for root, prop in props:
         if prop.get('size'):
-            points[prop['id']] = root.matrix_world @ Vector((0.0, 0.0, float(prop['size'][2]) * (0.5 if prop.get('anchor') == 'center' else 1.0)))
+            p = root.matrix_world @ Vector((0.0, 0.0, float(prop['size'][2]) * (0.5 if prop.get('anchor') == 'center' else 1.0)))
         else:
-            points[prop['id']] = root.matrix_world.translation.copy()
+            p = root.matrix_world.translation.copy()
+        points[prop['id']] = p
+        head_points[prop['id']] = p
     subjects = frame.get('subjects') or list(points)
     missing = [s for s in subjects if s not in points]
     if missing:
@@ -1571,17 +1617,13 @@ def solve_camera(shot, roots, props, scene, marks, index, default_side):
             }
         fail(f"{shot['id']}: 空镜没有主体时须显式写 camera.at 与 camera.look")
     focus = sum((points[s] for s in subjects), Vector()) / len(subjects)
-    size = frame.get('size', 'medium')
-    if isinstance(size, (int, float)) and not isinstance(size, bool):
-        frame_h, lens = float(size), float(frame.get('lens', 40.0))
-    else:
-        if size not in SHOT_SIZES:
-            fail(f"{shot['id']}: 未知景别 {size!r}（可用：{', '.join(SHOT_SIZES)}，或直接写画幅高度米数）")
-        frame_h, lens = SHOT_SIZES[size]
-        lens = float(frame.get('lens', lens))
-    height = float(frame.get('height', 1.5 if size == 'wide' else 1.3 if size in ('full', 'medium') else focus.z + 0.2))
+    default_height = (
+        focus.z if look_ratio >= 0.80
+        else (max(1.15, focus.z + 0.15) if look_ratio > 0.55 else 1.45)
+    )
+    height = float(frame.get('height', default_height))
     look = Vector(focus)
-    if size == 'wide':
+    if frame_h >= 3.0:
         look.z = max(look.z, float(frame.get('lookHeight', 0.9)))
     # offset：主体落在画面横向的位置（-1 左缘 … 1 右缘）= 注视点沿机位右方反向横移；写了 camera.look 就以它为准
     offset = float(frame.get('offset', 0.0))
@@ -1595,7 +1637,7 @@ def solve_camera(shot, roots, props, scene, marks, index, default_side):
         look = Vector(resolve_point(spec['look'], marks, index, f"{shot['id']} camera.look"))
     if frame.get('shoulder'):
         # 越肩：机位放在该替身肩后（头后 0.9 米、略低），看着 subjects
-        behind = points.get(frame['shoulder'])
+        behind = head_points.get(frame['shoulder'])
         if behind is None:
             fail(f"{shot['id']}: frame.shoulder {frame['shoulder']!r} 不在本镜")
         back = behind - look

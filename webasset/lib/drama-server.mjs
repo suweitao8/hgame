@@ -14,20 +14,13 @@ import { getVoicePreview } from './drama-voice-preview.mjs';
 import { auditShotContinuity, shotContinuityText, videoContinuityOptions } from './drama-shot-continuity.mjs';
 import { requireSceneContinuityApproval } from './drama-continuity-review.mjs';
 import { resolveWhiteModelColorLabel } from './drama-white-model-colors.mjs';
+import { shotTypeToEnglish } from './drama-shot-framing.mjs';
 
 export { splitSpeechToMaxDuration, spokenLineForFlow } from './drama-shot-timing.mjs';
 
 const SLUG_RE = /^[a-z0-9][a-z0-9-_]{0,63}$/;
 const MAX_JSON_BYTES = 16 * 1024 * 1024;
 const MAX_MEDIA_BYTES = 50 * 1024 * 1024;
-
-const SHOT_TYPE_EN = {
-  特写: 'extreme close-up shot',
-  近景: 'close-up portrait shot',
-  中景: 'medium shot',
-  全景: 'wide establishing shot',
-  大远景: 'extreme wide establishing shot',
-};
 
 const SCENE_ART_INSTRUCTIONS = /360\s*(?:度|°|-degree)|空镜|等距柱状|鱼眼|无(?:任何)?人物|\b(?:equirectangular|fish-?eye|panoram(?:a|ic)|no people|no characters)\b/i;
 
@@ -345,7 +338,7 @@ export function composeShotPrompt({ project = {}, shot = {}, characters = [], sc
   }
 
   if (shot.vfxCue) parts.push(String(shot.vfxCue).trim());
-  const shotTypeEn = SHOT_TYPE_EN[shot.shotType] || shot.shotType;
+  const shotTypeEn = shotTypeToEnglish(shot.shotType);
   if (shotTypeEn) parts.push(shotTypeEn);
   // 机位与空间约束：机位在主体哪一侧、看到哪一面、主体朝向与行进方向——首帧构图必须先站对边，成片才不会「倒着开」
   if (shot.directing) parts.push(String(shot.directing).trim());
@@ -594,6 +587,7 @@ export function parseChapterToStoryboard(markdownText, {
     let shotSeq = 0;
     const splitFramings = [
       { shotType: '全景', camera: '缓推' },
+      { shotType: '中全景', camera: '固定' },
       { shotType: '中景', camera: '固定' },
       { shotType: '近景', camera: '缓推' },
     ];
@@ -615,8 +609,8 @@ export function parseChapterToStoryboard(markdownText, {
         : item.type === 'dialogue'
           ? '近景'
           : item.type === 'telepathy' || item.type === 'narration'
-            ? '特写'
-            : '中景';
+            ? '中景'
+            : '中全景';
       const defaultCamera = isSceneOpener ? '缓推' : '固定';
 
       const charObj = speaker ? characters.find((c) => c.name === speaker) : null;

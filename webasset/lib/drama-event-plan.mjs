@@ -1,6 +1,7 @@
 // 分镜规划审计：一次性事件（滑坡、白光吞没、闭眼、踹门……）只能分配给一个镜头，相邻镜头只呈现它发生前/后的状态。
 // 这里只是词表启发式，产出「待人工复核」的候选，不改分镜、不阻断出片。
 // 词表只收「动作/事件」词，不收会跨镜延续的名词（如「白光」「裂隙」本身），否则事后镜头会被误报。
+import { getShotFramingSpec } from './drama-shot-framing.mjs';
 
 // [事件类别, 词表]
 export const EVENT_TERMS = Object.freeze([
@@ -91,15 +92,19 @@ function findStartEvents(shots) {
   return rows;
 }
 
-// 人物镜的画面描述缺了哪几类细节。特写镜的体态多半在画外，不查 pose；空镜不查。
+// 人物镜的画面描述缺了哪几类细节。
+// 按景别联动豁免：特写/大特写的体态多半在画外，不查 pose；大远景/远景中人物很小，不查 hands/face；空镜不查。
 function findThinVisuals(shots) {
   const rows = [];
   for (const shot of shots) {
     if (!shot || !Array.isArray(shot.characterIds) || !shot.characterIds.length) continue;
     const visual = fieldText(shot, 'visual');
-    const closeUp = /特写/u.test(String(shot.shotType || '')) || /特写/u.test(visual);
+    const spec = getShotFramingSpec(shot.shotType);
+    const closeUp = spec?.detailMode === 'close' || /特写/u.test(String(shot.shotType || '')) || /特写/u.test(visual);
+    const wideEnv = spec?.detailMode === 'environment';
     const missing = VISUAL_DETAIL_TERMS
       .filter(([key]) => !(closeUp && key === 'pose'))
+      .filter(([key]) => !(wideEnv && (key === 'hands' || key === 'face')))
       .filter(([, re]) => !re.test(visual))
       .map(([key]) => key);
     if (missing.length) rows.push({ shotId: shot.id, missing, chars: visual.replace(/\s+/gu, '').length });
