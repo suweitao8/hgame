@@ -506,14 +506,21 @@ async function stageOne(flags, stagingPath) {
   const propsPath = path.join(dir, 'props.json');
   const projectProps = fs.existsSync(propsPath) ? readJson(propsPath) : [];
   const propDefById = new Map(projectProps.filter((p) => p?.id).map((p) => [p.id, p]));
-  // 从 props.json 自动继承可复用的 3D 规格（color / model / shape / size / scale / 默认 attach 挂点），单镜可按需覆盖
+  // 从 props.json 强制单源继承正式 3D 道具模型（def.model 绝对优先于占位 shape 与旧第三方路径），
+  // 除非单镜显式声明 modelOverride: true；避免已建好的自建 .glb 被 staging 里的方块占位架空。
   const mergePropSpecs = (list) => (Array.isArray(list) ? list.map((p) => {
     if (!p?.id || !propDefById.has(p.id)) return p;
     const def = propDefById.get(p.id);
     const next = { ...p };
     if (!next.color && def.color !== undefined) next.color = def.color;
-    if (!next.model && !next.shape && def.model) next.model = def.model;
-    if (!next.shape && !next.model && def.shape) next.shape = def.shape;
+    if (def.model && !next.modelOverride) {
+      const replacedLegacyModel = Boolean(next.model && next.model !== def.model);
+      next.model = def.model;
+      delete next.shape;
+      if (replacedLegacyModel && def.scale !== undefined) next.scale = def.scale;
+    } else if (!next.shape && !next.model && def.shape) {
+      next.shape = def.shape;
+    }
     if (!next.size && Array.isArray(def.size) && def.size.length === 3) next.size = [...def.size];
     if (next.scale === undefined && def.scale !== undefined) next.scale = def.scale;
     if (next.attach && typeof next.attach === 'object' && def.attach && typeof def.attach === 'object') {

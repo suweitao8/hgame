@@ -99,7 +99,7 @@ blender --background --factory-startup --python-exit-code 2 \
 
 - **建模与坐标约定**：米制单位、Z 向上、外法线统一朝外；地面/桌面摆放道具底面贴齐 `z=0`；载具以 `+Y` 为车头正前；手持兵器沿 `+Z` 伸出、握柄中心约在 `z=0.18m` 方便 `hand_r` / `hand_l` 骨骼抓握；按部件给分区材质（WebAsset 道具页「3D预览」呈现清晰结构，进入 `white-model.py` 分镜摆位时自动覆写为 `props.json` 的高对比区分色）。
 - **`props.json` 3D 规格字段**：支持 `model`（如 `media/props/prop-PROP_05.glb`）、`shape`、`size [w, l, h]`、`scale`、`attach`（默认骨骼挂点 `{ bone, offset, grip, rot }`）与 `color`；WebAsset `#drama` 道具页支持直接编辑（`PATCH /api/drama/projects/:slug/props/:propId`）并点「3D预览」交互查看。
-- **摆位自动继承**：`white-model.mjs stage` 会自动把 `props.json` 中配置的 `model` / `shape` / `size` / `scale` / `color` 与默认 `attach` 合并到 `staging.props` 和 `shot.props`；单镜只需写 `{ "id": "PROP_05", "attach": { "actor": "CHAR_02" } }` 即可复用，也可在单镜局部覆盖任意字段。
+- **摆位单源强制复用（`props.json.model` 绝对优先于 `shape` 占位）**：`white-model.mjs stage` 会强制从 `props.json` 继承正式 3D 道具模型（`model`）、`size`、`scale`、`color` 与默认 `attach`——**只要 `props.json` 已登记 `model`（`.glb`），代码层会自动忽略 `staging` 中残留的 `shape` 占位或旧第三方路径**（除非单镜显式声明 `modelOverride: true`），严禁出现“建了道具 3D 却退回方块占位”的脱节。写 `staging.json` 时，已在 `props.json` 建好 `.glb` 的道具只需写 `{ "id": "PROP_01", "at": [...], "yaw": 0 }` 或 `{ "id": "PROP_05", "attach": { "actor": "CHAR_02" } }`，严禁再写 `shape` 或重复写第三方模型路径。
 - **验收门禁**：每次新建或修改道具 `.glb` 后，必须先看 `--preview-dir` 产出的预览图确认轮廓、比例与法线无误，再验证 WebAsset `/files/drama/<slug>/media/props/prop-<PROP_ID>.glb` 返回 `200`。
 
 ## 分镜摆位（staging）

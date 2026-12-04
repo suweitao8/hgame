@@ -85,7 +85,8 @@ node .agents/skills/drama-production/scripts/drama-ops.mjs check-events --slug <
 
 ### 阶段 B：3D 白模机位门禁（写完 `staging/<章>/*.json` 后）
 1. 优先用 `frame.size`（8 档标准中英文）让 `white-model.py` 按解剖锚点解算；OTS 镜头显式检查 `lens` 在 `50–85mm` 且 `camera-check.json` 零越轴、零无故 `allowCross`。
-2. 逐镜看白模图确认裁切线与标注 `shotType` 一致，**汇总全场景白模图交用户确认后再批量出首帧**。
+2. **道具 3D 与高对比色单源复用**：凡已在 `props.json` 登记 `.glb` 的道具，摆位只写 `{ id, at, yaw }` 或 `{ id, attach }`，严禁写 `shape` 退回方块占位；所有角色与道具严禁使用 `slate`/灰白黑（避免与白模场景灰阶混色）。
+3. 逐镜看白模图确认裁切线与标注 `shotType` 一致，**汇总全场景白模图交用户确认后再批量出首帧**。
 
 ### 阶段 C：首帧视觉验收门禁（出完首帧后，**必须亲眼看图**）
 ```bash
