@@ -1250,9 +1250,9 @@ def _apply_rig_body_scale(template, spec, arm, meshes):
 # 标准可复用手臂姿势扩展（单源对齐 build-rigs.py；无需重烘焙 .blend 即可全局复用）
 BUILTIN_ARM_POSES = {
     'hold_blade_low': {'upperarm': [-6, -12, 10], 'lowerarm': [16, 0, 0], 'hand': [0, 0, 0]},
-    'hold_blade_ready': {'upperarm': [-32, -10, 10], 'lowerarm': [38, 0, 0], 'hand': [-12, 0, 0]},
-    'hold_blade_shoulder': {'upperarm': [-72, -18, 12], 'lowerarm': [95, 0, 0], 'hand': [15, 0, 0]},
-    'hold_item': {'upperarm': [-18, -8, 6], 'lowerarm': [52, 0, 0], 'hand': [0, 0, 0]},
+    'hold_blade_ready': {'upperarm': [-32, -10, 10], 'lowerarm': [-42, 0, 0], 'hand': [-12, 0, 0]},
+    'hold_blade_shoulder': {'upperarm': [-72, -18, 12], 'lowerarm': [-95, 0, 0], 'hand': [15, 0, 0]},
+    'hold_item': {'upperarm': [-24, -14, 6], 'lowerarm': [-72, 0, 0], 'hand': [0, 48, 0]},
 }
 
 # 标准可复用手势预设（按 Anny 真实手部局部轴 X=前, Y=上, Z=右 标定：L 侧四指绕 +X 卷向掌心，大拇指绕 -Y/+X 内扣压指）
@@ -1292,8 +1292,8 @@ ATTACH_PRESETS = {
     'blade_ready_r': {'bone': 'hand_r', 'offset': [0.0, -0.075, 0.032], 'grip': 0.17, 'rot': [70, -8, 0]},
     'blade_ready_l': {'bone': 'hand_l', 'offset': [0.0, -0.075, -0.032], 'grip': 0.17, 'rot': [70, 8, 0]},
     'blade_reverse_r': {'bone': 'hand_r', 'offset': [0.0, -0.075, 0.032], 'grip': 0.17, 'rot': [-72, -6, 0]},
-    'book_r': {'bone': 'hand_r', 'offset': [0.02, 0.08, 0.03], 'grip': 0.0, 'rot': [0, 0, 0]},
-    'book_l': {'bone': 'hand_l', 'offset': [-0.02, 0.08, 0.03], 'grip': 0.0, 'rot': [0, 0, 0]},
+    'book_r': {'bone': 'hand_r', 'offset': [0.10, -0.09, 0.02], 'grip': 0.0, 'rot': [-26, 0, 10]},
+    'book_l': {'bone': 'hand_l', 'offset': [0.10, -0.09, -0.02], 'grip': 0.0, 'rot': [-26, 0, -10]},
     'basket_r': {'bone': 'hand_r', 'offset': [0.0, 0.08, -0.18], 'grip': 0.0, 'rot': [0, 0, 0]},
     'basket_l': {'bone': 'hand_l', 'offset': [0.0, 0.08, -0.18], 'grip': 0.0, 'rot': [0, 0, 0]},
 }
