@@ -1077,12 +1077,8 @@ def _mirror_side_pose(pose_dict, side):
             continue
         bname = f'{k}_{side}'
         if side == 'r':
-            if k.startswith(('thumb_', 'index_', 'fingers_')):
-                # 手指局部轴为 X=前(+X), Y=上(+Z), Z=右(-Y)；对 Y=0 对称面做镜像反射：rx, ry 反号，rz 同号
-                out[bname] = [-rx, -ry, rz]
-            else:
-                # 手臂/腿部左右镜像：绕 X 俯仰同号，绕 Y/Z 偏转反号
-                out[bname] = [rx, -ry, -rz]
+            # 左右镜像：绕 X 俯仰同号，绕 Y/Z 偏转反号
+            out[bname] = [rx, -ry, -rz]
         else:
             out[bname] = [rx, ry, rz]
     return out
@@ -1273,9 +1269,9 @@ BUILTIN_HAND_POSES = {
         'fingers_01': [48, 0, 0], 'fingers_02': [42, 0, 0],
     },
     'grip': {
-        'thumb_01': [34, -66, 0], 'thumb_02': [22, -56, 0],
-        'index_01': [82, 0, 0], 'index_02': [88, 0, 0],
-        'fingers_01': [86, 0, 0], 'fingers_02': [92, 0, 0],
+        'thumb_01': [30, -58, 0], 'thumb_02': [18, -46, 0],
+        'index_01': [68, 0, 0], 'index_02': [76, 0, 0],
+        'fingers_01': [72, 0, 0], 'fingers_02': [80, 0, 0],
     },
     'fist': {
         'thumb_01': [30, -68, 0], 'thumb_02': [18, -56, 0],
@@ -1291,11 +1287,11 @@ BUILTIN_HAND_POSES = {
 
 # 标准可复用道具手部抓握挂点预设（匹配 build-props.py 兵器沿 +Z 伸出、握心 z≈0.18m 标准）
 ATTACH_PRESETS = {
-    'blade_low_r': {'bone': 'hand_r', 'offset': [0.015, 0.035, -0.022], 'grip': 0.16, 'rot': [84, -18, 0]},
-    'blade_low_l': {'bone': 'hand_l', 'offset': [0.015, 0.035, 0.022], 'grip': 0.16, 'rot': [84, 18, 0]},
-    'blade_ready_r': {'bone': 'hand_r', 'offset': [0.0, 0.055, -0.02], 'grip': 0.16, 'rot': [76, -6, 0]},
-    'blade_ready_l': {'bone': 'hand_l', 'offset': [0.0, 0.055, -0.02], 'grip': 0.16, 'rot': [76, 6, 0]},
-    'blade_reverse_r': {'bone': 'hand_r', 'offset': [0.0, 0.055, -0.02], 'grip': 0.16, 'rot': [-72, -6, 0]},
+    'blade_low_r': {'bone': 'hand_r', 'offset': [0.0, -0.080, 0.052], 'grip': 0.17, 'rot': [82, -16, 0]},
+    'blade_low_l': {'bone': 'hand_l', 'offset': [0.0, -0.080, -0.052], 'grip': 0.17, 'rot': [82, 16, 0]},
+    'blade_ready_r': {'bone': 'hand_r', 'offset': [0.0, -0.075, 0.032], 'grip': 0.17, 'rot': [70, -8, 0]},
+    'blade_ready_l': {'bone': 'hand_l', 'offset': [0.0, -0.075, -0.032], 'grip': 0.17, 'rot': [70, 8, 0]},
+    'blade_reverse_r': {'bone': 'hand_r', 'offset': [0.0, -0.075, 0.032], 'grip': 0.17, 'rot': [-72, -6, 0]},
     'book_r': {'bone': 'hand_r', 'offset': [0.02, 0.08, 0.03], 'grip': 0.0, 'rot': [0, 0, 0]},
     'book_l': {'bone': 'hand_l', 'offset': [-0.02, 0.08, 0.03], 'grip': 0.0, 'rot': [0, 0, 0]},
     'basket_r': {'bone': 'hand_r', 'offset': [0.0, 0.08, -0.18], 'grip': 0.0, 'rot': [0, 0, 0]},
@@ -2458,9 +2454,11 @@ def stage_props(shot, props, ctx, prefs, start, end, marks, index, roots=None):
             grip = float(attach.get('grip', 0.0))
             local_m = Matrix.Translation(off) @ Euler(arot, 'XYZ').to_matrix().to_4x4() @ Matrix.Translation((0.0, 0.0, -grip))
             hand_w = arm.matrix_world @ pb.matrix
+            # 剥离角色骨架的身高缩放，确保附着道具严格保持 1:1 真实米制尺寸（避免刀柄被放大 1.8x 导致穿模）
+            hand_w_rigid = Matrix.Translation(hand_w.to_translation()) @ hand_w.to_quaternion().to_matrix().to_4x4()
             root.parent = actor_root
             root.matrix_parent_inverse = actor_root.matrix_world.inverted()
-            root.matrix_world = hand_w @ local_m
+            root.matrix_world = hand_w_rigid @ local_m
         else:
             root.location = resolve_point(prop['at'], marks, index, f"{shot['id']} {prop['id']} at")
             if 'rot' in prop:
