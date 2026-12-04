@@ -1475,7 +1475,82 @@ function resolveShotPropsInfo(shot) {
   return (Array.isArray(shot.propIds) ? shot.propIds : [])
     .map((pid) => props.find((p) => p.id === pid || p.name === pid))
     .filter(Boolean)
-    .map((p) => ({ propId: p.id, label: p.name, hasImg: Boolean(String(p.refImageUrl || '').trim()) }));
+    .map((p) => ({
+      propId: p.id,
+      label: p.name,
+      aliases: Array.isArray(p.aliases) ? p.aliases : [],
+      hasImg: Boolean(String(p.refImageUrl || '').trim()),
+    }));
+}
+
+function escapeRegExp(str) {
+  return String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function formatVisualWithHighlights(rawText, { sceneInfo, charInfos = [], propInfos = [] } = {}) {
+  const text = String(rawText || '').trim();
+  if (!text) return '—';
+
+  const tokenMap = new Map();
+  const addToken = (word, kind, title) => {
+    const clean = String(word || '').trim();
+    if (clean.length < 2) return;
+    if (!tokenMap.has(clean)) tokenMap.set(clean, { kind, title });
+  };
+
+  // 1. 道具优先（绑定道具名 + 别名，再补项目道具全名）
+  for (const p of propInfos) {
+    addToken(p.label, 'prop', `道具：${p.label}`);
+    for (const alias of p.aliases || []) addToken(alias, 'prop', `道具：${p.label}`);
+  }
+  for (const p of state.bundle?.props || []) {
+    addToken(p?.name, 'prop', `道具：${p.name}`);
+  }
+
+  // 2. 场景名（本镜绑定场景 + 项目场景表，拆分 "/" 子名）
+  const addSceneTokens = (name) => {
+    const full = String(name || '').trim();
+    if (!full) return;
+    addToken(full, 'loc', `场景：${full}`);
+    for (const part of full.split(/[\/·（）()]/u)) {
+      addToken(part, 'loc', `场景：${full}`);
+    }
+  };
+  if (sceneInfo?.label) addSceneTokens(sceneInfo.label);
+  for (const sc of state.bundle?.scenes || []) addSceneTokens(sc?.name);
+
+  // 3. 角色名（本镜绑定角色）
+  for (const c of charInfos) {
+    addToken(c.label, 'char', `角色：${c.label}`);
+  }
+
+  const tokens = [...tokenMap.keys()].sort((a, b) => b.length - a.length);
+  const re = tokens.length ? new RegExp(tokens.map(escapeRegExp).join('|'), 'gu') : null;
+  const highlightSegment = (segment) => {
+    if (!re || !segment) return esc(segment);
+    let out = '';
+    let last = 0;
+    re.lastIndex = 0;
+    let m;
+    while ((m = re.exec(segment)) !== null) {
+      if (m.index > last) out += esc(segment.slice(last, m.index));
+      const matched = m[0];
+      const meta = tokenMap.get(matched);
+      out += `<mark class="drama-hl drama-hl-${meta.kind}" title="${esc(meta.title)}">${esc(matched)}</mark>`;
+      last = m.index + matched.length;
+    }
+    if (last < segment.length) out += esc(segment.slice(last));
+    return out;
+  };
+
+  // 将末尾【白模指定：…】独立展示为低干扰标签行，内部同样高亮角色与道具
+  const wmMatch = text.match(/^(.*?)(\s*【(?:场景：[^｜】]*｜)?白模(?:颜色)?指定：[^】]*】)\s*$/su);
+  if (wmMatch) {
+    const bodyHtml = highlightSegment(wmMatch[1].trim());
+    const wmTagHtml = highlightSegment(wmMatch[2].trim());
+    return `${bodyHtml}<div class="drama-hl-wm">${wmTagHtml}</div>`;
+  }
+  return highlightSegment(text);
 }
 
 function formatClock(sec) {
@@ -1892,7 +1967,7 @@ function renderStoryboardStage() {
         ${propInfos.length ? `<div class="drama-sb-tags">${propInfos.map((p) => `<button type="button" class="drama-chip drama-chip-prop drama-chip-link${p.hasImg ? '' : ' is-missing'}" data-jump-prop="${esc(p.propId)}" title="道具 ${esc(p.label)}${p.hasImg ? '' : '（缺参考图）'}">${esc(p.label)}</button>`).join('')}</div>` : ''}
         ${!sceneInfo && !charInfos.length && !propInfos.length ? '<span class="drama-muted">—</span>' : ''}
       </td>
-      <td class="col-visual"><div class="drama-sb-visual">${esc(sh.visual || '—')}</div></td>
+      <td class="col-visual"><div class="drama-sb-visual">${formatVisualWithHighlights(sh.visual, { sceneInfo, charInfos, propInfos })}</div></td>
       <td class="col-audio">
         <div class="drama-sb-audio-box">
           ${audioHtml}

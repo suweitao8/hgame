@@ -3605,6 +3605,32 @@ button { color: inherit; }
   line-height: 1.6;
   color: var(--text);
 }
+.drama-hl {
+  padding: 0 4px;
+  border-radius: 3px;
+  font-weight: 500;
+}
+.drama-hl-loc {
+  background: rgba(121, 168, 150, .18);
+  color: #bce4d3;
+  box-shadow: inset 0 -1px 0 rgba(121, 168, 150, .48);
+}
+.drama-hl-prop {
+  background: rgba(196, 181, 253, .16);
+  color: #dccfff;
+  box-shadow: inset 0 -1px 0 rgba(196, 181, 253, .48);
+}
+.drama-hl-char {
+  background: rgba(242, 201, 125, .13);
+  color: #f4dca6;
+  box-shadow: inset 0 -1px 0 rgba(242, 201, 125, .36);
+}
+.drama-hl-wm {
+  margin-top: 5px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--muted, #9aa69a);
+}
 .drama-cell-wide { min-width: 210px; }
 .drama-input-xs, .drama-select-xs, .drama-textarea-xs {
   width: 100%;
