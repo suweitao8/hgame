@@ -343,7 +343,10 @@ async function prepareStagePropsModels(projectPath, stagingData) {
     const resolved = resolvePropModelFile(projectPath, prop.model);
     if (!resolved || !resolved.toLowerCase().endsWith('.glb')) continue;
     const rawBuf = fs.readFileSync(resolved);
-    if (!rawBuf.includes('EXT_meshopt_compression')) continue;
+    if (!rawBuf.includes('EXT_meshopt_compression')) {
+      prop.model = resolved;
+      continue;
+    }
     const st = fs.statSync(resolved);
     const key = crypto.createHash('sha1').update(`${resolved}|${st.mtimeMs}|${st.size}`).digest('hex').slice(0, 16);
     const cachedGlb = path.join(cacheDir, `${key}.glb`);
