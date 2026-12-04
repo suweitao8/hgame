@@ -294,6 +294,24 @@ async function cmdAudit(args) {
       fragmentLineShots: shots.filter((s) => s.audioType !== 'silent' && /[，,、；;：:—]$/u.test(String(s.dialogue || '').trim())).map((s) => s.id),
       longLineShots: shots.filter((s) => s.audioType !== 'silent' && spokenCharCount(s.dialogue) > 20).map((s) => s.id),
     };
+    const ensembleIds = new Set(chars.filter((c) => /^群像[·:：]/.test(String(c.role || c.name || ''))).map((c) => c.id));
+    const vagueGroupShots = [];
+    const unboundCharMentions = [];
+    for (const s of shots) {
+      const visualText = String(s.visual || '');
+      const boundIds = new Set((s.characterIds || []).map((b) => (typeof b === 'string' ? b : b?.characterId)).filter(Boolean));
+      const hasEnsemble = [...boundIds].some((id) => ensembleIds.has(id));
+      const visibleText = visualText.replace(/(?:[^，。；;！!]*(?:已离开|已走)|(?:画外|不在画内|未入画|画外音)[^，。；;！!]*)/gu, '');
+      if (!hasEnsemble && /[两三四五六七八九十\d]+[位名个]\s*(?:现代)?(?:男女)?同事|同事们|几(?:位|名|个)同事/u.test(visibleText) && boundIds.size < 4) {
+        vagueGroupShots.push(s.id);
+      }
+      const missingChars = [];
+      for (const c of chars) {
+        if (!c.name || boundIds.has(c.id)) continue;
+        if (visibleText.includes(c.name)) missingChars.push(c.id);
+      }
+      if (missingChars.length) unboundCharMentions.push({ shotId: s.id, missingChars });
+    }
 
     const vp = await getVoicePreview({ projectDir: dir, slug: args.slug, chapterId: Number(args.chapter), project: proj, characters: chars, storyboard: sb });
     report.chapter = {
@@ -310,6 +328,8 @@ async function cmdAudit(args) {
       missingMotionRule,
       speechCheck,
       speechScriptRisk,
+      vagueGroupShots,
+      unboundCharMentions,
       speechBudget,
       voicePreview: {
         exists: Boolean(vp),

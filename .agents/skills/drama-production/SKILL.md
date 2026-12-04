@@ -51,6 +51,9 @@ description: WebAsset 漫剧项目管理工作区（#drama）端到端制作管�
      2. 若有新增或改字分镜，按 `aistudio-drama-tts` 补录或重映射 WAV 至全员 `ready: true`；
      3. 立即执行 `render-preview.py` 重渲整章，并用 `publish-preview.mjs` 发布到 WebAsset；
      4. 用 `drama-ops.mjs audit --slug <slug> --chapter <n>` 确认 `voicePreview.upToDate === true`（`previewSyncRequired === false`），保证页面「▶ 章节预览」与全部「▶ 场景预览」立即可播。
+9. **多人同框必须逐名绑定 `characterIds` 与全员定妆参考，严禁模糊统称**
+   - 分镜 `visual` **严禁**只写「六位同事」「几位」「众人」等模糊人数统称而不写明具体人物与穿着；只要画面中有有名有姓的固定角色，必须全部绑定进 `shot.characterIds` 并在 `visual` 逐一写清姓名、位置与穿搭（画外未入画人物不要塞进可见景别描述中误导生图）。
+   - 若同框人数 > 3 名导致触发 Codex 5 张参考图上限，必须将多余角色定妆六视图用 `ffmpeg vstack` / `xstack` 拼成 1–2 张多角色拼图（例如男/女同事拼图），与紧邻同框前镜和白模一起作为 `--ref` 传入，确保**每位入画角色均有像素级定妆参考**（`drama-ops.mjs audit` 的 `vagueGroupShots` / `unboundCharMentions` 必须全空）。
 
 ## 二、6 步标准作业流
 

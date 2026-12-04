@@ -10,10 +10,35 @@
 //   chars 覆盖只影响提示词与参考图（保留该镜原有的造型绑定），不改分镜数据。
 import fs from 'node:fs';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { composeShotPrompt } from '../../../../webasset/lib/drama-server.mjs';
 import { auditShotContinuity, sceneGenerationOrder, shotContinuityText } from '../../../../webasset/lib/drama-shot-continuity.mjs';
+
+const FFMPEG_BIN = process.env.HGAME_FFMPEG || 'ffmpeg';
+
+function packCharContactSheet(files, outFile) {
+  if (files.length <= 1) return files[0] || '';
+  const args = ['-y', '-v', 'error'];
+  for (const f of files) args.push('-i', f);
+  const filters = files.map((_, i) => `[${i}:v]scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2:color=#3a3a3a[s${i}]`);
+  const inputs = files.map((_, i) => `[s${i}]`).join('');
+  if (files.length <= 3) {
+    filters.push(`${inputs}vstack=inputs=${files.length}[v]`);
+  } else {
+    const rows = Math.ceil(files.length / 2);
+    const cellW = 960;
+    const cellH = 540;
+    const small = files.map((_, i) => `[${i}:v]scale=${cellW}:${cellH}:force_original_aspect_ratio=decrease,pad=${cellW}:${cellH}:(ow-iw)/2:(oh-ih)/2:color=#3a3a3a[g${i}]`);
+    const layout = files.map((_, i) => `${(i % 2) * cellW}_${Math.floor(i / 2) * cellH}`).join('|');
+    filters.length = 0;
+    filters.push(...small, `${files.map((_, i) => `[g${i}]`).join('')}xstack=inputs=${files.length}:layout=${layout}:fill=#3a3a3a[v]`);
+  }
+  args.push('-filter_complex', filters.join(';'), '-map', '[v]', '-frames:v', '1', outFile);
+  execFileSync(FFMPEG_BIN, args, { stdio: 'pipe', windowsHide: true });
+  return outFile;
+}
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(SCRIPT_DIR, '../../../..');
@@ -197,9 +222,16 @@ for (const shot of shotList.filter((s) => !only || only.has(s.id))) {
   if (master) groups.master.push(master.file);
   if (anchor) groups.anchor.push(anchor.file);
   if (identity) groups.identity.push(identity.file);
+  const charEntries = [];
+  const charSeen = new Set();
   for (const b of bindings) {
     const file = toFile(variantRef(b.characterId, b.variantId));
-    if (file) groups.char.push(file); else warnings.push(`${shot.id}: no ref for ${b.characterId}`);
+    if (!file) { warnings.push(`${shot.id}: no ref for ${b.characterId}`); continue; }
+    if (charSeen.has(file)) continue;
+    charSeen.add(file);
+    const ch = characters.find((c) => c.id === b.characterId);
+    charEntries.push({ file, name: ch?.name || b.characterId });
+    groups.char.push(file);
   }
   if (!ov.noSceneRef) {
     const file = toFile(run.state?.refImageUrl);
@@ -210,6 +242,42 @@ for (const shot of shotList.filter((s) => !only || only.has(s.id))) {
     if (file) groups.prop.push(file); else warnings.push(`${shot.id}: prop ${pid} has no ref image`);
   }
   for (const ref of ov.refs || []) groups.extra.push(path.resolve(ref));
+
+  // If bound characters would overflow the 5-image limit, pack secondary/group character six-views
+  // into 1-2 composite sheets so every visible character retains pixel reference.
+  const preCharKeys = run.plan ? ['geometry', 'master', 'anchor'] : ['geometry', 'anchor', 'identity'];
+  const preCharUsed = new Set(preCharKeys.flatMap((k) => groups[k])).size;
+  const charBudget = Math.max(1, 5 - preCharUsed);
+  if (groups.char.length > charBudget && charEntries.length > 1) {
+    try {
+      const packed = [];
+      const notes = [];
+      if (charBudget >= 2) {
+        packed.push(charEntries[0].file);
+        const rest = charEntries.slice(1);
+        const packs = charBudget >= 3 && rest.length > 3 ? 2 : 1;
+        const perPack = Math.ceil(rest.length / packs);
+        for (let p = 0; p < packs; p += 1) {
+          const slice = rest.slice(p * perPack, (p + 1) * perPack);
+          if (!slice.length) continue;
+          const outPack = path.join(workDir, `${shot.id}-chars-pack-${p + 1}.png`);
+          packCharContactSheet(slice.map((x) => x.file), outPack);
+          packed.push(outPack);
+          notes.push(`${slice.map((x) => x.name).join('、')}`);
+        }
+      } else {
+        const outPack = path.join(workDir, `${shot.id}-chars-pack-1.png`);
+        packCharContactSheet(charEntries.map((x) => x.file), outPack);
+        packed.push(outPack);
+        notes.push(charEntries.map((x) => x.name).join('、'));
+      }
+      groups.char = packed;
+      prompt += `；角色定妆拼图包含：${notes.join('；')}，入画每位角色的脸型发型与服装均须严格对应拼图中的定妆六视图`;
+    } catch (err) {
+      warnings.push(`${shot.id}: failed to pack multi-char sheet (${err.message})`);
+    }
+  }
+
   const refs = [];
   const seen = new Set();
   const priority = run.plan
