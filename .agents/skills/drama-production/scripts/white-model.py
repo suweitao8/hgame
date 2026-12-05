@@ -848,7 +848,7 @@ def validate_layout_geometry(objects):
     roof_like = [
         o for o in objects
         if o.get('type') in ('roof', 'chinese_roof')
-        or (o.get('type') == 'ramp' and o.get('bounds', {}).get('min', [0, 0, 0])[2] >= 2.0)
+        or (o.get('type') == 'ramp' and o.get('mat') != 'cloth' and o.get('bounds', {}).get('min', [0, 0, 0])[2] >= 2.0)
     ]
     buildings_and_roofs = [
         o for o in objects
@@ -873,7 +873,7 @@ def validate_layout_geometry(objects):
             if s['id'] == r['id'] or not s.get('bounds'):
                 continue
             sb = s['bounds']
-            if abs(rb['min'][2] - sb['max'][2]) <= 1.5 and xy_overlap(rb, sb) / r_area >= 0.22:
+            if abs(rb['min'][2] - sb['max'][2]) <= 1.5 and (xy_overlap(rb, sb) / r_area >= 0.22 or (s.get('type') in ('box', 'cyl') and xy_overlap(rb, sb) >= 0.8)):
                 supported = True
                 break
         if not supported:
