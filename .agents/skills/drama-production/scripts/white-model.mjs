@@ -123,7 +123,8 @@ async function registerWhiteModel({ slug, dir, sceneId, states }) {
   }
   const scenesPath = path.join(dir, 'scenes.json');
   const scenes = readJson(scenesPath);
-  const url = mediaUrl(slug, dir, path.join(target, 'overview.png'));
+  const previewFile = fs.existsSync(path.join(target, 'view-ref.png')) ? 'view-ref.png' : 'overview.png';
+  const url = mediaUrl(slug, dir, path.join(target, previewFile));
   for (const stateId of states) {
     const { state } = findState(scenes, sceneId, stateId);
     if (state.id !== stateId) fail(`Scene state not found: ${sceneId}:${stateId}`);

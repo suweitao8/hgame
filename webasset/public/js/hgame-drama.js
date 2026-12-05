@@ -1664,11 +1664,12 @@ function formatClock(sec) {
 
 let activeLightboxCleanup = null;
 let lightboxPlaybackRate = 2;
+const PAGE_LOAD_BUST = String(Date.now());
 
 function mediaBust(url) {
   if (!url) return '';
-  const v = state.storyboard?.updatedAt;
-  if (!v || !String(url).startsWith('/files/') || String(url).includes('?')) return url;
+  if (!String(url).startsWith('/files/') || String(url).includes('?')) return url;
+  const v = state.storyboard?.updatedAt ? `${state.storyboard.updatedAt}-${PAGE_LOAD_BUST}` : PAGE_LOAD_BUST;
   return `${url}?v=${encodeURIComponent(v)}`;
 }
 
