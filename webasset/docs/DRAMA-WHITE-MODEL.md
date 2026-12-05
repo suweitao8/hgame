@@ -198,6 +198,8 @@ node .agents/skills/drama-production/scripts/white-model.mjs pose-check --stagin
 node .agents/skills/drama-production/scripts/white-model.mjs pose-save --staging <staging.json> --shot S04-01B --actor CHAR_01 --name kneel_right --layer full --label "单膝跪地"
 # 校验全项目角色身高体型标准与全章 staging 跨分镜一致性
 node .agents/skills/drama-production/scripts/white-model.mjs audit-cast --slug <slug> --chapter 1 --strict
+# 一站式全章五维白模门禁（缺失/过期/越轴/姿势红线/构图漂移/道具悬空/边缘裁切汇总）
+node .agents/skills/drama-production/scripts/white-model.mjs audit-chapter --slug <slug> --chapter 1 --strict
 # 摆位文件在约定位置时不用 --staging；出图到 media/white-model/<章三位>/<name>/（已存在则自动 -v2、-v3），不动分镜
 node .agents/skills/drama-production/scripts/white-model.mjs stage --slug <slug> --chapter 1 --run S01-01
 node .agents/skills/drama-production/scripts/white-model.mjs stage --slug <slug> --chapter 1 --run S01-01 --guides  # 额外输出三分线+中心十字参考图 *_guides.png（不污染正式白模图），并校验每镜 composition 声明

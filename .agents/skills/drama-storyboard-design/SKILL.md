@@ -91,5 +91,5 @@ description: WebAsset 漫剧电影级分镜与 3D 白模 Blocking 设计专项�
 - **四阶段硬门禁（阶段 B/C 只锁结构与 Blocking，未经用户确认全场景白模图，严禁进入阶段 D 批量出 AI 首帧）**：
   1. **阶段 A — 脚本**：`drama-ops.mjs check-framing`（`issueCount === 0`）与 `check-events` 全绿。
   2. **阶段 B — 地编**：`white-model.mjs build` 后核对 `overview.png` / `plan.png` 尺度、`lights` 光位与 50% 叠图重合。
-  3. **阶段 C — 摆位（Blocking Sign-Off）**：`white-model.mjs audit-cast --strict` 通过；`white-model.mjs stage` 零越轴、零道具 `shape` 退化、零灰阶/撞色；**必须放大看白模图（不只扫缩略联络表）逐镜复检 5 项红线**（① 景别裁切 + 三分防穿头；② 四维姿势与体型常识成立；③ 手部/握持零穿模、道具人体工学合理；④ 道具清晰且与上镜状态连续；⑤ 光向、轴线与运动方向一致；**凡改过场景白模必重渲并重检该场景下每条分镜**）→ **汇总全场景白模图交用户确认**。
+  3. **阶段 C — 摆位（Blocking Sign-Off）**：`white-model.mjs audit-cast --strict` 通过；`white-model.mjs stage ... --guides` 自动跑通 **五维白模门禁**（① 轴线/可见性/同镜不撞色；② 人形姿势红线 `BUTT_TILT`/`BENCH_SLUMP`/`THIGH_Y_TWIST`/`WRIST_TWIST`/`INVISIBLE_STOOL`/`FLOATING_KNEE`；③ 构图落点 `COMPOSITION_DRIFT` 与 `EDGE_SQUEEZE`/`HEAD_CLIPPED`；④ 未挂接道具防悬空 `PROP_FLOATING`；⑤ 跨镜身高与比例零漂移）；收尾跑 `white-model.mjs audit-chapter --slug <slug> --chapter <n> --strict` 汇总全章零遗漏，再**放大看白模图与 `*_guides.png` 三分网格**逐镜复检（**凡改过场景白模必重渲并重检该场景下每条分镜**）→ **汇总全场景白模图交用户确认**。
   4. **阶段 D — 首帧**：`drama-ops.mjs check-comic` 生成「白模 | 首帧」对照表，逐镜核对人数、站位（图文白模双锁）、景别、OTS 对称性与光影连贯，不通过立即重出。

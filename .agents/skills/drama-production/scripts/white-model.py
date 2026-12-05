@@ -3199,6 +3199,83 @@ def check_shot_composition(shot, rows):
     return ctype, issues
 
 
+def audit_shot_quality(shot, roots, placed, base, rows, scene, start):
+    """每镜自动四维体检：人形姿势红线 + 道具悬空/无支撑 + 边缘挤压与顶头裁切。"""
+    issues = []
+    scene.frame_set(start)
+    bpy.context.view_layer.update()
+
+    # 1. 全镜人形姿势体检（复用 audit_humanoid_pose）
+    actor_xy = []
+    for root, member, objs in roots:
+        actor = member['actor']
+        wb = world_bounds(objs)
+        actor_xy.append(((wb['min'][0] + wb['max'][0]) * 0.5, (wb['min'][1] + wb['max'][1]) * 0.5, wb['min'][2], wb['max'][2]))
+        if root.get('wm_template', 'humanoid') != 'humanoid':
+            continue
+        arm = next((o for o in objs if o.type == 'ARMATURE'), None)
+        meshes = [o for o in objs if o.type == 'MESH']
+        if not arm or not meshes:
+            continue
+        pose_base = str(member.get('poseBase') or '').strip().lower()
+        res = audit_humanoid_pose(arm, meshes, ground_z=float(root.location.z))
+        for w in res.get('warnings', []):
+            if pose_base == 'sit_ledge_dangle' and w.startswith('INVISIBLE_STOOL'):
+                continue
+            issues.append(f"{actor} 姿势告警: {w}")
+
+    # 2. 道具悬空/无支撑体检（未挂接且未标 floating:true 的道具）
+    base_objs = base.get('objects') if isinstance(base, dict) else []
+    if isinstance(base_objs, dict):
+        base_objs = list(base_objs.values())
+    for root, prop in placed:
+        if prop.get('attach') or prop.get('floating') or str(prop.get('shape') or '').lower() in ('sphere', 'orb', 'ball'):
+            continue
+        p_objs = [o for o in [root, *root.children_recursive] if o.type == 'MESH']
+        if not p_objs:
+            continue
+        wb = world_bounds(p_objs)
+        min_z = wb['min'][2]
+        if min_z <= 0.08:
+            continue
+        cx = (wb['min'][0] + wb['max'][0]) * 0.5
+        cy = (wb['min'][1] + wb['max'][1]) * 0.5
+        supported = False
+        # 2a. 检查场景构件顶面支撑
+        for bo in (base_objs or []):
+            b = bo.get('bounds') if isinstance(bo, dict) else None
+            if not b or not b.get('min') or not b.get('max'):
+                continue
+            bmin, bmax = b['min'], b['max']
+            if abs(bmax[2] - min_z) <= 0.08 and (bmin[0] - 0.16) <= cx <= (bmax[0] + 0.16) and (bmin[1] - 0.16) <= cy <= (bmax[1] + 0.16):
+                supported = True
+                break
+        # 2b. 检查是否由 0.65m 内角色手持/托举（或落在另一道具顶面）
+        if not supported:
+            for ax, ay, amin_z, amax_z in actor_xy:
+                if math.hypot(cx - ax, cy - ay) <= 0.65 and (amin_z - 0.1) <= min_z <= (amax_z + 0.35):
+                    supported = True
+                    break
+        if not supported:
+            issues.append(f"PROP_FLOATING: {prop['id']} 底部 z={min_z:.2f}m（中心 [{cx:.2f}, {cy:.2f}]）悬空无支撑，请核对场景 objects.json 台面坐标或标记 floating:true")
+
+    # 3. 构图边缘挤压与头顶裁切体检
+    comp = shot.get('composition')
+    ctype = str(comp.get('type') if isinstance(comp, dict) else (comp or '')).strip().lower()
+    is_ots = ctype in ('ots_l', 'ots_r')
+    lens = float((shot.get('camera') or {}).get('lens', 35.0))
+    if not shot.get('allowEdge'):
+        for r in rows:
+            if not r.get('inFrame') or not str(r.get('id', '')).startswith('CHAR_'):
+                continue
+            rx, ry = float(r.get('x', 0.5)), float(r.get('y', 0.5))
+            if not is_ots and (rx < 0.13 or rx > 0.87):
+                issues.append(f"EDGE_SQUEEZE: {r['id']} 过于贴近画框边缘 (x={rx:.2f}，安全区 0.13~0.87)")
+            if lens < 80.0 and ry > 0.96:
+                issues.append(f"HEAD_CLIPPED: {r['id']} 头部紧贴/裁出顶框 (y={ry:.2f}，须留 Headroom)")
+    return issues
+
+
 def check_cross_shot_consistency(report):
     """核对跨分镜同角色身高与同一姿势下实际渲染高度的一致性，并输出基准比例。"""
     seen = {}
@@ -3276,7 +3353,8 @@ def cmd_stage(args):
         actor_metrics, actor_issues = measure_shot_actors(roots, scene, start, end)
         rows, issues = check_visibility(shot, cam, roots, placed, scene, bpy.context.evaluated_depsgraph_get())
         comp_type, comp_issues = check_shot_composition(shot, rows)
-        issues = issues + actor_issues + comp_issues
+        quality_issues = audit_shot_quality(shot, roots, placed, base, rows, scene, start)
+        issues = issues + actor_issues + comp_issues + quality_issues
         report.append({'id': shot['id'], 'frames': frames, 'start': start, 'end': end, 'lens': float(spec.get('lens', 35.0)),
                        'position': [round(v, 3) for v in cam.matrix_world.translation], 'look': [round(v, 3) for v in look], 'at': [round(v, 3) for v in at],
                        'size': (shot.get('frame') or {}).get('size'), 'composition': comp_type, 'moving': bool(spec.get('move')),

@@ -1047,6 +1047,73 @@ function cmdPoseCheck(flags) {
   if (flags.strict && (report.warnings || []).length) process.exit(1);
 }
 
+// ---------- 全章白模一站式五维门禁审计（audit-chapter） ----------
+function cmdAuditChapter(flags) {
+  const dir = projectDir(flags.slug);
+  if (!flags.chapter) fail('audit-chapter requires --chapter <n>');
+  const chapter = padChapter(flags.chapter);
+  const boardPath = path.join(dir, 'storyboards', `${chapter}.json`);
+  if (!fs.existsSync(boardPath)) fail(`Storyboard file not found: ${boardPath}`);
+  const scenes = readJson(path.join(dir, 'scenes.json'));
+  const hashByState = new Map();
+  for (const sc of scenes) {
+    for (const st of sc.states || [{ id: 's_default' }]) {
+      const file = st.whiteModelFile ? path.join(dir, 'media', st.whiteModelFile.split('/media/')[1]) : '';
+      const objPath = file ? path.join(path.dirname(file), 'objects.json') : '';
+      if (objPath && fs.existsSync(objPath)) {
+        hashByState.set(`${sc.id}:${st.id}`, readJson(objPath).layoutHash || '');
+      }
+    }
+  }
+  const board = readJson(boardPath);
+  const shots = board.shots || [];
+  const issuesByShot = {};
+  const checkCache = new Map();
+  for (const s of shots) {
+    const shotIssues = [];
+    if (!s.whiteModelUrl) {
+      shotIssues.push('MISSING_WHITE_MODEL: 未登记白模图');
+    } else {
+      const rel = s.whiteModelUrl.split('/media/')[1];
+      const pngPath = rel ? path.join(dir, 'media', rel) : '';
+      if (!pngPath || !fs.existsSync(pngPath)) {
+        shotIssues.push(`MISSING_FILE: ${s.whiteModelUrl}`);
+      } else {
+        const chkPath = path.join(path.dirname(pngPath), 'camera-check.json');
+        if (!fs.existsSync(chkPath)) {
+          shotIssues.push('MISSING_CAMERA_CHECK: 缺少 camera-check.json');
+        } else {
+          if (!checkCache.has(chkPath)) checkCache.set(chkPath, readJson(chkPath));
+          const chk = checkCache.get(chkPath);
+          const expectedHash = hashByState.get(s.sceneStateId);
+          if (expectedHash && chk.baseHash && chk.baseHash !== expectedHash) {
+            shotIssues.push('STALE_SCENE_BASE: 所属场景基础白模已更新，需重渲本镜');
+          }
+          const entry = (chk.shots || []).find((x) => x.id === s.id);
+          if (!entry) {
+            shotIssues.push('MISSING_SHOT_ENTRY: camera-check.json 中缺少本镜记录');
+          } else {
+            for (const iss of (entry.issues || [])) shotIssues.push(iss);
+          }
+        }
+      }
+    }
+    if (shotIssues.length) issuesByShot[s.id] = shotIssues;
+  }
+  const flaggedCount = Object.keys(issuesByShot).length;
+  const out = {
+    ok: flaggedCount === 0,
+    slug: flags.slug,
+    chapter,
+    totalShots: shots.length,
+    cleanShots: shots.length - flaggedCount,
+    flaggedShots: flaggedCount,
+    issuesByShot,
+  };
+  console.log(JSON.stringify(out, null, 2));
+  if (flags.strict && flaggedCount > 0) process.exit(1);
+}
+
 const { values, positionals } = parseArgs({
   options: {
     slug: { type: 'string' }, scene: { type: 'string' }, state: { type: 'string' }, states: { type: 'string' }, layout: { type: 'string' },
@@ -1070,7 +1137,8 @@ else if (subcommand === 'sheet') cmdSheet(values);
 else if (subcommand === 'export') cmdExport(values);
 else if (subcommand === 'reframe') await cmdReframe(values);
 else if (subcommand === 'audit-cast') cmdAuditCast(values);
+else if (subcommand === 'audit-chapter') cmdAuditChapter(values);
 else if (subcommand === 'pose-list') cmdPoseList(values);
 else if (subcommand === 'pose-check') cmdPoseCheck(values);
 else if (subcommand === 'pose-save') cmdPoseSave(values);
-else fail('Unknown subcommand. Expected: build | register | export | stage | status | sheet | reframe | audit-cast | pose-list | pose-check | pose-save');
+else fail('Unknown subcommand. Expected: build | register | export | stage | status | sheet | reframe | audit-cast | audit-chapter | pose-list | pose-check | pose-save');
