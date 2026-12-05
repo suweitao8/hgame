@@ -832,11 +832,13 @@ function cmdAuditCast(flags) {
         ...shots.flatMap((s) => (s.cast || []).map((c) => c.actor)),
       ].filter(Boolean));
       for (const id of usedIds) {
-        const chRec = charById.get(id);
+        const baseEnsembleId = /_[1-9]$/.test(id) ? id.replace(/_[1-9]$/, '') : '';
+        const chRec = charById.get(id) || (baseEnsembleId && String(charById.get(baseEnsembleId)?.role || '').startsWith('群像') ? charById.get(baseEnsembleId) : null);
         if (!chRec) {
           issues.push(`${rel}: cast 引用了 characters.json 不存在的角色 ${id}`);
           continue;
         }
+        if (baseEnsembleId && chRec.id === baseEnsembleId) continue;
         const ov = staging.actors?.[id] || {};
         const vid = (() => {
           for (const s of shots) {

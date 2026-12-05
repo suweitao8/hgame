@@ -1126,6 +1126,34 @@ def export_glb(scene, out):
     return os.path.getsize(out)
 
 
+def export_staged_shot_glb(scene, out, frame):
+    """导出当前镜（frame）的摆位白模 GLB（仅含该镜可见的场景、已摆姿角色与道具），供 WebAsset 分镜页 3D 预览。"""
+    scene.frame_set(frame)
+    saved_vp = {}
+    for ob in scene.objects:
+        saved_vp[ob] = ob.hide_viewport
+        hide = ob.get('wm_hide')
+        hidden_in_shot = bool(hide and 'shot' in list(hide))
+        ob.hide_viewport = bool(ob.hide_render or hidden_in_shot)
+    for mat in bpy.data.materials:
+        if not mat.name.startswith('wm_'):
+            continue
+        mat.use_nodes = True
+        bsdf = mat.node_tree.nodes.get('Principled BSDF') if mat.node_tree else None
+        if bsdf:
+            bsdf.inputs['Base Color'].default_value = mat.diffuse_color
+            bsdf.inputs['Roughness'].default_value = mat.roughness
+    bpy.context.view_layer.update()
+    try:
+        bpy.ops.export_scene.gltf(filepath=out, export_format='GLB', use_visible=True, export_cameras=False, export_lights=False,
+                                  export_apply=True, export_animations=False, export_extras=True)
+    finally:
+        for ob, vp in saved_vp.items():
+            ob.hide_viewport = vp
+        bpy.context.view_layer.update()
+    return os.path.getsize(out)
+
+
 def cmd_export(args):
     """给已建好的 base.blend 补导出 base.glb（白模工具早于 3D 预览时建的目录用）。"""
     for key in ('blend', 'out'):
@@ -2987,6 +3015,7 @@ def cmd_stage(args):
     for entry in report:
         cam_ob = bpy.data.objects[entry['id']]
         render_to(scene, os.path.join(out, f"{entry['id']}.png"), cam_ob, entry['start'], overlay_ref=overlay_ref)
+        export_staged_shot_glb(scene, os.path.join(out, f"{entry['id']}.glb"), entry['start'])
         if render_video:
             frames_dir = os.path.join(out, '_frames', entry['id'])
             os.makedirs(frames_dir, exist_ok=True)

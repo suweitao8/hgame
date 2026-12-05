@@ -22,8 +22,17 @@ const disposeGltf = (root) => root?.traverse((node) => {
 
 // 机位：总览（Blender 总览相机）、layout 的验证机位（Blender 坐标），再加一个俯视（预览坐标，略带 5° 倾角，
 // 因为飞行模式的俯仰上限是 85°，正俯视会被拉回来）
-function buildViewpoints(meta, bounds, size, center) {
+function buildViewpoints(meta, bounds, size, center, shotId = '') {
   const points = [];
+  if (Array.isArray(meta.shots) && meta.shots.length) {
+    const ordered = shotId
+      ? [...meta.shots.filter((s) => s.id === shotId), ...meta.shots.filter((s) => s.id !== shotId)]
+      : meta.shots;
+    for (const s of ordered) {
+      const at = s.position || s.at;
+      if (at && s.look) points.push({ id: s.id, label: s.id === shotId ? `当前镜 ${s.id}` : s.id, at, look: s.look, lens: s.lens || 35 });
+    }
+  }
   const overview = meta.cameras?.overview;
   if (overview?.at && overview?.look) {
     points.push({ id: 'overview', label: '总览', at: overview.at, look: overview.look, lens: overview.lens || 32 });
@@ -47,7 +56,7 @@ function buildViewpoints(meta, bounds, size, center) {
   return points.map((v) => ({ ...v, pos: v.viewer ? new THREE.Vector3(...v.at) : toViewer(v.at), target: v.viewer ? new THREE.Vector3(...v.look) : toViewer(v.look) }));
 }
 
-export function createWhiteModelViewer(stage, { gltf, meta, onHud = null, onViewpoint = null } = {}) {
+export function createWhiteModelViewer(stage, { gltf, meta, shotId = '', onHud = null, onViewpoint = null } = {}) {
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -113,7 +122,7 @@ export function createWhiteModelViewer(stage, { gltf, meta, onHud = null, onView
   camera.far = Math.max(600, span * 6);
   orbit.maxDistance = Math.max(30, span * 3);
 
-  const viewpoints = buildViewpoints(meta, bounds, size, center);
+  const viewpoints = buildViewpoints(meta, bounds, size, center, shotId);
   let lens = viewpoints[0]?.lens || 35;
   let current = 0;
   let overheadShown = false;
@@ -211,7 +220,7 @@ export function createWhiteModelViewer(stage, { gltf, meta, onHud = null, onView
 
 // 放大层：点四周黑色区域或 Esc 关闭；控制条 = 相机模式、机位、焦距、复制机位、快捷键。
 // 同步返回关闭函数（页面把它当当前放大层登记，加载途中再点别的预览也能先关掉），GLB 在后台加载。
-export function openWhiteModelViewer({ glbUrl, metaUrl, label = '白模', opener = document.activeElement }) {
+export function openWhiteModelViewer({ glbUrl, fallbackGlbUrl = '', metaUrl, fallbackMetaUrl = '', shotId = '', label = '白模', opener = document.activeElement }) {
   const backdrop = document.createElement('div');
   backdrop.className = 'drama-preview-backdrop';
   backdrop.setAttribute('role', 'dialog');
@@ -287,7 +296,7 @@ export function openWhiteModelViewer({ glbUrl, metaUrl, label = '白模', opener
   document.addEventListener('keydown', onKey);
   fit();
   canvasHost.innerHTML = '<div class="drama-wm-status">加载白模…</div>';
-  void mountWhiteModel(live, { backdrop, stage, canvasHost, glbUrl, metaUrl });
+  void mountWhiteModel(live, { backdrop, stage, canvasHost, glbUrl, fallbackGlbUrl, metaUrl, fallbackMetaUrl, shotId });
   return cleanup;
 }
 
@@ -295,22 +304,31 @@ const setText = (el, text) => {
   if (el.textContent !== text) el.textContent = text;
 };
 
-// 加载 base.glb + objects.json，建视口并接上控制条；放大层在加载途中被关掉就直接释放资源
-async function mountWhiteModel(live, { backdrop, stage, canvasHost, glbUrl, metaUrl }) {
+// 加载 GLB + 元数据（objects.json 或 camera-check.json），支持逐镜 GLB 缺省时自动回退到场景 base.glb
+async function mountWhiteModel(live, { backdrop, stage, canvasHost, glbUrl, fallbackGlbUrl = '', metaUrl, fallbackMetaUrl = '', shotId = '' }) {
   let gltf;
-  let meta;
+  let meta = {};
+  const loader = new GLTFLoader();
+  loader.setMeshoptDecoder(MeshoptDecoder);
+  const fetchMeta = async (url) => {
+    if (!url) return {};
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`${url} ${res.status}`);
+    return res.json();
+  };
   try {
-    const loader = new GLTFLoader();
-    loader.setMeshoptDecoder(MeshoptDecoder);
-    [gltf, meta] = await Promise.all([
-      loader.loadAsync(glbUrl),
-      metaUrl
-        ? fetch(metaUrl).then((res) => {
-          if (!res.ok) throw new Error(`objects.json ${res.status}`);
-          return res.json();
-        })
-        : Promise.resolve({}),
-    ]);
+    try {
+      [gltf, meta] = await Promise.all([
+        loader.loadAsync(glbUrl),
+        fetchMeta(metaUrl).catch(() => ({})),
+      ]);
+    } catch (primaryErr) {
+      if (!fallbackGlbUrl || fallbackGlbUrl === glbUrl) throw primaryErr;
+      [gltf, meta] = await Promise.all([
+        loader.loadAsync(fallbackGlbUrl),
+        fetchMeta(fallbackMetaUrl).catch(() => ({})),
+      ]);
+    }
   } catch (err) {
     if (backdrop.isConnected) canvasHost.innerHTML = `<div class="drama-wm-status is-error">白模 3D 文件加载失败：${String(err.message || err)}</div>`;
     return;
@@ -353,6 +371,7 @@ async function mountWhiteModel(live, { backdrop, stage, canvasHost, glbUrl, meta
   const viewer = createWhiteModelViewer(canvasHost, {
     gltf,
     meta,
+    shotId,
     onHud: hud,
     onViewpoint: (index) => {
       viewSelect.value = String(index);
