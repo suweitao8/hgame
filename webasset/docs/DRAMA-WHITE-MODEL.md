@@ -84,7 +84,7 @@ node .agents/skills/drama-production/scripts/white-model.mjs export --slug <slug
 | `terrain` | `at`, `size`, `grid [rows(y)][cols(x)]`, `xs?`, `ys?`, `subdiv`, `smooth`, `z`, `amp` | 高度表（米，绝对 z）；`xs` / `ys` 给控制点绝对坐标（不等距），省略则等距。网格顶点落在控制点上，崖沿、路缘能精确成型。建好后登记高度函数供 `drape` 贴地 |
 | `path` | `points [[x,y,(z)]…]`, `w`, `z`（抬高）, `drape` | 带状路面 / 河道 / 标线 |
 | `fence` | `points`, `h`, `spacing`, `post`, `rails [离地高度…]`, `drape` | 护栏 / 篱笆 |
-| `tree` | `at`, `h`, `trunk`, `canopy [x,y,z]`, `pine`, `drape` | 单棵树 |
+| `tree` | `at`, `h`, `trunk`, `canopy [x,y,z]`, `pine`, `style`（`bent_pine`）, `lean [dx,dy]`, `fork`, `drape` | 单棵树；地标古松/崖松优先用 `style: "bent_pine"`（曲干 + 分叉主枝 + 扁平层叠松冠），替代生硬直立圆锥 |
 | `forest` | `at`, `size`, `count`, `seed`, `h [lo,hi]`, `gap`, `avoid [[x,y,r]…]`, `pine`, `drape` | 成片树木（按 seed 确定性撒点）；`avoid` 是不种树的空地（角色站位、机位处） |
 | `stairs` | `at`, `size [宽,进深]`, `steps`, `h`, `dir` | `at` = 第一级落脚边中点，向 `dir`（`+y/-y/+x/-x`）上升 |
 | `ramp` | `at`, `size`, `h`, `dir` | 楔形斜坡，`at` = 坡脚前缘中点 |
@@ -98,7 +98,7 @@ node .agents/skills/drama-production/scripts/white-model.mjs export --slug <slug
 1. 依据：场景状态的 `prompt` / `generationPrompt` / `lighting`、场景参考图（`refImageUrl`）；本章已用到该状态的，再对照 `continuityRuns[].layout` 与已出首帧。
 2. 尺度真实：门 0.9×2.0 m、桌高 0.75 m、栏杆 1.0–1.1 m、人高参照 1.7 m；总览图里 1 m 网格可用来核对。
 3. 空景无人物、无生物；反复出现且随镜头变化的物件（载具、随身道具）不进基础白模，摆位时作为 `props` 放入。
-4. 验收：`overview.png` 能一眼看懂空间关系，主体布景占满画面（缩成一角的大地形外景用 `overview.size` + `target` 重新取景）；`plan.png` 能核对尺寸与方位；用 `views` 出一张与场景参考图同机位的 `view-ref.png`（眼高 1.4–1.5 m，焦距取 `generationPrompt` 里的等效焦距），主体地标的位置关系要对得上参考图。
+4. 验收：在 `views` 中必填与 AI 场景参考图同机位的 `ref` 机位产出 `view-ref.png`（`register` 自动优先登记为场景 `whiteModelUrl`，场景页「3D 预览」默认亦落于此平视近景）；运行 `build` 须满足 `geometryWarnings === []`（零悬空屋顶、零陷地屋顶、零树穿屋檐），再与 AI 图做 50% 叠图并在场景页 3D 预览绕飞核查细节。
 5. 地形高度表的列数要与 `xs` 一致、行数与 `ys` 一致（错一位会把路面抬高几米）；路面带要比铺在上面的 `path` 略低。
 6. 棚灯下近掠射角的远山会发黑并透出白缝，朝向灯的大平面会发白：远景山、雾层只在验证视图里可见（`hide: ["overview", "plan"]`）或干脆不建，洞腔、岩肩这类大平面的明暗交给首帧。
 7. `overview.at` 硬写机位时别低于地面或水面（镜头钻到面片下面，整屏是它的背面）；大地形外景优先用 `overview.size` + `target` 取景。
