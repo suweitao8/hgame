@@ -67,18 +67,14 @@ description: WebAsset 漫剧电影级分镜与 3D 白模 Blocking 设计专项�
 
 ---
 
-## 四、Pose-to-Pose 白模姿势、手势与兵器铁律
+## 四、Pose-to-Pose 纯手摆骨骼、手势与道具人体工学铁律
 
-- **Blocking 即定型**：白模摆位是导演签字定型阶段而非草稿；坏姿势误差会在首帧与视频中放大，**严禁指望下游 AI 生图自己修顺**。
-- **四维姿势自检（每镜白模必查）**：
-  1. **剪影可读**：涂成纯黑剪影仍能一眼辨出朝向、双臂与兵器轮廓（臂/兵不与躯干重叠糊成一团）；
-  2. **动作线自然**：脊柱—骨盆—四肢呈清晰 C/S 张力与肩胯微拧，拒绝僵硬立正站桩；
-  3. **重心与贴地**：骨盆重心落在支撑面内（或失衡有力学方向），双脚平贴地面、零翘脚悬空；
-  4. **无骨架极限**：出现肩肘扭曲、手腕翻折或穿身时，必须在白模阶段换姿势或机位解决。
-- **兵器与手势分工**：
-  - **画平面展开**：持械时兵器须平行或斜展于画平面（完整展示柄、护手、刃、尖），**严禁垂直戳向屏幕深处**或藏于躯干后/横穿双腿。
-  - **手势与握点固定复用**：`handLPose` / `handRPose` 仅用 [hand-poses.json](../../../webasset/public/models/drama-rigs/hand-poses.json) 的 8 套 15 骨手势（`open` / `relax` / `palm_flat` / `cup` / `grip` / `fist` / `point` / `sword_finger`）；道具复用 `props.json` 的 `.glb` 与共轴 `attach.preset`，**严禁在 `attach.rot` 里掰歪刀柄**，刀向由 `upperarm`/`lowerarm`/`hand` 与 `yaw` 驱动。
-  - **全身底稿按镜微调**：[full-poses.json](../../../webasset/public/models/drama-rigs/full-poses.json) 35 套贴地动捕姿势仅作起手底稿，须按当前机位微调躯干与双臂（完整名称与 9 体型素体见 [DRAMA-WHITE-MODEL.md](../../../webasset/docs/DRAMA-WHITE-MODEL.md)）。
+- **Blocking 即定型 · 禁止盲套全身/手臂预设**：白模摆位是导演签字定型阶段，坏姿势误差会在首帧与视频中放大，**严禁指望下游 AI 生图自己修顺**。实测现成全身/手臂预设常带隐藏畸变（如 `mc_idle` 翘臀、`sitting` `-47°` 后仰、`raise` 拧腕、`mc_sword_charge` 趴地），因此**人形角色统一用 `pose: "custom"` + 按镜手写 `bones` 精确摆放躯干、骨盆、头颈、双臂与双腿**，仅 15 骨手指固定复用 [hand-poses.json](../../../webasset/public/models/drama-rigs/hand-poses.json)（`open` / `relax` / `palm_flat` / `cup` / `grip` / `fist` / `point` / `sword_finger`）。
+- **四维姿势与常识自检（每镜白模放大图必查）**：
+  1. **剪影可读 & 体型准确**：涂成纯黑剪影仍能辨出朝向、双臂与道具轮廓；核对成年/壮硕/女性/幼童体型与 `characters.json` 一致；
+  2. **动作线与自然手腕**：脊柱—骨盆—四肢呈自然 C/S 张力，无翘臀、无后仰瘫坐、无外翻扭腕；右臂 `upperarm_r` 负 Z 外展、正 Z 内收（严禁把持械手臂收到裆前/腹前）；
+  3. **真实贴地与坐蹲区分**：站立双脚贴地零悬空；草地坐姿须将双腿外展平收使臀部着地（防半空青蛙蹲）；跪/蹲须有真实膝/脚支撑；
+  4. **道具人体工学与形态**：看书须双手/右手胸前距脸 `35–40cm`、书面向眼倾 `35°–45°`（禁单手竖怼鼻尖）；持械须**画平面展开**（禁垂直戳向屏幕深处，道具复用 `props.json` 共轴 `attach.preset`，禁掰歪 `attach.rot`）；能量球/水珠/软麻袋必写 `shape: "sphere"`（禁退化方块）；扛/抱重物须贴身或上肩（禁浮在脸前）。
 
 ---
 
@@ -93,5 +89,5 @@ description: WebAsset 漫剧电影级分镜与 3D 白模 Blocking 设计专项�
 - **四阶段硬门禁（阶段 B/C 只锁结构与 Blocking，未经用户确认全场景白模图，严禁进入阶段 D 批量出 AI 首帧）**：
   1. **阶段 A — 脚本**：`drama-ops.mjs check-framing`（`issueCount === 0`）与 `check-events` 全绿。
   2. **阶段 B — 地编**：`white-model.mjs build` 后核对 `overview.png` / `plan.png` 尺度、`lights` 光位与 50% 叠图重合。
-  3. **阶段 C — 摆位（Blocking Sign-Off）**：`white-model.mjs audit-cast --strict` 通过；`white-model.mjs stage` 零越轴、零道具 `shape` 退化、零灰阶/撞色；**逐镜看白模图复检 5 项红线**（① 景别裁切 + 三分防穿头；② 四维姿势成立；③ 手部/握持零穿模、刀柄不歪；④ 道具清晰且与上镜状态连续；⑤ 光向、轴线与运动方向一致）→ **汇总全场景白模图交用户确认**。
+  3. **阶段 C — 摆位（Blocking Sign-Off）**：`white-model.mjs audit-cast --strict` 通过；`white-model.mjs stage` 零越轴、零道具 `shape` 退化、零灰阶/撞色；**必须放大看白模图（不只扫缩略联络表）逐镜复检 5 项红线**（① 景别裁切 + 三分防穿头；② 四维姿势与体型常识成立；③ 手部/握持零穿模、道具人体工学合理；④ 道具清晰且与上镜状态连续；⑤ 光向、轴线与运动方向一致；**凡改过场景白模必重渲并重检该场景下每条分镜**）→ **汇总全场景白模图交用户确认**。
   4. **阶段 D — 首帧**：`drama-ops.mjs check-comic` 生成「白模 | 首帧」对照表，逐镜核对人数、站位（图文白模双锁）、景别、OTS 对称性与光影连贯，不通过立即重出。
