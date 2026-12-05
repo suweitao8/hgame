@@ -389,37 +389,47 @@ function inferAnnyPhenotype(charDef, variantDef, actorSpec = {}) {
     variantDef?.shotPrompt, variantDef?.prompt,
   ].filter(Boolean).join(' ');
 
-  const isFemale = build === 'female' || /女性|女孩|女童|少女|姑娘|女人|夫人|少妇|母亲|娘亲|阿姨|奶奶|姐妹|female|woman|girl/i.test(desc);
-  const isChild = build === 'child' || /幼童|小女孩|女童|孩童|[5-9]岁|1[0-2]岁|儿童/.test(desc);
-  const isElder = build === 'elder' || /老年|老人|暮年|风烛残年|老者|爷爷|奶奶|6\d岁|7\d岁|8\d岁/.test(desc);
+  const H = Number(actorSpec?.height || variantDef?.height || charDef?.height || 1.7);
+  const isFemale = build === 'female' || build === 'female_slim'
+    || (!['male', 'broad', 'heavy'].includes(build) && /女性|女孩|女童|少女|姑娘|女人|夫人|少妇|母亲|娘亲|阿姨|奶奶|姐妹|female|woman|girl/i.test(desc));
+  const isChild = build === 'child'
+    || (!['male', 'broad', 'heavy', 'elder', 'female', 'female_slim'].includes(build) && H < 1.5 && /幼童|小女孩|女童|孩童|(?<!\d)[5-9]岁|(?<!\d)1[0-2]岁|儿童/.test(desc));
+  const isElder = build === 'elder' || (!isChild && /老年|老人|暮年|风烛残年|老者|爷爷|奶奶|(?<!\d)[6-8]\d岁/.test(desc));
 
   let age = 0.72;
   if (isChild) age = 0.28;
   else if (isElder) age = 0.95;
-  else if (/少年|少女|初中|高中|1[3-7]岁/.test(desc)) age = 0.48;
-  else if (/青年|2\d岁|现代/.test(desc)) age = 0.68;
-  else if (/中年|3[5-9]岁|4\d岁|5\d岁/.test(desc)) age = 0.80;
+  else if (/(?<!\d)1[3-7]岁|少年|少女|初中|高中/.test(desc)) age = 0.48;
+  else if (/(?<!\d)2\d岁|青年|现代/.test(desc)) age = 0.68;
+  else if (/(?<!\d)[3-5]\d岁|中年/.test(desc)) age = 0.80;
 
-  let muscle = isFemale ? 0.32 : 0.48;
-  let weight = isFemale ? 0.35 : 0.46;
-  if (isElder || /枯瘦|瘦削|消瘦|风烛残年/.test(desc)) {
+  let muscle = isFemale ? 0.32 : 0.54;
+  let weight = isFemale ? 0.36 : 0.48;
+  if (isChild) {
+    muscle = 0.22; weight = 0.34;
+  } else if (build === 'broad' || build === 'muscular') {
+    muscle = 0.88; weight = 0.76;
+  } else if (build === 'heavy' || build === 'fat') {
+    muscle = 0.42; weight = 0.92;
+  } else if (isElder || /枯瘦|瘦削|消瘦|风烛残年/.test(desc)) {
     muscle = 0.16; weight = 0.22;
-  } else if (isChild) {
-    muscle = 0.22; weight = 0.36;
-  } else if (build === 'broad' || build === 'muscular' || /壮硕|阔肩|宽肩|结实|魁梧|武道/.test(desc)) {
-    muscle = 0.85; weight = 0.62;
-  } else if (build === 'heavy' || /胖|肥胖|圆腹|富态/.test(desc)) {
+  } else if (build === 'thin' || build === 'slim' || build === 'female_slim') {
+    muscle = 0.28; weight = 0.24;
+  } else if (/壮硕|阔肩|宽肩|结实|魁梧|武道/.test(desc)) {
+    muscle = 0.85; weight = 0.72;
+  } else if (/胖|肥胖|圆腹|富态/.test(desc)) {
     muscle = 0.40; weight = 0.85;
-  } else if (build === 'thin' || build === 'slim' || /清瘦|苗条|纤细/.test(desc)) {
+  } else if (/清瘦|苗条|纤细/.test(desc)) {
     muscle = 0.30; weight = 0.28;
   }
 
+  const proportions = explicit.proportions ?? (build === 'broad' ? 0.64 : build === 'heavy' ? 0.62 : isFemale ? 0.56 : 0.52);
   return {
-    gender: explicit.gender ?? (isFemale ? (isChild ? 0.90 : 0.95) : 0.0),
+    gender: explicit.gender ?? (isFemale ? (isChild ? 0.90 : 0.96) : 0.0),
     age: explicit.age ?? age,
     muscle: explicit.muscle ?? muscle,
     weight: explicit.weight ?? weight,
-    proportions: explicit.proportions ?? 0.50,
+    proportions,
   };
 }
 
