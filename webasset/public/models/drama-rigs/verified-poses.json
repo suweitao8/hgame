@@ -1,0 +1,330 @@
+{
+  "schemaVersion": 1,
+  "rig": "anny-humanoid-20",
+  "description": "4-view pose-check verified humanoid bone library (Anny 20-bone). Use with pose:'custom' via poseBase / lowerPose / upperPose / blendPose + bones overrides.",
+  "poses": {
+    "stand_calm": {
+      "layer": "full",
+      "label": "自然站立",
+      "verified": true,
+      "bones": {
+        "pelvis": [0, 0, 0],
+        "spine_01": [2, 0, 0],
+        "spine_02": [2, 0, 0],
+        "neck_01": [2, 0, 0],
+        "head": [2, 0, 0],
+        "upperarm_l": [-4, -4, 14],
+        "lowerarm_l": [-14, 0, 0],
+        "hand_l": [0, 0, 0],
+        "upperarm_r": [-4, 4, -14],
+        "lowerarm_r": [-14, 0, 0],
+        "hand_r": [0, 0, 0],
+        "thigh_l": [-2, 0, 3],
+        "calf_l": [4, 0, 0],
+        "foot_l": [0, 0, 0],
+        "thigh_r": [2, 0, -3],
+        "calf_r": [4, 0, 0],
+        "foot_r": [0, 0, 0]
+      }
+    },
+    "stand_alert": {
+      "layer": "full",
+      "label": "警觉微步站立",
+      "verified": true,
+      "bones": {
+        "pelvis": [4, 0, 0],
+        "spine_01": [6, 0, 0],
+        "spine_02": [4, 0, 0],
+        "neck_01": [-2, 0, 0],
+        "head": [-2, 0, 0],
+        "upperarm_l": [-14, -8, 18],
+        "lowerarm_l": [-34, 0, 0],
+        "hand_l": [0, 0, 0],
+        "upperarm_r": [-16, 8, -18],
+        "lowerarm_r": [-38, 0, 0],
+        "hand_r": [0, 0, 0],
+        "thigh_l": [-16, 0, 5],
+        "calf_l": [18, 0, 0],
+        "foot_l": [-4, 0, 0],
+        "thigh_r": [10, 0, -5],
+        "calf_r": [12, 0, 0],
+        "foot_r": [-12, 0, 0]
+      }
+    },
+    "kneel_right": {
+      "layer": "full",
+      "label": "单膝跪地（右膝着地）",
+      "verified": true,
+      "bones": {
+        "pelvis": [12, 0, 0],
+        "spine_01": [20, 0, 0],
+        "spine_02": [16, 0, 0],
+        "neck_01": [10, 0, 0],
+        "head": [16, 0, 0],
+        "upperarm_l": [-48, -10, 8],
+        "lowerarm_l": [-22, 0, 0],
+        "hand_l": [0, 0, 0],
+        "upperarm_r": [-48, 10, -8],
+        "lowerarm_r": [-22, 0, 0],
+        "hand_r": [0, 0, 0],
+        "thigh_l": [-102, 0, 6],
+        "calf_l": [90, 0, 0],
+        "foot_l": [0, 0, 0],
+        "thigh_r": [-12, 0, -6],
+        "calf_r": [92, 0, 0],
+        "foot_r": [-62, 0, 0]
+      }
+    },
+    "sit_grass_knees_up": {
+      "layer": "full",
+      "label": "草地曲膝平坐",
+      "verified": true,
+      "bones": {
+        "pelvis": [-2, 0, 0],
+        "spine_01": [8, 0, 0],
+        "spine_02": [5, 0, 0],
+        "neck_01": [4, 0, 0],
+        "head": [6, 0, 0],
+        "upperarm_l": [-20, -8, 12],
+        "lowerarm_l": [-38, 0, 0],
+        "hand_l": [0, 0, 0],
+        "upperarm_r": [-20, 8, -12],
+        "lowerarm_r": [-38, 0, 0],
+        "hand_r": [0, 0, 0],
+        "thigh_l": [-130, 0, 16],
+        "calf_l": [118, 0, 0],
+        "foot_l": [12, 0, 0],
+        "thigh_r": [-130, 0, -16],
+        "calf_r": [118, 0, 0],
+        "foot_r": [12, 0, 0]
+      }
+    },
+    "sit_grass_relaxed": {
+      "layer": "full",
+      "label": "草地一曲一伸平坐",
+      "verified": true,
+      "bones": {
+        "pelvis": [-2, 0, 0],
+        "spine_01": [8, 0, 0],
+        "spine_02": [5, 0, 0],
+        "neck_01": [4, 0, 0],
+        "head": [6, 0, 0],
+        "upperarm_l": [-16, -8, 14],
+        "lowerarm_l": [-34, 0, 0],
+        "hand_l": [0, 0, 0],
+        "upperarm_r": [-18, 8, -14],
+        "lowerarm_r": [-36, 0, 0],
+        "hand_r": [0, 0, 0],
+        "thigh_l": [-128, 0, 14],
+        "calf_l": [116, 0, 0],
+        "foot_l": [12, 0, 0],
+        "thigh_r": [-86, 0, -20],
+        "calf_r": [22, 0, 0],
+        "foot_r": [12, 0, 0]
+      }
+    },
+    "sit_grass_forward": {
+      "layer": "full",
+      "label": "草地前伸放松坐",
+      "verified": true,
+      "bones": {
+        "pelvis": [-2, 0, 0],
+        "spine_01": [6, 0, 0],
+        "spine_02": [4, 0, 0],
+        "neck_01": [2, 0, 0],
+        "head": [4, 0, 0],
+        "upperarm_l": [-14, -6, 14],
+        "lowerarm_l": [-32, 0, 0],
+        "hand_l": [0, 0, 0],
+        "upperarm_r": [-14, 6, -14],
+        "lowerarm_r": [-32, 0, 0],
+        "hand_r": [0, 0, 0],
+        "thigh_l": [-86, 0, 14],
+        "calf_l": [18, 0, 0],
+        "foot_l": [10, 0, 0],
+        "thigh_r": [-122, 0, -18],
+        "calf_r": [110, 0, 0],
+        "foot_r": [12, 0, 0]
+      }
+    },
+    "lie_supine": {
+      "layer": "full",
+      "label": "仰卧平躺",
+      "verified": true,
+      "bones": {
+        "pelvis": [-90, 0, 0],
+        "spine_01": [2, 0, 0],
+        "spine_02": [2, 0, 0],
+        "neck_01": [4, 0, 0],
+        "head": [6, 0, 0],
+        "upperarm_l": [6, -6, 18],
+        "lowerarm_l": [-18, 0, 0],
+        "hand_l": [0, 0, 0],
+        "upperarm_r": [6, 6, -18],
+        "lowerarm_r": [-18, 0, 0],
+        "hand_r": [0, 0, 0],
+        "thigh_l": [0, 0, 5],
+        "calf_l": [6, 0, 0],
+        "foot_l": [12, 0, 0],
+        "thigh_r": [0, 0, -5],
+        "calf_r": [6, 0, 0],
+        "foot_r": [12, 0, 0]
+      }
+    },
+    "lower_stand": {
+      "layer": "lower",
+      "label": "下半身·自然站立",
+      "verified": true,
+      "bones": {
+        "pelvis": [0, 0, 0],
+        "thigh_l": [-2, 0, 3],
+        "calf_l": [4, 0, 0],
+        "foot_l": [0, 0, 0],
+        "thigh_r": [2, 0, -3],
+        "calf_r": [4, 0, 0],
+        "foot_r": [0, 0, 0]
+      }
+    },
+    "lower_stride": {
+      "layer": "lower",
+      "label": "下半身·稳步前跨",
+      "verified": true,
+      "bones": {
+        "pelvis": [4, 0, 0],
+        "thigh_l": [-18, 0, 4],
+        "calf_l": [20, 0, 0],
+        "foot_l": [-4, 0, 0],
+        "thigh_r": [12, 0, -4],
+        "calf_r": [12, 0, 0],
+        "foot_r": [-12, 0, 0]
+      }
+    },
+    "lower_kneel_right": {
+      "layer": "lower",
+      "label": "下半身·右膝跪地",
+      "verified": true,
+      "bones": {
+        "pelvis": [12, 0, 0],
+        "thigh_l": [-102, 0, 6],
+        "calf_l": [90, 0, 0],
+        "foot_l": [0, 0, 0],
+        "thigh_r": [-12, 0, -6],
+        "calf_r": [92, 0, 0],
+        "foot_r": [-62, 0, 0]
+      }
+    },
+    "lower_sit_grass_knees": {
+      "layer": "lower",
+      "label": "下半身·草地曲膝平坐",
+      "verified": true,
+      "bones": {
+        "pelvis": [-2, 0, 0],
+        "thigh_l": [-130, 0, 16],
+        "calf_l": [118, 0, 0],
+        "foot_l": [12, 0, 0],
+        "thigh_r": [-130, 0, -16],
+        "calf_r": [118, 0, 0],
+        "foot_r": [12, 0, 0]
+      }
+    },
+    "lower_sit_grass_relaxed": {
+      "layer": "lower",
+      "label": "下半身·草地一曲一伸",
+      "verified": true,
+      "bones": {
+        "pelvis": [-2, 0, 0],
+        "thigh_l": [-128, 0, 14],
+        "calf_l": [116, 0, 0],
+        "foot_l": [12, 0, 0],
+        "thigh_r": [-86, 0, -20],
+        "calf_r": [22, 0, 0],
+        "foot_r": [12, 0, 0]
+      }
+    },
+    "upper_read_book": {
+      "layer": "upper",
+      "label": "上半身·双手胸前捧书",
+      "verified": true,
+      "bones": {
+        "spine_01": [4, 0, 0],
+        "spine_02": [6, 0, 0],
+        "neck_01": [10, 0, 0],
+        "head": [16, 0, 0],
+        "upperarm_l": [-26, -12, 10],
+        "lowerarm_l": [-76, 0, 0],
+        "hand_l": [0, -14, 0],
+        "upperarm_r": [-28, 12, -10],
+        "lowerarm_r": [-78, 0, 0],
+        "hand_r": [0, 14, 0]
+      }
+    },
+    "upper_carry_chest": {
+      "layer": "upper",
+      "label": "上半身·双手胸前抱物",
+      "verified": true,
+      "bones": {
+        "spine_01": [6, 0, 0],
+        "spine_02": [4, 0, 0],
+        "neck_01": [4, 0, 0],
+        "head": [4, 0, 0],
+        "upperarm_l": [-34, -18, 10],
+        "lowerarm_l": [-82, 0, 0],
+        "hand_l": [0, -10, 0],
+        "upperarm_r": [-34, 18, -10],
+        "lowerarm_r": [-82, 0, 0],
+        "hand_r": [0, 10, 0]
+      }
+    },
+    "upper_present_right": {
+      "layer": "upper",
+      "label": "上半身·右手前举展示",
+      "verified": true,
+      "bones": {
+        "spine_01": [2, 0, 0],
+        "spine_02": [2, 0, 0],
+        "neck_01": [0, 0, 0],
+        "head": [2, 0, 0],
+        "upperarm_l": [-6, -4, 14],
+        "lowerarm_l": [-16, 0, 0],
+        "hand_l": [0, 0, 0],
+        "upperarm_r": [-48, 12, -16],
+        "lowerarm_r": [-58, 0, 0],
+        "hand_r": [-8, 12, 0]
+      }
+    },
+    "upper_inspect_hand": {
+      "layer": "upper",
+      "label": "上半身·抬右手近观手掌",
+      "verified": true,
+      "bones": {
+        "spine_01": [6, 0, 0],
+        "spine_02": [5, 0, 0],
+        "neck_01": [8, 0, 0],
+        "head": [12, 0, 0],
+        "upperarm_l": [10, -10, 16],
+        "lowerarm_l": [-12, 0, 0],
+        "hand_l": [0, 0, 0],
+        "upperarm_r": [-42, 22, -12],
+        "lowerarm_r": [-72, 0, 0],
+        "hand_r": [0, 0, 0]
+      }
+    },
+    "upper_hold_blade_ready": {
+      "layer": "upper",
+      "label": "上半身·右手外展持械戒备",
+      "verified": true,
+      "bones": {
+        "spine_01": [6, -6, 0],
+        "spine_02": [4, -6, 0],
+        "neck_01": [0, 6, 0],
+        "head": [0, 6, 0],
+        "upperarm_l": [-22, -10, 18],
+        "lowerarm_l": [-54, 0, 0],
+        "hand_l": [0, 0, 0],
+        "upperarm_r": [-24, -8, -28],
+        "lowerarm_r": [-48, 0, 0],
+        "hand_r": [0, 0, 0]
+      }
+    }
+  }
+}

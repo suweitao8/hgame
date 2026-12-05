@@ -67,9 +67,11 @@ description: WebAsset 漫剧电影级分镜与 3D 白模 Blocking 设计专项�
 
 ---
 
-## 四、Pose-to-Pose 纯手摆骨骼、手势与道具人体工学铁律
+## 四、Pose-to-Pose 纯手摆骨骼、已验收姿态库与四视图验尸铁律
 
-- **Blocking 即定型 · 禁止盲套全身/手臂预设**：白模摆位是导演签字定型阶段，坏姿势误差会在首帧与视频中放大，**严禁指望下游 AI 生图自己修顺**。实测现成全身/手臂预设常带隐藏畸变（如 `mc_idle` 翘臀、`sitting` `-47°` 后仰、`raise` 拧腕、`mc_sword_charge` 趴地），因此**人形角色统一用 `pose: "custom"` + 按镜手写 `bones` 精确摆放躯干、骨盆、头颈、双臂与双腿**，仅 15 骨手指固定复用 [hand-poses.json](../../../webasset/public/models/drama-rigs/hand-poses.json)（`open` / `relax` / `palm_flat` / `cup` / `grip` / `fist` / `point` / `sword_finger`）。
+- **Blocking 即定型 · 禁用旧黑盒预设，改用「已验收姿态库 + 局部手调」**：白模摆位是导演签字定型阶段，**严禁指望下游 AI 生图自己修顺**，严禁盲套旧黑盒预设（如 `mc_idle` 翘臀、`sitting` `-47°` 后仰、`raise` 拧腕、`mc_sword_charge` 趴地）。人形角色统一使用 `pose: "custom"`：
+  - **优先复用已验收姿态库**（[verified-poses.json](../../../webasset/public/models/drama-rigs/verified-poses.json)，`white-model.mjs pose-list` 查看）：支持按镜声明 `poseBase` 或分区叠加 `lowerPose` + `upperPose` + `blendPose`（`{ pose, weight }` 权重混合），再用 `bones` 增量覆盖 2~4 根关键骨（头颈朝向、手臂微调）；15 骨手指固定复用 [hand-poses.json](../../../webasset/public/models/drama-rigs/hand-poses.json)（`open` / `relax` / `palm_flat` / `cup` / `grip` / `fist` / `point` / `sword_finger`）。
+  - **新创复杂姿势先过四视图验尸再入库**：凡新建或大幅手调高难姿势（跪、坐、打戏、双手持物），必须先跑 `white-model.mjs pose-check --staging <file> --shot <id> --actor <CHAR_XX> --strict`（1.6 秒输出「正面 / 右侧 / 3/4 / 顶视」4 宫格 + 自动检测翘臀/后仰/大腿 Y 扭转/手腕过拧/隐形矮凳/跪地悬空），目视 4 视图零缺陷后，可用 `white-model.mjs pose-save` 沉淀进 `verified-poses.json` 供后续章节复用。
 - **四维姿势与常识自检（每镜白模放大图必查）**：
   1. **剪影可读 & 体型准确**：涂成纯黑剪影仍能辨出朝向、双臂与道具轮廓；核对成年/壮硕/女性/幼童体型与 `characters.json` 一致；
   2. **动作线与自然手腕**：脊柱—骨盆—四肢呈自然 C/S 张力，无翘臀、无后仰瘫坐、无外翻扭腕；右臂 `upperarm_r` 负 Z 外展、正 Z 内收（严禁把持械手臂收到裆前/腹前）；

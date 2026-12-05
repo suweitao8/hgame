@@ -1632,6 +1632,60 @@ def _load_hand_poses_lib():
 
 BUILTIN_HAND_POSES = _load_hand_poses_lib()
 
+# 已验收纯净人形姿态库（单一事实源：webasset/public/models/drama-rigs/verified-poses.json，
+# 全部经 4 视角 pose-check 目视与贴地/扭转红线验收，支持 poseBase / lowerPose / upperPose / blendPose 分区组合）
+_VERIFIED_POSES_CACHE = None
+
+
+def _load_verified_poses_lib():
+    global _VERIFIED_POSES_CACHE
+    if _VERIFIED_POSES_CACHE is not None:
+        return _VERIFIED_POSES_CACHE
+    lib_path = os.path.join(RIGS_DIR, 'verified-poses.json')
+    full_map, lower_map, upper_map = {}, {}, {}
+    if os.path.isfile(lib_path):
+        with open(lib_path, 'r', encoding='utf-8') as f:
+            raw = json.load(f)
+        poses = raw.get('poses') if isinstance(raw, dict) else None
+        if isinstance(poses, dict):
+            for k, v in poses.items():
+                if not isinstance(v, dict) or not isinstance(v.get('bones'), dict):
+                    continue
+                key = str(k).strip().lower()
+                layer = str(v.get('layer') or 'full').strip().lower()
+                bones = v['bones']
+                full_map[key] = bones
+                if layer == 'lower':
+                    lower_map[key] = bones
+                elif layer == 'upper':
+                    upper_map[key] = bones
+                elif layer == 'full':
+                    lower_map.setdefault(key, bones)
+                    upper_map.setdefault(key, bones)
+    _VERIFIED_POSES_CACHE = {'full': full_map, 'lower': lower_map, 'upper': upper_map}
+    return _VERIFIED_POSES_CACHE
+
+
+def _blend_pose_bones(arm, target_bones, weight, mask_bones=None):
+    w = max(0.0, min(1.0, float(weight)))
+    if w <= 1e-6 or not isinstance(target_bones, dict):
+        return
+    allowed = set(mask_bones) if mask_bones else None
+    for bname, degs in target_bones.items():
+        if allowed is not None and bname not in allowed:
+            continue
+        pb = arm.pose.bones.get(bname)
+        if not pb or not isinstance(degs, (list, tuple)) or len(degs) < 3:
+            continue
+        pb.rotation_mode = 'XYZ'
+        cur = pb.rotation_euler
+        tx, ty, tz = (math.radians(float(degs[0])), math.radians(float(degs[1])), math.radians(float(degs[2])))
+        pb.rotation_euler = (
+            cur.x * (1.0 - w) + tx * w,
+            cur.y * (1.0 - w) + ty * w,
+            cur.z * (1.0 - w) + tz * w,
+        )
+
 FULL_HAND_MASK_L = [
     'hand_l',
     'thumb_01_l', 'thumb_02_l', 'thumb_03_l',
@@ -1779,6 +1833,8 @@ def spawn_rigged_actor(actor, template, spec, at, pose, yaw, ctx, suffix, gestur
     if not custom_glb:
         _apply_rig_body_scale(template, spec, arm, meshes)
 
+    pose_base = str((member or {}).get('poseBase') or spec.get('poseBase') or '').strip().lower()
+    blend_pose = (member or {}).get('blendPose') if (member or {}).get('blendPose') is not None else spec.get('blendPose')
     lower_pose = str((member or {}).get('lowerPose') or spec.get('lowerPose') or '').strip().lower()
     upper_pose = str((member or {}).get('upperPose') or spec.get('upperPose') or '').strip().lower()
     arm_l_pose = str((member or {}).get('armLPose') or spec.get('armLPose') or '').strip().lower()
@@ -1790,19 +1846,28 @@ def spawn_rigged_actor(actor, template, spec, at, pose, yaw, ctx, suffix, gestur
     pose_layers = (member or {}).get('poseLayers') or spec.get('poseLayers') or []
 
     masks = dict(rig_spec.get('bodyMasks', {}))
+    verified_lib = _load_verified_poses_lib() if template == 'humanoid' else {'full': {}, 'lower': {}, 'upper': {}}
     if template == 'humanoid':
         masks['hand_l'] = FULL_HAND_MASK_L
         masks['hand_r'] = FULL_HAND_MASK_R
-    lower_lib = rig_spec.get('lowerPoses', {})
-    upper_lib = rig_spec.get('upperPoses', {})
+        masks.setdefault('lower', ['pelvis', 'thigh_l', 'calf_l', 'foot_l', 'thigh_r', 'calf_r', 'foot_r'])
+        masks.setdefault('upper', ['spine_01', 'spine_02', 'neck_01', 'head', 'upperarm_l', 'lowerarm_l', 'hand_l', 'upperarm_r', 'lowerarm_r', 'hand_r'])
+    lower_lib = {**rig_spec.get('lowerPoses', {}), **verified_lib['lower']}
+    upper_lib = {**rig_spec.get('upperPoses', {}), **verified_lib['upper']}
     arm_lib = {**rig_spec.get('armPoses', {}), **BUILTIN_ARM_POSES}
     hand_lib = {**rig_spec.get('handPoses', {}), **BUILTIN_HAND_POSES}
     head_lib = rig_spec.get('headPoses', {})
 
-    full_poses = {**rig_spec['poses'], **BUILTIN_FULL_POSES}
+    full_poses = {**rig_spec['poses'], **BUILTIN_FULL_POSES, **verified_lib['full']}
     if p != 'custom':
         for bname, degs in full_poses.get(p, {}).items():
             _pose_bone_add_euler(arm, bname, degs)
+    if pose_base:
+        src = verified_lib['full'].get(pose_base) or full_poses.get(pose_base)
+        if src is None:
+            fail(f"{actor} {suffix}: 未知 poseBase {pose_base!r}")
+        for bname, degs in src.items():
+            _set_bone_euler(arm, bname, degs)
     if lower_pose:
         src = lower_lib.get(lower_pose)
         if src is None:
@@ -1870,6 +1935,20 @@ def spawn_rigged_actor(actor, template, spec, at, pose, yaw, ctx, suffix, gestur
             else:
                 lp = lower_lib.get(pname) or upper_lib.get(pname) or head_lib.get(pname) or rig_spec['poses'].get(pname) or {}
         _apply_masked_pose(arm, lp, mbones)
+
+    if blend_pose:
+        blends = blend_pose if isinstance(blend_pose, list) else [blend_pose]
+        for bspec in blends:
+            if not isinstance(bspec, dict):
+                continue
+            bname_key = str(bspec.get('pose') or '').strip().lower()
+            bw = float(bspec.get('weight', 0.5))
+            bmask_name = str(bspec.get('mask') or '').strip().lower()
+            bmask = masks.get(bmask_name) if bmask_name else None
+            bsrc = verified_lib['full'].get(bname_key) or full_poses.get(bname_key) or lower_lib.get(bname_key) or upper_lib.get(bname_key)
+            if bsrc is None:
+                fail(f"{actor} {suffix}: 未知 blendPose {bname_key!r}")
+            _blend_pose_bones(arm, bsrc, bw, bmask)
 
     for bname, degs in bone_overrides.items():
         _set_bone_euler(arm, bname, degs)
@@ -3224,9 +3303,197 @@ def cmd_report(args):
         print(json.dumps(data, ensure_ascii=False))
 
 
+def audit_humanoid_pose(arm, meshes, ground_z=0.0):
+    """计算人形骨骼姿势的真实 3D 体检遥测与红线告警（零猜想，直接读评估后骨骼与网格）。"""
+    bpy.context.view_layer.update()
+    dg = bpy.context.evaluated_depsgraph_get()
+    min_z, max_z = float('inf'), float('-inf')
+    min_x, max_x = float('inf'), float('-inf')
+    min_y, max_y = float('inf'), float('-inf')
+    for m in meshes:
+        ev = m.evaluated_get(dg)
+        me = ev.to_mesh()
+        mw = ev.matrix_world
+        for v in me.vertices:
+            w = mw @ v.co
+            min_x, max_x = min(min_x, w.x), max(max_x, w.x)
+            min_y, max_y = min(min_y, w.y), max(max_y, w.y)
+            min_z, max_z = min(min_z, w.z), max(max_z, w.z)
+        ev.to_mesh_clear()
+
+    def _deg(bname):
+        pb = arm.pose.bones.get(bname)
+        if not pb:
+            return [0.0, 0.0, 0.0]
+        e = pb.rotation_euler
+        return [round(math.degrees(e.x), 1), round(math.degrees(e.y), 1), round(math.degrees(e.z), 1)]
+
+    def _wz(bname):
+        pb = arm.pose.bones.get(bname)
+        if not pb:
+            return None
+        return round((arm.matrix_world @ pb.head).z - ground_z, 3)
+
+    pelvis_d = _deg('pelvis')
+    thigh_l_d, thigh_r_d = _deg('thigh_l'), _deg('thigh_r')
+    calf_l_d, calf_r_d = _deg('calf_l'), _deg('calf_r')
+    hand_l_d, hand_r_d = _deg('hand_l'), _deg('hand_r')
+
+    contacts = {
+        'meshMinZ': round(min_z - ground_z, 3) if math.isfinite(min_z) else None,
+        'meshMaxZ': round(max_z - ground_z, 3) if math.isfinite(max_z) else None,
+        'pelvisZ': _wz('pelvis'),
+        'kneeLZ': _wz('calf_l'),
+        'kneeRZ': _wz('calf_r'),
+        'footLZ': _wz('foot_l'),
+        'footRZ': _wz('foot_r'),
+    }
+
+    warnings = []
+    is_lying = abs(pelvis_d[0]) >= 65.0
+    if not is_lying:
+        if pelvis_d[0] > 28.0:
+            warnings.append(f"BUTT_TILT: pelvis X={pelvis_d[0]}° (>28° 疑似翘臀)")
+        if pelvis_d[0] < -22.0:
+            warnings.append(f"BENCH_SLUMP: pelvis X={pelvis_d[0]}° (<-22° 疑似后仰瘫坐)")
+    for side, td, cd in (('L', thigh_l_d, calf_l_d), ('R', thigh_r_d, calf_r_d)):
+        if abs(td[1]) > 25.0 and cd[0] > 35.0:
+            warnings.append(f"THIGH_Y_TWIST_{side}: thigh_{side.lower()} Y={td[1]}° 且屈膝 calf X={cd[0]}°（会把小腿撇出体外）")
+    for side, hd in (('L', hand_l_d), ('R', hand_r_d)):
+        if abs(hd[1]) > 55.0:
+            warnings.append(f"WRIST_TWIST_{side}: hand_{side.lower()} Y={hd[1]}° (>55° 手腕异常扭转)")
+
+    pz = contacts['pelvisZ']
+    klz, krz = contacts['kneeLZ'], contacts['kneeRZ']
+    flz, frz = contacts['footLZ'], contacts['footRZ']
+    if not is_lying and pz is not None and klz is not None and krz is not None:
+        # 坐姿隐形矮凳检测：双大腿前抬且屈膝，但臀部悬空 > 0.24m 且无膝盖着地
+        both_seated_thighs = thigh_l_d[0] < -65.0 and thigh_r_d[0] < -65.0
+        if both_seated_thighs and pz > 0.24 and min(klz, krz) > 0.14:
+            warnings.append(f"INVISIBLE_STOOL: 双腿呈坐姿但 pelvisZ={pz}m (>0.24m 疑似悬空隐形矮凳，须抬高膝盖或前伸小腿)")
+        # 单膝跪地悬空检测：一侧屈膝在后但双膝均离地 > 0.12m
+        one_kneel_back = (thigh_l_d[0] < -70.0 and thigh_r_d[0] > -35.0 and calf_r_d[0] > 65.0) or (thigh_r_d[0] < -70.0 and thigh_l_d[0] > -35.0 and calf_l_d[0] > 65.0)
+        if one_kneel_back and min(klz, krz) > 0.14:
+            warnings.append(f"FLOATING_KNEE: 疑似单膝跪地但最低膝盖离地 {min(klz, krz)}m（检查后脚 foot X 勾脚或前脚掌高度）")
+
+    bbox = {
+        'min': [round(min_x, 3), round(min_y, 3), round(min_z, 3)],
+        'max': [round(max_x, 3), round(max_y, 3), round(max_z, 3)],
+    }
+    return {
+        'ok': len(warnings) == 0,
+        'warnings': warnings,
+        'contacts': contacts,
+        'bbox': bbox,
+        'keyBones': {
+            'pelvis': pelvis_d, 'thigh_l': thigh_l_d, 'calf_l': calf_l_d,
+            'thigh_r': thigh_r_d, 'calf_r': calf_r_d, 'hand_l': hand_l_d, 'hand_r': hand_r_d,
+        },
+    }
+
+
+def cmd_pose_check(args):
+    """空棚 4 视角姿态验尸（正 / 右侧 / 45° / 顶视）+ 自动骨骼/贴地体检。"""
+    spec_path = args.get('spec')
+    out_dir = args.get('out')
+    if not spec_path or not out_dir:
+        fail('pose-check 需要 --spec <json> 和 --out <dir>')
+    os.makedirs(out_dir, exist_ok=True)
+    payload = load_json(spec_path)
+    actor_name = str(payload.get('actor') or 'POSE_ACTOR')
+    actor_spec = dict(payload.get('actorSpec') or {'template': 'humanoid', 'height': 1.75, 'build': 'average', 'color': 'blue'})
+    member = dict(payload.get('member') or {'actor': actor_name, 'pose': 'custom'})
+    pose_name = member.get('pose') or 'custom'
+
+    scene = bpy.context.scene
+    for ob in list(bpy.data.objects):
+        bpy.data.objects.remove(ob, do_unlink=True)
+    setup_render(scene)
+    scene.render.resolution_x = 640
+    scene.render.resolution_y = 480
+    col_stage = bpy.data.collections.new('Studio')
+    col_cast = bpy.data.collections.new('Cast')
+    scene.collection.children.link(col_stage)
+    scene.collection.children.link(col_cast)
+    ctx = type('PoseCtx', (), {'cast': col_cast, 'stage': col_stage, 'props': col_stage, 'actors': {}, 'objects': {}})()
+
+    # 中性灰地面 + 0.5m 细格参照线（一眼看出是否贴地与前后脚距）
+    bpy.ops.mesh.primitive_plane_add(size=8.0, location=(0, 0, 0))
+    floor = bpy.context.active_object
+    floor.name = 'StudioFloor'
+    floor.data.materials.append(_make_solid_mat('wm_studio_floor', (0.36, 0.37, 0.39)))
+    grid_mat = _make_solid_mat('wm_studio_grid', (0.24, 0.25, 0.27))
+    for i in range(-4, 5):
+        p = i * 0.5
+        for sx, sy, lx, ly in ((4.0, 0.012, 0.0, p), (0.012, 4.0, p, 0.0)):
+            bpy.ops.mesh.primitive_plane_add(size=1.0, location=(lx, ly, 0.002))
+            line = bpy.context.active_object
+            line.scale = (sx, sy, 1.0)
+            line.data.materials.append(grid_mat)
+
+    # 三点柔光（让关节折痕与肢体前后关系最清晰）
+    for lname, loc, rot, energy in (
+        ('KeyLight', (2.6, -2.8, 3.6), (math.radians(48), 0, math.radians(40)), 3.2),
+        ('FillLight', (-2.8, -2.0, 2.2), (math.radians(62), 0, math.radians(-50)), 1.4),
+        ('RimLight', (0.0, 3.2, 2.8), (math.radians(125), 0, 0), 1.8),
+    ):
+        ld = bpy.data.lights.new(lname, 'SUN')
+        ld.energy = energy
+        lo = bpy.data.objects.new(lname, ld)
+        lo.location = loc
+        lo.rotation_euler = rot
+        col_stage.objects.link(lo)
+
+    root, meshes = spawn_rigged_actor(actor_name, 'humanoid', actor_spec, [0, 0, 0], pose_name, 0.0, ctx, 'check', member=member)
+    arm = next((o for o in bpy.data.objects if o.type == 'ARMATURE' and o.parent == root), None)
+    audit = audit_humanoid_pose(arm, meshes, ground_z=0.0)
+
+    bmin = Vector(audit['bbox']['min'])
+    bmax = Vector(audit['bbox']['max'])
+    center = (bmin + bmax) * 0.5
+    span = max((bmax - bmin).length, 0.9)
+    dist = max(2.2, span * 1.65)
+
+    # Anny 人形默认朝向 +X（arm.rotation_euler.z = +90°），因此正面机位在 +X，右侧面在 -Y，左前 3/4 在 (+0.74, +0.68)
+    views = [
+        ('front', (center.x + dist, center.y, max(center.z, 0.55)), 50),
+        ('right', (center.x, center.y - dist, max(center.z, 0.55)), 50),
+        ('three_quarter', (center.x + dist * 0.74, center.y + dist * 0.68, max(center.z + 0.25, 0.75)), 45),
+        ('top', (center.x + dist * 0.42, center.y, center.z + dist * 0.92), 45),
+    ]
+    rendered = {}
+    for vname, cam_loc, lens in views:
+        cd = bpy.data.cameras.new(f'cam_{vname}')
+        cd.lens = lens
+        co = bpy.data.objects.new(f'cam_{vname}', cd)
+        co.location = cam_loc
+        direction = center - Vector(cam_loc)
+        co.rotation_euler = direction.to_track_quat('-Z', 'Y').to_euler()
+        col_stage.objects.link(co)
+        out_png = os.path.join(out_dir, f'{vname}.png')
+        render_to(scene, out_png, co, 1)
+        rendered[vname] = out_png
+
+    report = {
+        'ok': audit['ok'],
+        'actor': actor_name,
+        'pose': pose_name,
+        'poseBase': member.get('poseBase'),
+        'lowerPose': member.get('lowerPose'),
+        'upperPose': member.get('upperPose'),
+        'warnings': audit['warnings'],
+        'contacts': audit['contacts'],
+        'bbox': audit['bbox'],
+        'keyBones': audit['keyBones'],
+        'views': rendered,
+    }
+    dump_json(os.path.join(out_dir, 'pose-check.json'), report)
+    print('WHITE_MODEL_OK ' + json.dumps(report, ensure_ascii=False))
+
+
 def main():
     mode, args = parse_args()
-    {'build': cmd_build, 'export': cmd_export, 'stage': cmd_stage, 'report': cmd_report}.get(mode, lambda a: fail(f'未知模式 {mode!r}'))(args)
+    {'build': cmd_build, 'export': cmd_export, 'stage': cmd_stage, 'report': cmd_report, 'pose-check': cmd_pose_check}.get(mode, lambda a: fail(f'未知模式 {mode!r}'))(args)
 
 
 if __name__ == '__main__':

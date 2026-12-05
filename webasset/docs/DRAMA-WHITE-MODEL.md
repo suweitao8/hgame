@@ -179,6 +179,7 @@ blender --background --factory-startup --python-exit-code 2 \
     - `armLPose` / `armRPose`：`rest`、`guard_low`、`hold_blade_low`（单手垂握长刀/重刀）、`hold_blade_ready`（持刀斜前戒备）、`hold_blade_shoulder`（扛刀）、`hold_item`（自然持物/托书）、`carry_waist`、`carry_chest`、`chest_clutch`、`raise`、`point`、`behind`。
     - **普通场景图 → 3D 地编匹配工具**：内置 `round_platform`（圆形石台/演武台）、`arc_pillars`（圆弧阵列石柱/战旗柱）、`chinese_roof`（单/重檐歇山飞檐屋顶）、`stairs` 等古建原语；支持 `white-model.mjs stage ... --overlay-ref <普通直线透视场景图>` 额外输出 50% 半透明叠图 `*_overlay.png` 核对透视与结构对齐（不污染正式白模图，严禁使用 360° 全景图）。
     - `handLPose` / `handRPose`（单一事实源 `webasset/public/models/drama-rigs/hand-poses.json`，全部由 UE5 `Anim58` 真实手部动画经解剖学掌面正交基重定向求解至 Anny 15 骨独立手指，左右手自动对称、0 穿模）：`open`（自然展掌）、`relax`（自然垂手微曲，`MM_Idle`）、`palm_flat`（微展摊掌，`DrinkingFemIdle01`）、`cup`（半握托杯/扶书，`DrinkingFemIdle01`）、`grip`（标准兵器环握，掌心留柄腔，`SwordAnimsetPro`）、`fist`（标准紧握拳，大拇指贴扣食指中节外侧，`Unleashed_Boxer`）、`point`（单指指向，`TauntsPack`）、`sword_finger`（仙侠双指剑诀，`TauntsPack`）。
+    - **已验收姿态库与四视图验尸（推荐标准流）**：人形角色统一用 `pose: "custom"` 搭配 `webasset/public/models/drama-rigs/verified-poses.json`（经 4 视角 `pose-check` 验收的纯净骨骼库，支持 `poseBase`、`lowerPose` + `upperPose` 分区叠加、`blendPose: { pose, weight }` 权重混合，以及 `bones` 增量覆盖）。新创姿势先用 `pose-check` 输出正/右侧/3/4/顶视 4 宫格与贴地/扭转体检，过审后可用 `pose-save` 沉淀入库。
     - 道具 `attach.preset`（写在 `props.json` 的 `attach` 中全项目自动复用，单镜只需写 `"attach": { "actor": "CHAR_02" }`）：`blade_low_r` / `blade_low_l`（垂握长刀）、`blade_ready_r` / `blade_ready_l`（斜举持刀）、`blade_reverse_r`（反手握刃）、`book_r` / `book_l`（单手托书）、`basket_r` / `basket_l`（提篮/提灯）。
   - `fox` / `quadruped`（三尾妖狐 / 四足兽）：`pose` 支持 `standing` / `crouching` / `prowling` / `sitting` / `lying` / `rearing`，`gesture` 支持 `rest` / `snarl` / `raise`（各姿势严格保持骨段定长与截面不变）。
   - `golem`（木石机关傀儡）：方形木雕面甲、宽厚倒梯形胸甲 + 凸出胸口机关核、块状双肩平台与粗长垂地双臂；`pose` 支持 `standing` / `crouching` / `sitting` / `lying` / `carrying`，`gesture` 支持 `rest` / `hold` / `carry` / `raise`。
@@ -189,6 +190,12 @@ blender --background --factory-startup --python-exit-code 2 \
 机位两种写法：`frame` 只说「拍谁、多大、从哪个方向」，距离由画幅高度和焦距反推（`画幅高 = 距离 × 传感器高 / 焦距`），没有 `from` 时在轴线指定一侧按垂线方向挑视线不被布景挡住的方向；房间小、`wide` 把机位推出墙外时，改小 `size` 或 `lens`（核对会报「被某面墙挡住」）。全景这类以房间为主体的镜头直接写 `camera` 更稳，3D 预览里飞好的机位用「复制机位」粘进来。
 
 ```bash
+# 查看已验收姿态库 / 四视图验尸（正面+右侧+3/4+顶视 4 宫格 + 贴地与关节告警）/ 沉淀新姿势入库
+node .agents/skills/drama-production/scripts/white-model.mjs pose-list [--layer full|lower|upper]
+node .agents/skills/drama-production/scripts/white-model.mjs pose-check --pose kneel_right --strict
+node .agents/skills/drama-production/scripts/white-model.mjs pose-check --lower lower_stride --upper upper_hold_blade_ready --hand grip --strict
+node .agents/skills/drama-production/scripts/white-model.mjs pose-check --staging <staging.json> --shot S04-01B --actor CHAR_01 --strict
+node .agents/skills/drama-production/scripts/white-model.mjs pose-save --staging <staging.json> --shot S04-01B --actor CHAR_01 --name kneel_right --layer full --label "单膝跪地"
 # 校验全项目角色身高体型标准与全章 staging 跨分镜一致性
 node .agents/skills/drama-production/scripts/white-model.mjs audit-cast --slug <slug> --chapter 1 --strict
 # 摆位文件在约定位置时不用 --staging；出图到 media/white-model/<章三位>/<name>/（已存在则自动 -v2、-v3），不动分镜

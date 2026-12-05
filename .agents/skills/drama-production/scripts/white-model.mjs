@@ -33,6 +33,11 @@ const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(SCRIPT_DIR, '../../../..');
 const BLENDER_SCRIPT = path.join(SCRIPT_DIR, 'white-model.py');
 const ANNY_SCRIPT = path.join(SCRIPT_DIR, 'anny-rig.py');
+const VERIFIED_POSES_FILE = path.join(REPO_ROOT, 'webasset/public/models/drama-rigs/verified-poses.json');
+const POSE_LAYER_MASKS = {
+  lower: ['pelvis', 'thigh_l', 'calf_l', 'foot_l', 'thigh_r', 'calf_r', 'foot_r'],
+  upper: ['spine_01', 'spine_02', 'neck_01', 'head', 'upperarm_l', 'lowerarm_l', 'hand_l', 'upperarm_r', 'lowerarm_r', 'hand_r'],
+};
 const WEBASSET_URL = process.env.WEBASSET_URL || 'http://127.0.0.1:4174';
 const FPS = 24;
 
@@ -907,6 +912,118 @@ function cmdAuditCast(flags) {
   if (strictErrors.length) process.exit(1);
 }
 
+// ---------- 姿态四视图验尸与已验收姿态库（pose-list / pose-check / pose-save） ----------
+function readVerifiedPoses() {
+  if (!fs.existsSync(VERIFIED_POSES_FILE)) {
+    return { schemaVersion: 1, rig: 'anny-humanoid-20', description: '4-view pose-check verified humanoid bone library.', poses: {} };
+  }
+  return readJson(VERIFIED_POSES_FILE);
+}
+
+function cmdPoseList(flags) {
+  const lib = readVerifiedPoses();
+  const filterLayer = String(flags.layer || '').trim().toLowerCase();
+  const entries = Object.entries(lib.poses || {})
+    .filter(([, v]) => !filterLayer || String(v.layer || 'full').toLowerCase() === filterLayer)
+    .map(([name, v]) => ({ name, layer: v.layer || 'full', label: v.label || '', verified: Boolean(v.verified), boneCount: Object.keys(v.bones || {}).length }));
+  console.log(JSON.stringify({ ok: true, file: VERIFIED_POSES_FILE, count: entries.length, poses: entries }, null, 2));
+}
+
+function extractStagingMember(stagingFile, shotId, actorId) {
+  const data = readJson(path.resolve(stagingFile));
+  let member = null;
+  if (shotId) {
+    const shot = (data.shots || []).find((s) => s.id === shotId);
+    if (!shot) fail(`Shot ${shotId} not found in ${stagingFile}`);
+    const castList = [...(shot.cast || []), ...(data.cast || [])];
+    member = actorId ? castList.find((c) => c.actor === actorId) : castList[0];
+  } else {
+    const castList = [...(data.cast || []), ...((data.shots || [])[0]?.cast || [])];
+    member = actorId ? castList.find((c) => c.actor === actorId) : castList[0];
+  }
+  if (!member) fail(`Actor ${actorId || '(first)'} not found in ${stagingFile}`);
+  const actorSpec = (data.actors && data.actors[member.actor]) || {};
+  return { member, actorSpec };
+}
+
+function cmdPoseSave(flags) {
+  if (!flags.staging || !flags.name) fail('pose-save requires --staging <json> and --name <pose_name>');
+  const layer = String(flags.layer || 'full').trim().toLowerCase();
+  if (!['full', 'lower', 'upper'].includes(layer)) fail('Invalid --layer (expected full | lower | upper)');
+  const { member } = extractStagingMember(flags.staging, flags.shot, flags.actor);
+  if (!member.bones || typeof member.bones !== 'object' || !Object.keys(member.bones).length) {
+    fail(`Member ${member.actor} has no custom bones to save`);
+  }
+  const mask = POSE_LAYER_MASKS[layer] || null;
+  const bones = {};
+  for (const [k, v] of Object.entries(member.bones)) {
+    if (mask && !mask.includes(k)) continue;
+    bones[k] = v;
+  }
+  if (!Object.keys(bones).length) fail(`No bones matched layer ${layer} for ${member.actor}`);
+  const lib = readVerifiedPoses();
+  lib.poses = lib.poses || {};
+  const key = String(flags.name).trim().toLowerCase();
+  lib.poses[key] = {
+    layer,
+    label: String(flags.label || key),
+    verified: true,
+    source: `${path.basename(flags.staging)}:${flags.shot || 'base'}:${member.actor}`,
+    bones,
+  };
+  writeJson(VERIFIED_POSES_FILE, lib);
+  console.log(JSON.stringify({ ok: true, saved: key, layer, boneCount: Object.keys(bones).length, file: VERIFIED_POSES_FILE }, null, 2));
+}
+
+function cmdPoseCheck(flags) {
+  let member = { actor: 'POSE_ACTOR', pose: 'custom' };
+  let actorSpec = { template: 'humanoid', height: Number(flags.height) || 1.75, build: String(flags.build || 'average'), color: 'blue' };
+  let label = String(flags.pose || flags.lower || 'custom');
+
+  if (flags.staging) {
+    const extracted = extractStagingMember(flags.staging, flags.shot, flags.actor);
+    member = { ...extracted.member };
+    actorSpec = { template: 'humanoid', height: 1.75, build: 'average', color: 'blue', ...extracted.actorSpec };
+    label = `${flags.shot || path.basename(flags.staging, '.json')}_${member.actor}`;
+  } else {
+    if (flags.pose) member.poseBase = String(flags.pose).trim().toLowerCase();
+    if (flags.lower) member.lowerPose = String(flags.lower).trim().toLowerCase();
+    if (flags.upper) member.upperPose = String(flags.upper).trim().toLowerCase();
+    if (flags.hand) {
+      member.handLPose = String(flags.hand).trim().toLowerCase();
+      member.handRPose = String(flags.hand).trim().toLowerCase();
+    }
+    if (!member.poseBase && !member.lowerPose && !member.upperPose) {
+      fail('pose-check requires --pose <name>, --lower/--upper, or --staging <file>');
+    }
+  }
+
+  const outDir = path.resolve(flags.out || path.join(os.tmpdir(), `wm-pose-check-${label.replace(/[^a-zA-Z0-9_-]/g, '_')}-${Date.now()}`));
+  fs.mkdirSync(outDir, { recursive: true });
+  const specPath = path.join(outDir, 'pose-spec.json');
+  writeJson(specPath, { actor: member.actor || 'POSE_ACTOR', actorSpec, member });
+
+  const report = runBlender(resolveBlender(flags), 'pose-check', ['--spec', specPath, '--out', outDir]);
+  const gridPath = path.join(outDir, 'pose-check-grid.png');
+  const panels = [
+    ['front', 'FRONT'],
+    ['right', 'RIGHT SIDE'],
+    ['three_quarter', '3/4 VIEW'],
+    ['top', 'TOP'],
+  ];
+  const ffArgs = ['-y'];
+  for (const [k] of panels) ffArgs.push('-i', path.join(outDir, `${k}.png`));
+  const filters = panels.map(([, title], i) =>
+    `[${i}:v]drawbox=x=0:y=0:w=220:h=28:color=black@0.65:t=fill,drawtext=text='${title}':x=10:y=6:fontsize=18:fontcolor=white[v${i}]`);
+  filters.push('[v0][v1][v2][v3]xstack=inputs=4:layout=0_0|640_0|0_480|640_480:fill=#222222[out]');
+  ffArgs.push('-filter_complex', filters.join(';'), '-map', '[out]', '-frames:v', '1', gridPath);
+  execFileSync('ffmpeg', ffArgs, { stdio: 'pipe' });
+
+  const out = { ...report, gridPath, outDir };
+  console.log(JSON.stringify(out, null, 2));
+  if (flags.strict && (report.warnings || []).length) process.exit(1);
+}
+
 const { values, positionals } = parseArgs({
   options: {
     slug: { type: 'string' }, scene: { type: 'string' }, state: { type: 'string' }, states: { type: 'string' }, layout: { type: 'string' },
@@ -915,6 +1032,9 @@ const { values, positionals } = parseArgs({
     run: { type: 'string' }, all: { type: 'boolean' }, force: { type: 'boolean' }, video: { type: 'boolean' }, 'overlay-ref': { type: 'string' },
     'allow-actor-override': { type: 'boolean' }, strict: { type: 'boolean' },
     scenes: { type: 'string' }, cols: { type: 'string' }, exclude: { type: 'string' }, pad: { type: 'string' }, target: { type: 'string' }, size: { type: 'string' }, el: { type: 'string' },
+    pose: { type: 'string' }, lower: { type: 'string' }, upper: { type: 'string' }, hand: { type: 'string' },
+    shot: { type: 'string' }, actor: { type: 'string' }, name: { type: 'string' }, layer: { type: 'string' }, label: { type: 'string' },
+    build: { type: 'string' }, height: { type: 'string' },
   },
   allowPositionals: true,
 });
@@ -927,4 +1047,7 @@ else if (subcommand === 'sheet') cmdSheet(values);
 else if (subcommand === 'export') cmdExport(values);
 else if (subcommand === 'reframe') await cmdReframe(values);
 else if (subcommand === 'audit-cast') cmdAuditCast(values);
-else fail('Unknown subcommand. Expected: build | register | export | stage | status | sheet | reframe | audit-cast');
+else if (subcommand === 'pose-list') cmdPoseList(values);
+else if (subcommand === 'pose-check') cmdPoseCheck(values);
+else if (subcommand === 'pose-save') cmdPoseSave(values);
+else fail('Unknown subcommand. Expected: build | register | export | stage | status | sheet | reframe | audit-cast | pose-list | pose-check | pose-save');
