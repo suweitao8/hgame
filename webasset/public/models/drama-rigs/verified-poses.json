@@ -147,6 +147,30 @@
         "foot_r": [12, 0, 0]
       }
     },
+    "sit_ledge_dangle": {
+      "layer": "full",
+      "label": "高台/墙沿悬腿坐（双腿自然垂落、双手撑台沿）",
+      "verified": true,
+      "bones": {
+        "pelvis": [-4, 0, 0],
+        "spine_01": [10, 0, 0],
+        "spine_02": [6, 0, 0],
+        "neck_01": [8, 0, 0],
+        "head": [16, 0, 0],
+        "upperarm_l": [-10, -8, 16],
+        "lowerarm_l": [-16, 0, 0],
+        "hand_l": [-45, 0, 0],
+        "upperarm_r": [-10, 8, -16],
+        "lowerarm_r": [-16, 0, 0],
+        "hand_r": [-45, 0, 0],
+        "thigh_l": [-90, 0, 4],
+        "calf_l": [88, 0, 0],
+        "foot_l": [18, 0, 0],
+        "thigh_r": [-90, 0, -4],
+        "calf_r": [88, 0, 0],
+        "foot_r": [18, 0, 0]
+      }
+    },
     "lie_supine": {
       "layer": "full",
       "label": "仰卧平躺",
