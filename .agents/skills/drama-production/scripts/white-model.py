@@ -3163,6 +3163,42 @@ def measure_shot_actors(roots, scene, start, end):
     return metrics, issues
 
 
+def check_shot_composition(shot, rows):
+    """按镜头声明的 composition（thirds_l / thirds_r / center / dual_thirds / ots_l / ots_r / leading）校核主体落点。"""
+    comp = shot.get('composition')
+    if not comp:
+        return None, []
+    ctype = str(comp.get('type') if isinstance(comp, dict) else comp).strip().lower()
+    target_id = str(comp.get('subject') or '').strip() if isinstance(comp, dict) else ''
+    actors_in = [r for r in rows if r.get('inFrame') and str(r.get('id', '')).startswith('CHAR_')]
+    if not actors_in:
+        actors_in = [r for r in rows if r.get('inFrame')]
+    if not actors_in:
+        return ctype, []
+    primary = next((r for r in actors_in if r.get('id') == target_id), actors_in[0])
+    px = float(primary.get('x', 0.5))
+    issues = []
+    if ctype == 'thirds_l' and not (0.24 <= px <= 0.41):
+        issues.append(f"COMPOSITION_DRIFT({ctype}): {primary['id']} 位于 x={px:.2f}（左三分线目标 0.24~0.41，须留右侧视线空间）")
+    elif ctype == 'thirds_r' and not (0.59 <= px <= 0.76):
+        issues.append(f"COMPOSITION_DRIFT({ctype}): {primary['id']} 位于 x={px:.2f}（右三分线目标 0.59~0.76，须留左侧视线空间）")
+    elif ctype == 'center' and not (0.44 <= px <= 0.56):
+        issues.append(f"COMPOSITION_DRIFT({ctype}): {primary['id']} 位于 x={px:.2f}（中心构图目标 0.44~0.56）")
+    elif ctype == 'dual_thirds' and len(actors_in) >= 2:
+        xs = sorted(float(r.get('x', 0.5)) for r in actors_in[:2])
+        if xs[0] > 0.42 or xs[-1] < 0.58:
+            issues.append(f"COMPOSITION_DRIFT({ctype}): 双人落点 [{xs[0]:.2f}, {xs[-1]:.2f}]（目标分居左右三分线 <=0.42 与 >=0.58）")
+    elif ctype == 'ots_r' and len(actors_in) >= 2:
+        xs = sorted(float(r.get('x', 0.5)) for r in actors_in[:2])
+        if xs[0] > 0.45 or xs[-1] < 0.72:
+            issues.append(f"COMPOSITION_DRIFT({ctype}): 右过肩反打落点 [{xs[0]:.2f}, {xs[-1]:.2f}]（目标主焦 <=0.45、前景肩 >=0.72）")
+    elif ctype == 'ots_l' and len(actors_in) >= 2:
+        xs = sorted(float(r.get('x', 0.5)) for r in actors_in[:2])
+        if xs[0] > 0.28 or xs[-1] < 0.55:
+            issues.append(f"COMPOSITION_DRIFT({ctype}): 左过肩反打落点 [{xs[0]:.2f}, {xs[-1]:.2f}]（目标前景肩 <=0.28、主焦 >=0.55）")
+    return ctype, issues
+
+
 def check_cross_shot_consistency(report):
     """核对跨分镜同角色身高与同一姿势下实际渲染高度的一致性，并输出基准比例。"""
     seen = {}
@@ -3239,10 +3275,11 @@ def cmd_stage(args):
         axis = check_axis(shot, cam, roots, start, end, scene)
         actor_metrics, actor_issues = measure_shot_actors(roots, scene, start, end)
         rows, issues = check_visibility(shot, cam, roots, placed, scene, bpy.context.evaluated_depsgraph_get())
-        issues = issues + actor_issues
+        comp_type, comp_issues = check_shot_composition(shot, rows)
+        issues = issues + actor_issues + comp_issues
         report.append({'id': shot['id'], 'frames': frames, 'start': start, 'end': end, 'lens': float(spec.get('lens', 35.0)),
                        'position': [round(v, 3) for v in cam.matrix_world.translation], 'look': [round(v, 3) for v in look], 'at': [round(v, 3) for v in at],
-                       'size': (shot.get('frame') or {}).get('size'), 'moving': bool(spec.get('move')),
+                       'size': (shot.get('frame') or {}).get('size'), 'composition': comp_type, 'moving': bool(spec.get('move')),
                        'cast': [m['actor'] for m in cast], 'props': [p['id'] for p in props], 'doors': opened,
                        'actorMetrics': actor_metrics, 'subjects': rows, 'issues': issues, **(axis or {})})
     scene.frame_end = cursor - 1

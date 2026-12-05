@@ -634,13 +634,36 @@ async function stageOne(flags, stagingPath) {
     fs.rmSync(framesRoot, { recursive: true, force: true });
   }
   const allWarnings = [...conflicts, ...(check.warnings || [])];
+  const guideFiles = [];
+  if (flags.guides) {
+    for (const s of check.shots) {
+      const srcPng = path.join(outDir, `${s.id}.png`);
+      if (!fs.existsSync(srcPng)) continue;
+      const dstPng = path.join(outDir, `${s.id}_guides.png`);
+      const tag = `${s.id}${s.composition ? ` [${s.composition}]` : ''}`;
+      // 三分线（金黄）+ 中心十字线（青色微透）+ 构图标签，不污染正式白模图
+      const vf = [
+        'drawbox=x=iw/3:y=0:w=2:h=ih:color=yellow@0.55:t=fill',
+        'drawbox=x=2*iw/3:y=0:w=2:h=ih:color=yellow@0.55:t=fill',
+        'drawbox=x=0:y=ih/3:w=iw:h=2:color=yellow@0.55:t=fill',
+        'drawbox=x=0:y=2*ih/3:w=iw:h=2:color=yellow@0.55:t=fill',
+        'drawbox=x=iw/2:y=0:w=1:h=ih:color=cyan@0.35:t=fill',
+        'drawbox=x=0:y=ih/2:w=iw:h=1:color=cyan@0.35:t=fill',
+        `drawbox=x=0:y=0:w=300:h=30:color=black@0.65:t=fill`,
+        `drawtext=text='${tag}':x=10:y=6:fontsize=18:fontcolor=white`,
+      ].join(',');
+      execFileSync('ffmpeg', ['-y', '-i', srcPng, '-vf', vf, '-frames:v', '1', dstPng], { stdio: 'pipe' });
+      guideFiles.push(dstPng);
+    }
+  }
   const summary = {
     ok: true, ...result, sceneId: scene.id, stateId: state.id, chapter, dir: outDir, staging: path.relative(dir, stagingPath).split(path.sep).join('/'),
     seconds: Math.round((Date.now() - started) / 1000),
     ...(flags.video ? { videos: videos.length, previewVideo: fs.existsSync(path.join(outDir, 'preview.mp4')) ? path.join(outDir, 'preview.mp4') : null } : {}),
+    ...(guideFiles.length ? { guides: guideFiles } : {}),
     shots: check.shots.map((s) => ({
       id: s.id, frames: s.frames, lens: s.lens, side: s.side ?? 'n/a', sight: s.minSightlineDistance ?? null, action: s.minActionLineDistance ?? null,
-      crossesAxis: s.crossesAxis || false, size: s.size ?? null, at: s.at, look: s.look,
+      crossesAxis: s.crossesAxis || false, size: s.size ?? null, ...(s.composition ? { composition: s.composition } : {}), at: s.at, look: s.look,
       actorHeights: (s.actorMetrics || []).map((m) => `${m.actor}:${m.worldHeight}m(${m.pose})`),
       cast: (s.subjects || []).map((x) => `${x.id}${x.inFrame ? '' : '(画外)'}${x.occludedBy ? `(被${x.occludedBy}挡)` : ''}@${x.x}`),
     })),
@@ -1030,7 +1053,7 @@ const { values, positionals } = parseArgs({
     'no-register': { type: 'boolean' }, chapter: { type: 'string' }, staging: { type: 'string' }, out: { type: 'string' }, register: { type: 'boolean' },
     shots: { type: 'string' }, json: { type: 'boolean' }, blender: { type: 'string' }, 'data-root': { type: 'string' },
     run: { type: 'string' }, all: { type: 'boolean' }, force: { type: 'boolean' }, video: { type: 'boolean' }, 'overlay-ref': { type: 'string' },
-    'allow-actor-override': { type: 'boolean' }, strict: { type: 'boolean' },
+    'allow-actor-override': { type: 'boolean' }, strict: { type: 'boolean' }, guides: { type: 'boolean' },
     scenes: { type: 'string' }, cols: { type: 'string' }, exclude: { type: 'string' }, pad: { type: 'string' }, target: { type: 'string' }, size: { type: 'string' }, el: { type: 'string' },
     pose: { type: 'string' }, lower: { type: 'string' }, upper: { type: 'string' }, hand: { type: 'string' },
     shot: { type: 'string' }, actor: { type: 'string' }, name: { type: 'string' }, layer: { type: 'string' }, label: { type: 'string' },

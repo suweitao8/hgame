@@ -200,6 +200,7 @@ node .agents/skills/drama-production/scripts/white-model.mjs pose-save --staging
 node .agents/skills/drama-production/scripts/white-model.mjs audit-cast --slug <slug> --chapter 1 --strict
 # 摆位文件在约定位置时不用 --staging；出图到 media/white-model/<章三位>/<name>/（已存在则自动 -v2、-v3），不动分镜
 node .agents/skills/drama-production/scripts/white-model.mjs stage --slug <slug> --chapter 1 --run S01-01
+node .agents/skills/drama-production/scripts/white-model.mjs stage --slug <slug> --chapter 1 --run S01-01 --guides  # 额外输出三分线+中心十字参考图 *_guides.png（不污染正式白模图），并校验每镜 composition 声明
 node .agents/skills/drama-production/scripts/white-model.mjs stage --slug <slug> --chapter 1 --run S01-01 --video   # 同时渲染缩放锁定的白模预览视频（preview.mp4 + <镜号>.mp4）
 node .agents/skills/drama-production/scripts/white-model.mjs stage --slug <slug> --chapter 1 --staging <staging.json> [--shots a,b]
 node .agents/skills/drama-production/scripts/white-model.mjs stage --slug <slug> --chapter 1 --all          # 本章全部摆位文件
