@@ -33,6 +33,10 @@ function buildViewpoints(meta, bounds, size, center, shotId = '') {
       if (at && s.look) points.push({ id: s.id, label: s.id === shotId ? `当前镜 ${s.id}` : s.id, at, look: s.look, lens: s.lens || 35 });
     }
   }
+  const refViews = (meta.views || []).filter((v) => v?.at && v?.look);
+  for (const v of refViews) {
+    points.push({ id: v.id, label: v.id === 'ref' ? '平视近景' : v.id, at: v.at, look: v.look, lens: v.lens || 35 });
+  }
   const overview = meta.cameras?.overview;
   if (overview?.at && overview?.look) {
     points.push({ id: 'overview', label: '总览', at: overview.at, look: overview.look, lens: overview.lens || 32 });
@@ -47,9 +51,6 @@ function buildViewpoints(meta, bounds, size, center, shotId = '') {
       at: [center.x + dist * 0.65, center.y + dist * 0.45, center.z + dist * 0.85],
       look: center.toArray(),
     });
-  }
-  for (const v of meta.views || []) {
-    if (v.at && v.look) points.push({ id: v.id, label: v.id === 'ref' ? '验证视图' : v.id, at: v.at, look: v.look, lens: v.lens || 35 });
   }
   const planHeight = Math.max(size.x / 2 / (18 / 35), size.z / 2 / (SENSOR_HEIGHT / 2 / 35)) * 1.1;
   points.push({ id: 'plan', label: '俯视', lens: 35, viewer: true, at: [center.x, bounds.max.y + planHeight, center.z + planHeight * 0.0875], look: center.toArray() });

@@ -1263,6 +1263,7 @@ function renderScenesStage() {
       <header class="drama-char-profile">
         <div class="drama-char-profile-head">
           <h2 id="ds-title">${esc(sc.name)}</h2>
+          ${whiteModelFile ? `<button type="button" class="asset-model-action" id="ds-preview-3d" data-wm-glb="${esc(mediaBust(whiteModelFile.replace(/\.blend$/i, '.glb')))}" data-wm-meta="${esc(mediaBust(whiteModelFile.replace(/base\.blend$/i, 'objects.json')))}" data-wm-label="${esc(`${sceneLabel} 白模`)}">3D 预览</button>` : ''}
         </div>
       </header>
 
@@ -1308,8 +1309,8 @@ function renderScenesStage() {
           ${whiteModelUrl ? `
             <article class="asset-ai-card">
               ${whiteModelFile ? `
-                <button type="button" class="asset-ai-image-link drama-wm-open" title="${esc(`${sceneLabel} 白模 · 3D 预览`)}" aria-label="${esc(`${sceneLabel} 白模 3D 预览`)}" data-wm-glb="${esc(whiteModelFile.replace(/\.blend$/i, '.glb'))}" data-wm-meta="${esc(whiteModelFile.replace(/base\.blend$/i, 'objects.json'))}" data-wm-label="${esc(`${sceneLabel} 白模`)}">
-                  <img src="${esc(whiteModelUrl)}" alt="${esc(`${sceneLabel} 白模`)}" loading="lazy" decoding="async">
+                <button type="button" class="asset-ai-image-link drama-wm-open" title="${esc(`${sceneLabel} 白模 · 3D 预览`)}" aria-label="${esc(`${sceneLabel} 白模 3D 预览`)}" data-wm-glb="${esc(mediaBust(whiteModelFile.replace(/\.blend$/i, '.glb')))}" data-wm-meta="${esc(mediaBust(whiteModelFile.replace(/base\.blend$/i, 'objects.json')))}" data-wm-label="${esc(`${sceneLabel} 白模`)}">
+                  <img src="${esc(mediaBust(whiteModelUrl))}" alt="${esc(`${sceneLabel} 白模`)}" loading="lazy" decoding="async">
                   <span class="drama-wm-open-badge" aria-hidden="true">3D</span>
                 </button>
               ` : `
@@ -2057,9 +2058,8 @@ function renderStoryboardStage() {
     <tr>
       <td class="col-idx num">${idx + 1}</td>
       <td class="col-wm">
-        <button type="button" class="drama-shot-thumb drama-shot-thumb-btn drama-wm-open" data-preview-wm="${idx}" title="3D 预览白模 ${esc(sh.id)}">
+        <button type="button" class="drama-shot-thumb drama-shot-thumb-btn" data-preview-wm="${idx}" title="查看白模 ${esc(sh.id)}">
           ${wmMedia}
-          ${sh.whiteModelUrl ? '<span class="drama-wm-open-badge" aria-hidden="true">3D</span>' : ''}
         </button>
       </td>
       <td class="col-img">
@@ -2115,30 +2115,11 @@ function renderStoryboardStage() {
   const kfItems = shots.map((s) => mediaBust(s.keyframeUrl)).filter(Boolean);
   const wmItems = shots.map((s) => mediaBust(s.whiteModelUrl)).filter(Boolean);
   stageBody.querySelectorAll('[data-preview-wm]').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      const idx = Number(btn.dataset.previewWm);
-      const sh = shots[idx];
-      const wmUrl = String(sh?.whiteModelUrl || '').trim();
-      if (!wmUrl) return;
-      const sceneInfo = sceneInfoByShot[idx];
-      const scObj = sceneInfo ? (state.scenes || []).find((x) => x.id === sceneInfo.sceneId) : null;
-      const stObj = scObj ? (scObj.states || []).find((x) => x.id === sceneInfo.stateId) || scObj.states?.[0] : null;
-      const fallbackFile = String(stObj?.whiteModelFile || '').trim();
-      const glbUrl = mediaBust(wmUrl.replace(/\.png(\?.*)?$/i, '.glb'));
-      const metaUrl = mediaBust(wmUrl.replace(/[^/]+(\?.*)?$/i, 'camera-check.json'));
-      const fallbackGlbUrl = fallbackFile ? mediaBust(fallbackFile.replace(/\.blend$/i, '.glb')) : '';
-      const fallbackMetaUrl = fallbackFile ? mediaBust(fallbackFile.replace(/base\.blend$/i, 'objects.json')) : '';
-      if (activeLightboxCleanup) activeLightboxCleanup();
-      const { openWhiteModelViewer } = await import('./hgame-drama-white-model.js');
-      activeLightboxCleanup = openWhiteModelViewer({
-        glbUrl,
-        fallbackGlbUrl,
-        metaUrl,
-        fallbackMetaUrl,
-        shotId: sh.id,
-        label: `${sh.id} 白模`,
-        opener: btn,
-      });
+    btn.addEventListener('click', () => {
+      const sh = shots[Number(btn.dataset.previewWm)];
+      const src = mediaBust(sh?.whiteModelUrl);
+      if (!src) return;
+      openMediaLightbox({ src, items: wmItems, index: wmItems.indexOf(src), opener: btn });
     });
   });
   stageBody.querySelectorAll('[data-preview-shot]').forEach((btn) => {
