@@ -631,11 +631,69 @@ def build_fence(item, ctx):
     return {'parts': parts}
 
 
+def _limb_seg(name, p0, p1, r0, r1, mat, coll, segments=8):
+    v0, v1 = Vector(p0), Vector(p1)
+    dv = v1 - v0
+    length = dv.length
+    if length < 1e-4:
+        return None
+    ob = cylinder(name, (0, 0, 0), r0, length, mat, coll, segments=segments, r_top=r1, smooth=True)
+    ob.location = v0
+    ob.rotation_mode = 'QUATERNION'
+    ob.rotation_quaternion = Vector((0, 0, 1)).rotation_difference(dv.normalized())
+    return ob
+
+
 def tree_parts(item, ctx, name, at, h):
     trunk = float(item.get('trunk', 0.16))
     canopy = item.get('canopy', [2.6, 2.6, 3.0])
+    style = str(item.get('style', '')).lower()
     parts = []
-    if item.get('pine'):
+    if style == 'bent_pine':
+        lean = item.get('lean', [h * 0.55, 0.0])
+        lx, ly = float(lean[0]), float(lean[1])
+        bark_mat = material('bark') if 'bark' in PALETTE else material('wood')
+        fol_mat = material('foliage')
+        # 5-segment curved main trunk (graceful Huangshan-style S-bend)
+        pts = []
+        for i in range(6):
+            t = i / 5.0
+            curve = (t ** 1.35)
+            x = at[0] + lx * curve
+            y = at[1] + ly * curve
+            z = at[2] + h * (0.86 * t - 0.08 * t * t)
+            pts.append((x, y, z))
+        for i in range(5):
+            r0 = trunk * (1.0 - 0.55 * (i / 5.0))
+            r1 = trunk * (1.0 - 0.55 * ((i + 1) / 5.0))
+            seg = _limb_seg(f'{name} trunk_{i}', pts[i], pts[i + 1], r0, r1, bark_mat, ctx.set)
+            if seg:
+                parts.append(seg)
+        # Secondary forked limb curving out slightly lower & wider
+        if item.get('fork', True):
+            base_pt = pts[2]
+            fork_mid = (base_pt[0] + lx * 0.48, base_pt[1] + ly * 0.3 - 0.6, base_pt[2] + h * 0.18)
+            fork_tip = (base_pt[0] + lx * 0.92, base_pt[1] + ly * 0.5 - 1.0, base_pt[2] + h * 0.28)
+            for idx, (a, b, ra, rb) in enumerate(((base_pt, fork_mid, trunk * 0.55, trunk * 0.36), (fork_mid, fork_tip, trunk * 0.36, trunk * 0.2))):
+                seg = _limb_seg(f'{name} fork_{idx}', a, b, ra, rb, bark_mat, ctx.set)
+                if seg:
+                    parts.append(seg)
+            parts.append(ellipsoid(f'{name} pad_fork', (fork_tip[0], fork_tip[1], fork_tip[2] + 0.25),
+                                   [canopy[0] * 0.42, canopy[1] * 0.36, max(0.45, canopy[2] * 0.18)], fol_mat, ctx.set, subdiv=2))
+        # Layered flat horizontal pine canopy pads along upper crown
+        top = pts[-1]
+        mid = pts[4]
+        pad_specs = [
+            (top[0], top[1], top[2] + 0.35, 0.55, 0.42, 0.22),
+            (top[0] - lx * 0.26, top[1] - ly * 0.15, top[2] + 0.12, 0.46, 0.36, 0.18),
+            (top[0] + lx * 0.28, top[1] + ly * 0.12, top[2] + 0.05, 0.44, 0.34, 0.17),
+            (mid[0] - lx * 0.18, mid[1] + 0.5, mid[2] + 0.25, 0.38, 0.32, 0.16),
+            (top[0] + lx * 0.08, top[1] - 0.45, top[2] + 0.62, 0.36, 0.30, 0.16),
+        ]
+        for idx, (px, py, pz, rx, ry, rz) in enumerate(pad_specs):
+            parts.append(ellipsoid(f'{name} pad_{idx}', (px, py, pz),
+                                   [canopy[0] * rx, canopy[1] * ry, max(0.38, canopy[2] * rz)], fol_mat, ctx.set, subdiv=2))
+    elif item.get('pine'):
         parts.append(cylinder(f'{name} trunk', at, trunk, h * 0.5, material('wood'), ctx.set, segments=10, smooth=False))
         for frac, radius, rise in ((0.28, 1.0, 0.34), (0.5, 0.74, 0.3), (0.7, 0.48, 0.3)):
             parts.append(cylinder(f'{name} canopy', (at[0], at[1], at[2] + h * frac), canopy[0] / 2 * radius, h * rise,
