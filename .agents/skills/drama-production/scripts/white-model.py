@@ -2938,6 +2938,10 @@ def stage_props(shot, props, ctx, prefs, start, end, marks, index, roots=None):
             spec.setdefault('color', 'teal')
             parts, _, _ = build_flying(prefix, prop['size'], actor_materials(prop['id'], spec), ctx.props)
             _orient_prop_parts(parts)
+        elif raw_shape in ('sphere', 'orb', 'ball'):
+            sz = prop.get('size', [0.2, 0.2, 0.2])
+            r_vec = [float(v) / 2.0 for v in sz] if isinstance(sz, (list, tuple)) else [float(sz) / 2.0] * 3
+            parts.append(ellipsoid(f"{prefix} orb", (0, 0, r_vec[2]), r_vec, prop_material(prop, 'prop'), ctx.props, subdiv=3))
         else:
             parts.append(box(f"{prefix} body", (0, 0, 0), prop['size'], prop_material(prop, 'prop'), ctx.props,
                              anchor=prop.get('anchor', 'bottom')))
