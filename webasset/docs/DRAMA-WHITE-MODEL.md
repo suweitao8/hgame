@@ -79,7 +79,8 @@ node .agents/skills/drama-production/scripts/white-model.mjs export --slug <slug
 | `rock` | `at`, `size`, `seed`, `jitter`, `subdiv`, `rot`, `smooth`, `vary` | `at` = 底面中心；顶点抖动的二十面体，岩块用（默认 `smooth: true` 平滑着色，避免低模折面污染生图）。带 `repeat` 时每份都重新生成：沿 `step` 错位、三轴各自缩放、换朝向、换抖动种子——同样的岩块等距排下去会成格子，当参考图会把这个规整感带给生图；确实要等距复制的（路标石之类）写 `"vary": false` |
 | `wall` | `from [x,y]`, `to [x,y]`, `h`, `t`, `openings []` | 墙中线两端。`openings`：`{ "kind": "door"｜"window", "at": 距 from 的距离, "w", "h", "sill", "lattice": true, "paper": true, "id", "label" }`；门生成可旋转的铰链（`id` 供摆位时开关） |
 | `room` | `at [x0,y0]`, `size [sx,sy]`, `h`, `t`, `walls { s/e/n/w: [opening] }`, `omit []`, `cutaway []`, `floor`, `ceiling` | 四墙 + 地板（`ceiling: true` 加吊顶，总览 / 俯视隐藏）。`walls` 里开口的 `at` 用**绝对坐标**（南北墙量 x、东西墙量 y）。`omit` 省略某侧墙（共用墙另用 `wall`）；`cutaway` 的墙在总览 / 俯视隐藏（剖面，默认 `["s", "w"]`） |
-| `roof` | `at`, `size`, `h`, `ridge`（`x`｜`y`）, `overhang`, `z` | 人字屋顶，`at` = 屋檐矩形一角 |
+| `roof` | `at`, `size`, `h`, `ridge`（`x`｜`y`）, `overhang`, `z` | 人字屋顶，`at` = 屋檐矩形一角（支持 `[x,y]` + `z` 或 `[x,y,z]`） |
+| `building` | `at`, `size [x,y,z]`, `roof`（`gable`｜`chinese`｜`flat`）, `ridge`, `roofH`, `overhang`, `plinth`, `mat`, `roofMat` | **推荐建筑原语**：底面中心 `at` + 墙体 + 自动对齐屋顶（+可选石台基），从根上杜绝屋顶悬空与错位；**严禁用 `ramp` 拼屋顶** |
 | `terrain` | `at`, `size`, `grid [rows(y)][cols(x)]`, `xs?`, `ys?`, `subdiv`, `smooth`, `z`, `amp` | 高度表（米，绝对 z）；`xs` / `ys` 给控制点绝对坐标（不等距），省略则等距。网格顶点落在控制点上，崖沿、路缘能精确成型。建好后登记高度函数供 `drape` 贴地 |
 | `path` | `points [[x,y,(z)]…]`, `w`, `z`（抬高）, `drape` | 带状路面 / 河道 / 标线 |
 | `fence` | `points`, `h`, `spacing`, `post`, `rails [离地高度…]`, `drape` | 护栏 / 篱笆 |

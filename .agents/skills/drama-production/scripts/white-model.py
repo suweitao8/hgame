@@ -502,10 +502,11 @@ def build_room(item, ctx):
 
 
 def build_roof(item, ctx):
-    """人字屋顶：at 是屋檐矩形一角，ridge 为屋脊方向，overhang 为出檐。"""
+    """人字屋顶：at 是屋檐矩形一角（支持 [x,y] + z 或 [x,y,z]），ridge 为屋脊方向，overhang 为出檐。"""
     x0, y0 = item['at'][0], item['at'][1]
     sx, sy = item['size']
-    z, h, ov = float(item.get('z', 0.0)), float(item.get('h', 1.5)), float(item.get('overhang', 0.4))
+    z_default = item['at'][2] if len(item['at']) > 2 else 0.0
+    z, h, ov = float(item.get('z', z_default)), float(item.get('h', 1.5)), float(item.get('overhang', 0.4))
     # 檐口四角 a/b/c/d（俯视逆时针）+ 两端屋脊点 r1/r2；面用顶点索引，朝外法线。
     verts = [
         (x0 - ov, y0 - ov, z), (x0 + sx + ov, y0 - ov, z),
@@ -800,9 +801,104 @@ def build_chinese_roof(item, ctx):
     return {'parts': parts}
 
 
+def build_building(item, ctx):
+    """完整单体建筑（墙体 + 自动对齐屋顶 + 可选石台基/檐柱，彻底杜绝屋顶悬空错位）：
+    at 为底面中心 [cx, cy, z]，size 为墙体 [sx, sy, h]，roof 支持 gable(双坡人字) | chinese(歇山飞檐) | flat(平顶)。"""
+    at = item['at']
+    cx, cy = float(at[0]), float(at[1])
+    z0 = float(at[2]) if len(at) > 2 else 0.0
+    sx, sy, h = [float(v) for v in item['size']]
+    plinth = float(item.get('plinth', 0.0))
+    wall_mat = material(item.get('mat', 'plaster'))
+    roof_mat_name = item.get('roofMat', 'stone')
+    parts = []
+    if plinth > 0:
+        parts.append(box(f"{item['id']} plinth", (cx, cy, z0), (sx + 0.5, sy + 0.5, plinth),
+                         material('stone'), ctx.set, anchor='bottom'))
+    wall_z = z0 + plinth
+    parts.append(box(f"{item['id']} body", (cx, cy, wall_z), (sx, sy, h), wall_mat, ctx.set, anchor='bottom'))
+    roof_kind = str(item.get('roof', 'gable')).lower()
+    roof_z = wall_z + h - 0.05
+    roof_h = float(item.get('roofH', max(1.4, min(sx, sy) * 0.28)))
+    ov = float(item.get('overhang', 0.6))
+    if roof_kind == 'chinese':
+        cr = build_chinese_roof({
+            'id': f"{item['id']} roof", 'at': [cx, cy, roof_z],
+            'size': [sx + ov * 2, sy + ov * 2, roof_h],
+            'tiers': int(item.get('tiers', 1)), 'mat': roof_mat_name,
+        }, ctx)
+        parts.extend(cr['parts'])
+    elif roof_kind == 'gable':
+        ridge = item.get('ridge', 'y' if sy >= sx else 'x')
+        rf = build_roof({
+            'id': f"{item['id']} roof", 'at': [cx - sx / 2, cy - sy / 2],
+            'size': [sx, sy], 'z': roof_z, 'h': roof_h, 'ridge': ridge, 'overhang': ov, 'mat': roof_mat_name,
+        }, ctx)
+        parts.extend(rf['parts'])
+    else:
+        parts.append(box(f"{item['id']} roof", (cx, cy, roof_z), (sx + ov, sy + ov, 0.25),
+                         material(roof_mat_name), ctx.set, anchor='bottom'))
+    return {'parts': parts}
+
+
+def validate_layout_geometry(objects):
+    """建完基础白模后按真实世界包围盒自动核查结构完整性：拦截悬空屋顶、陷地屋顶、树长在屋檐/建筑内。"""
+    warnings = []
+    supports = [o for o in objects if o.get('type') in ('box', 'room', 'wall', 'cyl', 'building', 'round_platform')]
+    roof_like = [
+        o for o in objects
+        if o.get('type') in ('roof', 'chinese_roof')
+        or (o.get('type') == 'ramp' and o.get('bounds', {}).get('min', [0, 0, 0])[2] >= 2.0)
+    ]
+    buildings_and_roofs = [
+        o for o in objects
+        if o.get('type') in ('roof', 'chinese_roof', 'building', 'room')
+        or (o.get('type') == 'ramp' and o.get('bounds', {}).get('min', [0, 0, 0])[2] >= 2.0)
+    ]
+
+    def xy_overlap(a, b):
+        ox = max(0.0, min(a['max'][0], b['max'][0]) - max(a['min'][0], b['min'][0]))
+        oy = max(0.0, min(a['max'][1], b['max'][1]) - max(a['min'][1], b['min'][1]))
+        return ox * oy
+
+    for r in roof_like:
+        rb = r.get('bounds')
+        if not rb:
+            continue
+        if r.get('type') in ('roof', 'chinese_roof') and rb['min'][2] < 1.2:
+            warnings.append(f"SUNKEN_ROOF: {r['id']} 屋顶底面 z={rb['min'][2]:.2f}m 陷地（请检查 z 高度）")
+        r_area = max(0.01, (rb['max'][0] - rb['min'][0]) * (rb['max'][1] - rb['min'][1]))
+        supported = False
+        for s in supports:
+            if s['id'] == r['id'] or not s.get('bounds'):
+                continue
+            sb = s['bounds']
+            if abs(rb['min'][2] - sb['max'][2]) <= 1.5 and xy_overlap(rb, sb) / r_area >= 0.22:
+                supported = True
+                break
+        if not supported:
+            warnings.append(f"FLOATING_ROOF: {r['id']} (z={rb['min'][2]:.2f}m) 下方缺少承重墙体/建筑底座（屋顶悬空或与墙体错位）")
+
+    for t in [o for o in objects if o.get('type') == 'tree']:
+        tb = t.get('bounds')
+        if not tb:
+            continue
+        tx = (tb['min'][0] + tb['max'][0]) * 0.5
+        ty = (tb['min'][1] + tb['max'][1]) * 0.5
+        for br in buildings_and_roofs:
+            bb = br.get('bounds')
+            if not bb:
+                continue
+            if bb['min'][0] - 0.25 <= tx <= bb['max'][0] + 0.25 and bb['min'][1] - 0.25 <= ty <= bb['max'][1] + 0.25:
+                warnings.append(f"TREE_IN_BUILDING: 树木 {t['id']} 位于 {br['id']} 屋檐/建筑范围内（请移至街道/空地外侧）")
+                break
+    return warnings
+
+
 BUILDERS = {
     'box': build_box, 'plane': build_plane, 'cyl': build_cyl, 'sphere': build_sphere, 'rock': build_rock,
-    'wall': build_wall, 'room': build_room, 'roof': build_roof, 'terrain': build_terrain, 'path': build_path,
+    'wall': build_wall, 'room': build_room, 'roof': build_roof, 'building': build_building,
+    'terrain': build_terrain, 'path': build_path,
     'fence': build_fence, 'tree': build_tree, 'forest': build_forest, 'stairs': build_stairs, 'ramp': build_ramp,
     'round_platform': build_round_platform, 'arc_pillars': build_arc_pillars, 'chinese_roof': build_chinese_roof,
 }
@@ -1093,15 +1189,16 @@ def cmd_build(args):
     apply_view('shot', scene)
     views = [{'id': v['id'], 'at': list(v['at']), 'look': list(v['look']), 'lens': float(v.get('lens', 35)), **({'ortho': float(v['ortho'])} if v.get('ortho') else {})}
              for v in layout.get('views', [])]
+    geometry_warnings = validate_layout_geometry(ctx.objects)
     dump_json(os.path.join(out, 'objects.json'), {
         'schemaVersion': 1, 'sceneId': layout.get('sceneId'), 'stateId': layout.get('stateId'), 'name': layout.get('name', ''),
         'kind': layout.get('kind', 'interior'), 'layoutHash': hashlib.sha1(raw).hexdigest()[:12], 'bounds': bounds,
         'cameras': {'overview': {'at': [round(v, 3) for v in at], 'look': [round(v, 3) for v in look], 'lens': lens}, 'plan': {'ortho': round(span, 3)}},
-        'views': views,
+        'views': views, 'geometryWarnings': geometry_warnings,
         'objects': ctx.objects, 'doors': ctx.doors, 'lights': ctx.lights,
     })
     export_glb(scene, os.path.join(out, 'base.glb'))
-    print('WHITE_MODEL_OK ' + json.dumps({'mode': 'build', 'objects': len(ctx.objects), 'doors': len(ctx.doors), 'bounds': bounds}, ensure_ascii=False))
+    print('WHITE_MODEL_OK ' + json.dumps({'mode': 'build', 'objects': len(ctx.objects), 'doors': len(ctx.doors), 'bounds': bounds, 'geometryWarnings': geometry_warnings}, ensure_ascii=False))
 
 
 def export_glb(scene, out):

@@ -84,7 +84,11 @@ description: WebAsset 漫剧电影级分镜与 3D 白模 Blocking 设计专项�
 
 ## 五、地编对齐与四阶段硬门禁（白模与首帧硬隔离）
 
-- **普通场景图 → 3D 地编**：停用 360° 全景/鱼眼，先出普通 16:9 直线透视空镜图 → 用 `round_platform` / `arc_pillars` / `chinese_roof` / `stairs` / `room` 等原语建 `layout.json`（地坪下压低 `terrain`，准确登记 `lights`）→ 渲染 `view-ref.png` 与原图做 **50% 半透明叠图**（或摆位时 `--overlay-ref`）确认地标重合。
+- **普通场景图 → 3D 地编（结构完整性铁律）**：
+  1. 停用 360° 全景/鱼眼，先出普通 16:9 直线透视空镜图；
+  2. **单体建筑一律优先用 `building` 复合原语**（`at` 底面中心 + `size` 墙体 + `roof: "gable"|"chinese"|"flat"` 自动严丝合缝扣顶，从根上杜绝屋顶悬空错位）或 `round_platform` / `arc_pillars` / `chinese_roof` / `stairs` / `room`，**严禁用 `ramp` 斜坡硬拼屋顶**；
+  3. **零穿帮三红线**：① 屋顶下方必须有完整承重墙体/柱列，严禁悬空屋顶或屋顶陷地；② 树木必须种在建筑与屋檐轮廓之外（`avoid` / 街边空地），严禁树干/树冠长进屋檐下或穿墙；③ 摊位、货箱、陈设严禁埋进铺面实心 `box` 墙体内（须按 `中心±半宽` 算清净空）；
+  4. 执行 `white-model.mjs build` 须满足 `geometryWarnings === []`，并渲染 `view-ref.png` 与原图做 **50% 半透明叠图**确认地标重合，随后在场景页点 **「3D 预览」** 平视近景核查细节。
 - **四阶段硬门禁（阶段 B/C 只锁结构与 Blocking，未经用户确认全场景白模图，严禁进入阶段 D 批量出 AI 首帧）**：
   1. **阶段 A — 脚本**：`drama-ops.mjs check-framing`（`issueCount === 0`）与 `check-events` 全绿。
   2. **阶段 B — 地编**：`white-model.mjs build` 后核对 `overview.png` / `plan.png` 尺度、`lights` 光位与 50% 叠图重合。
