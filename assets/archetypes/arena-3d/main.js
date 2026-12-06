@@ -1,4 +1,5 @@
 // Universal 3D Arena Archetype wired to HGame's 5-Pillar Kit (Design, UI, Gameplay, Art, Audio).
+// Note: starter Capsule/Box meshes are wiring placeholders only — replace with real GLB models/layered 3D visuals when building a game.
 import { installPresentationSky } from './presentation-sky.js';
 import { mountActionInterface } from './action-interface.js';
 

@@ -1,4 +1,5 @@
 // Universal 2D Horde Survivor Archetype wired to HGame's 5-Pillar Kit + 10k+ Swarm Simulation.
+// Note: starter circle/rect sprites are wiring placeholders only — replace with real art/layered visuals when building a game.
 import { mountActionInterface } from './action-interface.js';
 
 const hosted = location.pathname.startsWith('/local-games/');

@@ -67,6 +67,7 @@ export function collectPageUiAudit() {
 
   const TOUCH_SELECTOR = '.hgame-touch-root, #mobile, [data-touch], .virtual-stick';
   const DEBUG_SELECTOR = '#debug, .debug-panel, .bench-panel, [data-debug]';
+  const GAME_CONTROLS_SELECTOR = '[data-game-controls], [data-action-bar], .action-bar, .skill-bar, .shop-bar, .deck-bar, .slot-bar, .hotbar, .build-bar';
   const MODAL_SELECTOR = '[role="dialog"], [aria-modal="true"], dialog[open], #gameover, .gameover, #game-over, #levelup, .levelup, #result, .result, #pause-menu, .pause-overlay, [data-panel]:not([data-panel="hud"])';
   const SKIP_TAGS = new Set(['HTML', 'BODY', 'HEAD', 'SCRIPT', 'STYLE', 'LINK', 'META', 'TITLE', 'NOSCRIPT', 'TEMPLATE', 'CANVAS']);
   const PAINTED_TAGS = new Set(['BUTTON', 'INPUT', 'SELECT', 'TEXTAREA', 'IMG', 'SVG']);
@@ -247,18 +248,37 @@ export function collectPageUiAudit() {
     }
   }
 
+  let hasGameControls = false;
+  for (const el of document.querySelectorAll(GAME_CONTROLS_SELECTOR)) {
+    if (!isVisible(el)) continue;
+    const r = el.getBoundingClientRect();
+    if (r.width > 0 && r.height > 0) {
+      hasGameControls = true;
+      break;
+    }
+  }
+
   const visibleButtonLabels = [];
   const visibleButtonRects = [];
   const clippedButtons = [];
   const overlongButtons = [];
+  let hudButtonCount = 0;
+  let gameControlButtons = 0;
   for (const btn of document.querySelectorAll('button, [role="button"]')) {
     if (btn.closest(TOUCH_SELECTOR) || btn.closest(DEBUG_SELECTOR)) continue;
     if (!isVisible(btn)) continue;
     const rect = btn.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) continue;
+    const inGameControls = Boolean(btn.closest(GAME_CONTROLS_SELECTOR));
+    if (inGameControls) {
+      hasGameControls = true;
+      gameControlButtons++;
+    } else {
+      hudButtonCount++;
+    }
     const label = (btn.innerText || btn.textContent || btn.getAttribute('aria-label') || '').trim().slice(0, 48);
     const compactLen = label.replace(/\s+/g, ' ').trim().length;
-    const isCard = btn.classList.contains('card') || Boolean(btn.closest('#levelup, .levelup, #choices, [data-cards]'));
+    const isCard = btn.classList.contains('card') || Boolean(btn.closest('#levelup, .levelup, #choices, [data-cards], [data-game-controls], .shop-bar, .deck-bar'));
     const maxLen = isCard ? 28 : 18;
     if (compactLen > maxLen) {
       overlongButtons.push({ label: label.slice(0, 28), length: compactLen, max: maxLen });
@@ -336,7 +356,9 @@ export function collectPageUiAudit() {
   return {
     viewport: { width: vw, height: vh },
     hudAreaRatio: +(unionArea / viewportArea).toFixed(4),
-    visibleButtons: visibleButtonLabels.length,
+    visibleButtons: hudButtonCount,
+    gameControlButtons,
+    hasGameControls,
     visibleButtonLabels,
     visibleTextChars,
     debugVisible,
@@ -364,11 +386,13 @@ export function collectPageUiAudit() {
 export function evaluateUiAudit(audit, { maxHudRatio = 0.10, maxHudButtons = 1, allowDebug = false, maxHudTextChars = 140 } = {}) {
   const problems = [];
   if (!audit) return problems;
+  const effectiveMaxHudRatio = audit.hasGameControls ? Math.max(maxHudRatio, 0.32) : maxHudRatio;
+  const effectiveMaxHudTextChars = audit.hasGameControls ? Math.max(maxHudTextChars, 260) : maxHudTextChars;
   if (!allowDebug && audit.debugVisible) {
     problems.push('debug panel is visible without debug=1');
   }
-  if (!audit.modalActive && audit.hudAreaRatio > maxHudRatio) {
-    problems.push(`HUD area ratio ${audit.hudAreaRatio} exceeds ${maxHudRatio}`);
+  if (!audit.modalActive && audit.hudAreaRatio > effectiveMaxHudRatio) {
+    problems.push(`HUD area ratio ${audit.hudAreaRatio} exceeds ${effectiveMaxHudRatio}`);
   }
   if (!audit.modalActive && audit.visibleButtons > maxHudButtons) {
     problems.push(`visible HUD buttons ${audit.visibleButtons} exceed ${maxHudButtons}`);
@@ -379,8 +403,8 @@ export function evaluateUiAudit(audit, { maxHudRatio = 0.10, maxHudButtons = 1, 
   if (Array.isArray(audit.overlongButtons) && audit.overlongButtons.length > 0) {
     problems.push(`overlong button label(s): ${audit.overlongButtons.map(b => `${b.label} (${b.length}>${b.max})`).join(', ')}`);
   }
-  if (!audit.modalActive && Number.isFinite(audit.visibleTextChars) && audit.visibleTextChars > maxHudTextChars) {
-    problems.push(`visible HUD text ${audit.visibleTextChars} chars exceeds ${maxHudTextChars}`);
+  if (!audit.modalActive && Number.isFinite(audit.visibleTextChars) && audit.visibleTextChars > effectiveMaxHudTextChars) {
+    problems.push(`visible HUD text ${audit.visibleTextChars} chars exceeds ${effectiveMaxHudTextChars}`);
   }
   return problems;
 }

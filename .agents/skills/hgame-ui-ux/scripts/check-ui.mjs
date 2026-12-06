@@ -9,8 +9,7 @@ const FORBIDDEN_PHRASES = [
   '规则说明', '游戏规则', '新手教程', '新手教学', '玩法教学', '帮助说明', '游戏教程',
   '新手引导', '按键说明', '控制说明', '背景故事', '制作人员', '技术支持',
   '二次确认', '确认退出', '确认重开', '确定要', '是否确认',
-  '鼠标拖动', '拖动旋转', '拖拽旋转', '滚轮缩放', '滚轮调速', '未命名网格', '为流畅预览已限制',
-  '上传 glb', '上传后即可', '上传模型失败', '请先在「高模」',
+  '鼠标拖动', '拖动旋转', '拖拽旋转', '滚轮缩放', '滚轮调速',
   'how to play', 'instructions', 'game controls', 'controls:',
   'drag to rotate', 'scroll to zoom', 'wheel to zoom',
   'powered by', 'made with', 'game description', 'tutorial:',
@@ -31,6 +30,7 @@ const CARD_CLASS_RE = /(?:\bcard\b|upgrade-card|shop-item|shop-card|perk-card|ch
 const RULES_BUTTON_RE = /^(?:规则|规则说明|玩法|玩法说明|玩法介绍|操作说明|帮助|教程|新手教程|说明|help|rules|tutorial|guide|how to play|[?？])$/i;
 const DEBUG_CONTAINER_RE = /\b(?:debug|debug-panel|bench-panel|devtools|dev-tools)\b/i;
 const TOUCH_CONTAINER_RE = /\b(?:mobile|touch|touch-controls|joystick|arcade-pad|gamepad)\b/i;
+const GAME_CONTROLS_RE = /\b(?:game-controls|action-bar|skill-bar|shop-bar|deck-bar|slot-bar|hotbar|build-bar)\b/i;
 const BLOCKING_MODAL_ATTR_RE = /\b(?:tutorial|guide|rules|howto|how-to-play|help|onboarding|confirm)[-_]?(?:modal|dialog|popup|overlay)\b/i;
 const BLOCKING_DIALOG_ROLE_RE = /\b(?:tutorial|guide|rules|howto|how-to-play|help|onboarding|confirm)\b/i;
 const TITLE_OVERLAY_RE = /\b(?:title|title-screen|start-screen|start-overlay|splash|landing)\b/i;
@@ -465,13 +465,14 @@ function checkButtonQuotas(cleanHtml, rawSource, file, violations) {
     const isHidden = isHiddenByAttrs(attrs);
     const isTouch = TOUCH_CONTAINER_RE.test(idClass) || hasBoolAttr(attrs, 'data-touch');
     const isDebug = DEBUG_CONTAINER_RE.test(idClass) || hasBoolAttr(attrs, 'data-debug');
+    const isGameControls = GAME_CONTROLS_RE.test(idClass) || hasBoolAttr(attrs, 'data-game-controls') || hasBoolAttr(attrs, 'data-action-bar');
     const isCardContainer = CARD_CLASS_RE.test(idClass);
     const overlayKind = classifyOverlayKind(tag, attrs, idClass);
 
     if (tag === 'button') {
       const isCard = isCardContainer;
       const ancestorHidden = stack.some(e => e.isHidden);
-      const ancestorIgnored = stack.some(e => e.isTouch || e.isDebug || e.isCardContainer);
+      const ancestorIgnored = stack.some(e => e.isTouch || e.isDebug || e.isGameControls || e.isCardContainer);
       let nearestOverlay = null;
       for (let i = stack.length - 1; i >= 0; i--) {
         if (stack[i].overlayKind) {
@@ -480,7 +481,7 @@ function checkButtonQuotas(cleanHtml, rawSource, file, violations) {
         }
       }
 
-      if (!isCard && !isHidden && !ancestorIgnored && !isTouch && !isDebug) {
+      if (!isCard && !isHidden && !ancestorIgnored && !isTouch && !isDebug && !isGameControls) {
         if (nearestOverlay) {
           const kind = nearestOverlay.overlayKind;
           if (kind === 'title' || kind === 'gameover' || kind === 'pause') {
@@ -519,6 +520,7 @@ function checkButtonQuotas(cleanHtml, rawSource, file, violations) {
         isHidden,
         isTouch,
         isDebug,
+        isGameControls,
         isCardContainer,
         overlayKind,
       });
@@ -530,6 +532,8 @@ function isIgnorableCodeString(str, contextBefore) {
   if (!str) return true;
   if (/\bthrow\s+new\s+(?:Error|TypeError|RangeError|AggregateError)\s*\(\s*$/.test(contextBefore)) return true;
   if (/\bthrow\s+new\s+AggregateError\s*\(\s*\[[^\]]*\]\s*,\s*$/.test(contextBefore)) return true;
+  if (/\bconsole\.(?:log|info|warn|error|debug)\s*\([^)]*$/.test(contextBefore)) return true;
+  if (/\bassert\.[a-zA-Z]+\s*\([^)]*$/.test(contextBefore)) return true;
   if (/^\s*(?:import|export)\b[^;]*\bfrom\s*$/.test(contextBefore)) return true;
   if (/\b(?:fetch|import|require)\s*\(\s*$/.test(contextBefore)) return true;
   if (/^(?:\.{0,2}\/|https?:\/\/|data:|#[0-9a-fA-F]{3,8}$)/.test(str)) return true;

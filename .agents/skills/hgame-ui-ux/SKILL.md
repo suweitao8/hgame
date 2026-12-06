@@ -36,12 +36,21 @@ npm run snapshot -- "<game-dir>" --check-ui
 ## 3. Genre-Fit Layout & Anti-Workaround Rule (按品类合理设计)
 
 - **动作 / 街机 / 割草类**：局内常驻非核心按钮 `<= 1` 个（角落暂停或静音图标，短局可为 `0` 个），保持画面最大可见面积。
-- **卡牌 / 自走棋 / 策略 / 经营类**：使用**简洁语义化 DOM 卡片**承载商店、编队、升级与抉择交互，**严禁为了绕过 DOM 检查而把复杂面板/商店/列表全部手画进 `<canvas>`**（手绘 Canvas UI 难以排版维护且严重拖垮开发质量）。
+- **卡牌 / 自走棋 / 塔防 / 策略 / 经营类**：把核心玩法操作栏（商店、卡槽、技能栏、建造栏、加速/刷新）放进语义化 DOM 容器 **`data-game-controls`**（或 `.action-bar` / `.shop-bar` / `.skill-bar` / `.deck-bar` / `.slot-bar` / `.build-bar`），`check-ui` 与 `snapshot --check-ui` 会自动放行该区域的多按钮玩法交互（仍严格检查防重叠、防出界、零废话、禁规则按钮）。**严禁为了绕过 DOM 检查而把复杂面板/商店/列表全部手画进 `<canvas>`**。
 - 卡片与抉择规范：
   - **整卡即按钮**（`<button type="button" class="card">...</button>`），禁止卡片内再套「选择」按钮。
   - 卡面不写完整句（禁 `。`），单卡信息控制在 `<= 18` 字（图标 + 短名 + 绿正/红负数值，如 `⚔️ 狂暴 +25% 攻速`）。
   - 居中升级/事件/结算浮层打开时，隐藏底层边缘 HUD 避免数字重影；关闭仅留单一入口或点遮罩关闭。
   - 抉择区用明确 `选项` 标题且 `<= 4` 项，每项为单层直白选项（必要时同行附数值/成本），不做“标题 + 装饰副文案”两行堆叠。
+
+```html
+<!-- 策略 / 自走棋 / 塔防：用 data-game-controls 承载合法 DOM 玩法栏 -->
+<div class="shop-bar" data-game-controls>
+  <button type="button" class="card"><span>🔥 火蜥</span><em class="pos">2 金</em></button>
+  <button type="button" id="reroll">刷新 2G</button>
+  <button type="button" id="buy-xp">升级 4G</button>
+</div>
+```
 
 ## 4. Reference Markup Pattern
 

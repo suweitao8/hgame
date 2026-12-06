@@ -281,3 +281,65 @@ test('documented 15-ui-kit snippet APIs execute cleanly', () => {
   const i18n = createI18n({ locale: 'zh', fallbackLocale: 'en', messages: { zh: { hp: '♥ {v}' }, en: { hp: 'HP {v}' } } });
   assert.equal(i18n.t('hp', { v: 120 }), '♥ 120');
 });
+
+test('semantic gameplay control bars pass lintFiles and evaluateUiAudit without forcing Canvas UI workarounds', () => {
+  const cleanStrategy = lintFiles([
+    {
+      rel: 'index.html',
+      content: [
+        '<!doctype html><html><body>',
+        '<canvas id="game"></canvas>',
+        '<div id="hud"><span id="gold">💰 12</span><button id="pause" type="button" aria-label="暂停">⏸</button></div>',
+        '<div class="shop-bar" data-game-controls>',
+        '  <button type="button" class="card"><span>🔥 火蜥</span><em class="pos">2 金</em></button>',
+        '  <button type="button" id="reroll">刷新</button>',
+        '  <button type="button" id="buy-xp">升级</button>',
+        '  <button type="button" id="speed">2x</button>',
+        '</div>',
+        '</body></html>',
+      ].join('\n'),
+    },
+    {
+      rel: 'src/main.js',
+      content: [
+        'console.warn("调试日志：当前波次刷新耗时超过预期，请检查刷怪表配置。");',
+        'const hudLabel = "💰 12";',
+      ].join('\n'),
+    },
+  ]);
+  assert.equal(cleanStrategy.pass, true, JSON.stringify(cleanStrategy.violations));
+
+  // Rules buttons inside game-controls are still rejected.
+  const badStrategy = lintFiles([
+    {
+      rel: 'index.html',
+      content: '<div class="shop-bar" data-game-controls><button type="button">刷新</button><button type="button">规则说明</button></div>',
+    },
+  ]);
+  assert.equal(badStrategy.pass, false);
+  assert.ok(badStrategy.violations.some(v => v.rule === 'forbidden-rules-button'));
+
+  // Runtime audit allows up to 32% area & 260 chars when gameplay control bar is active, while keeping non-core HUD <= 1 button.
+  assert.deepEqual(
+    evaluateUiAudit({
+      hudAreaRatio: 0.24,
+      visibleButtons: 1,
+      gameControlButtons: 5,
+      hasGameControls: true,
+      visibleTextChars: 210,
+      debugVisible: false,
+      modalActive: false,
+    }),
+    [],
+  );
+  const bloatedBar = evaluateUiAudit({
+    hudAreaRatio: 0.42,
+    visibleButtons: 2,
+    gameControlButtons: 5,
+    hasGameControls: true,
+    visibleTextChars: 310,
+    debugVisible: false,
+    modalActive: false,
+  });
+  assert.equal(bloatedBar.length, 3);
+});
