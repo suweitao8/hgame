@@ -11,7 +11,7 @@ const extractScript = path.join(repoRoot, '.agents', 'skills', 'hgame-reverse-en
 const probeScript = path.join(repoRoot, '.agents', 'skills', 'hgame-reverse-engineering', 'scripts', 'probe-spec-draft.mjs');
 const exportSpecScript = path.join(repoRoot, '.agents', 'skills', 'hgame-reverse-engineering', 'scripts', 'export-clean-spec.mjs');
 const cleanScript = path.join(repoRoot, '.agents', 'skills', 'hgame-reverse-engineering', 'scripts', 'clean-research.mjs');
-const validateSpecScript = path.join(repoRoot, '.agents', 'skills', 'hgame-spec-forge', 'scripts', 'validate-spec.mjs');
+const validateSpecScript = path.join(repoRoot, '.agents', 'skills', 'hgame-reverse-engineering', 'scripts', 'validate-spec.mjs');
 
 function runStep(script, args, label) {
   const res = spawnSync(process.execPath, [script, ...args], { stdio: 'inherit' });

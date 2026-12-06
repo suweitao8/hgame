@@ -14,7 +14,7 @@ import {
 
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(testDir, '..');
-const validatorScript = path.join(repoRoot, '.agents', 'skills', 'hgame-spec-forge', 'scripts', 'validate-spec.mjs');
+const validatorScript = path.join(repoRoot, '.agents', 'skills', 'hgame-reverse-engineering', 'scripts', 'validate-spec.mjs');
 const pipelineScript = path.join(repoRoot, 'scripts', 're-pipeline.mjs');
 const doctorScript = path.join(repoRoot, 'scripts', 'doctor-playability.mjs');
 

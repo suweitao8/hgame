@@ -98,8 +98,28 @@ async function main() {
 
   let created = 0;
   let existing = 0;
+  let pruned = 0;
+  const activeNames = new Set(skills.map((s) => s.name));
+  const sourcePrefix = normalizePath(skillsSourceRoot) + path.sep;
   for (const root of targetRoots) {
     await ensureRealDirectory(root);
+    // Prune stale symlinks/junctions that pointed to retired skills inside this repo.
+    const existingEntries = await readdir(root, { withFileTypes: true });
+    for (const entry of existingEntries) {
+      if (activeNames.has(entry.name)) continue;
+      const linkPath = path.join(root, entry.name);
+      try {
+        const st = await lstat(linkPath);
+        if (!st.isSymbolicLink()) continue;
+        const target = normalizePath(await readlink(linkPath));
+        if (target.startsWith(sourcePrefix)) {
+          await rm(linkPath, { recursive: true, force: true });
+          pruned += 1;
+        }
+      } catch {
+        // Ignore unreadable entries.
+      }
+    }
     for (const skill of skills) {
       const status = await ensureLink(path.join(root, skill.name), skill.dir);
       if (status === 'created') created += 1;
@@ -108,7 +128,7 @@ async function main() {
   }
 
   console.log(
-    `[sync-skills] Synced ${skills.length} HGame skill(s) across ${targetRoots.length} host directories (created=${created}, existing=${existing})`,
+    `[sync-skills] Synced ${skills.length} skill(s) across ${targetRoots.length} host directories (created=${created}, existing=${existing}, pruned=${pruned})`,
   );
 }
 

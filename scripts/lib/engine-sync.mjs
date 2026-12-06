@@ -43,7 +43,7 @@ export const ENGINE_MANAGED_SCRIPT_LIBS = Object.freeze([
 export const ENGINE_MANAGED_SCRIPT_FILES = Object.freeze([
   ...ENGINE_MANAGED_SCRIPTS.map(s => ({ dest: `scripts/${s}`, src: `scripts/${s}` })),
   { dest: 'scripts/check-ui.mjs', src: '.agents/skills/hgame-ui-ux/scripts/check-ui.mjs' },
-  { dest: 'scripts/check-level.mjs', src: '.agents/skills/hgame-level-architect/scripts/check-level.mjs' },
+  { dest: 'scripts/check-level.mjs', src: '.agents/skills/hgame/scripts/check-level.mjs' },
   { dest: 'scripts/lib/hgame-license.txt', src: 'LICENSE' },
   ...ENGINE_MANAGED_SCRIPT_LIBS.map(lib => ({ dest: `scripts/lib/${lib}`, src: `scripts/lib/${lib}` })),
 ]);
@@ -51,7 +51,6 @@ export const ENGINE_MANAGED_SCRIPT_FILES = Object.freeze([
 export const ENGINE_MANAGED_DOCS = Object.freeze([
   { dest: 'docs/hgame/AGENTS.md', src: 'assets/template/AGENTS.md' },
   { dest: 'docs/hgame/UI-UX-STANDARD.md', src: '.agents/skills/hgame-ui-ux/SKILL.md' },
-  { dest: 'docs/hgame/LEVEL-ARCHITECT.md', src: '.agents/skills/hgame-level-architect/SKILL.md' },
   { dest: 'docs/hgame/USER-AND-AGENT-GUIDE.md', src: 'docs/guides/USER-AND-AGENT-GUIDE.md' },
   { dest: 'docs/hgame/MINIGAME-PACKAGING.md', src: 'docs/guides/MINIGAME-PACKAGING.md' },
 ]);
@@ -524,8 +523,8 @@ async function syncProjectAgentsRulesBanner(projectDir, meta) {
   const commitLabel = meta.engineCommit ? meta.engineCommit.slice(0, 7) : 'local';
   const banner = [
     HGAME_RULES_BEGIN,
-    `> **HGame 规范与设计同步（自动维护 · ${meta.engineVersion} @ ${commitLabel}）**：禁止直接修改此区块、\`vendor/hgame/\` 与 \`docs/hgame/\`。每次开发与设计调整前，请先查阅随引擎同步的最新权威规范：[docs/hgame/AGENTS.md](docs/hgame/AGENTS.md)（项目规范/模块速查）、[docs/hgame/UI-UX-STANDARD.md](docs/hgame/UI-UX-STANDARD.md)（极简反臃肿 UI 规范）、[docs/hgame/USER-AND-AGENT-GUIDE.md](docs/hgame/USER-AND-AGENT-GUIDE.md)（系统卡片 01..16）。`,
-    `> **核心红线**：**Minimalist Anti-Bloat UI**（Zero-Prose / 按钮预算 / No Modals / Subtract-First，校验 \`check-ui.mjs\` + \`snapshot.mjs --check-ui\`）、**强制验收自测闭环**（交付前必须跑通 \`node scripts/accept.mjs . --webasset\` 并产出最新 \`build/acceptance-report.json\`，禁止未经实机验收直接通过）、**WebAsset 统一托管与 AI 自验**（\`game.config.json\` 严格白名单，禁止自启开发服务器或让用户动手操作）、**Direct \`main\` 单对话开发与阶段提交**。`,
+    `> **HGame 引擎同步（自动维护 · ${meta.engineVersion} @ ${commitLabel}）**：勿手改此区块、\`vendor/hgame/\` 与 \`docs/hgame/\`。规范速查：[docs/hgame/AGENTS.md](docs/hgame/AGENTS.md) | [docs/hgame/UI-UX-STANDARD.md](docs/hgame/UI-UX-STANDARD.md) | \`npm run api -- --map\`。`,
+    `> **核心红线**：品质与可玩性优先、WebAsset 统一实机验收（\`npm run accept:webasset\`，禁另起单游戏端口）、Direct \`main\` 阶段提交。`,
     HGAME_RULES_END,
   ].join(eol);
 

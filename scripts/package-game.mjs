@@ -1634,6 +1634,10 @@ function includeSdkPath(rel) {
   if (parts.some(p => !p || p === '.' || p === '..' || /[. ]$/.test(p) || SDK_CACHE_DIRS.has(p) || p.startsWith('.hgame.local') || p === '.npmrc' ||
     p === '.env' || (p.startsWith('.env.') && p !== '.env.example'))) return false;
   if (lower === 'docs/superpowers' || lower.startsWith('docs/superpowers/')) return false;
+  if (lower.startsWith('.agents/skills/')) {
+    const skillName = parts[2] || '';
+    if (skillName !== 'hgame' && !skillName.startsWith('hgame-')) return false;
+  }
   if (parts.includes('dist') && lower !== 'assets/profiles/pixi2d/dist' &&
     !lower.startsWith('assets/profiles/pixi2d/dist/')) return false;
   return !SKIP_BASENAMES.has(parts.at(-1));

@@ -17,7 +17,7 @@ import {
 import { auditDesignDocs } from '../scripts/check-design-docs.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const checkLevelScript = path.join(root, '.agents', 'skills', 'hgame-level-architect', 'scripts', 'check-level.mjs');
+const checkLevelScript = path.join(root, '.agents', 'skills', 'hgame', 'scripts', 'check-level.mjs');
 
 test('1. grid-2d BFS reachability, unreachable !, isolated islands x, and modular-3d level.json', () => {
   assert.equal(STAGE_CELL_PALETTE['~'].swimOnly, true);
