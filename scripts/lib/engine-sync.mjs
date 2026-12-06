@@ -51,6 +51,7 @@ export const ENGINE_MANAGED_SCRIPT_FILES = Object.freeze([
 
 export const ENGINE_MANAGED_DOCS = Object.freeze([
   { dest: 'docs/hgame/AGENTS.md', src: 'assets/template/AGENTS.md' },
+  { dest: 'docs/hgame/GAME-CRAFT.md', src: '.agents/skills/hgame-game-craft/SKILL.md' },
   { dest: 'docs/hgame/UI-UX-STANDARD.md', src: '.agents/skills/hgame-ui-ux/SKILL.md' },
   { dest: 'docs/hgame/USER-AND-AGENT-GUIDE.md', src: 'docs/guides/USER-AND-AGENT-GUIDE.md' },
   { dest: 'docs/hgame/MINIGAME-PACKAGING.md', src: 'docs/guides/MINIGAME-PACKAGING.md' },
@@ -524,7 +525,7 @@ async function syncProjectAgentsRulesBanner(projectDir, meta) {
   const commitLabel = meta.engineCommit ? meta.engineCommit.slice(0, 7) : 'local';
   const banner = [
     HGAME_RULES_BEGIN,
-    `> **HGame 引擎同步（自动维护 · ${meta.engineVersion} @ ${commitLabel}）**：勿手改此区块、\`vendor/hgame/\` 与 \`docs/hgame/\`。规范速查：[docs/hgame/AGENTS.md](docs/hgame/AGENTS.md) | [docs/hgame/UI-UX-STANDARD.md](docs/hgame/UI-UX-STANDARD.md) | \`npm run api -- --map\`。`,
+    `> **HGame 引擎同步（自动维护 · ${meta.engineVersion} @ ${commitLabel}）**：勿手改此区块、\`vendor/hgame/\` 与 \`docs/hgame/\`。规范速查：[docs/hgame/AGENTS.md](docs/hgame/AGENTS.md) | [docs/hgame/GAME-CRAFT.md](docs/hgame/GAME-CRAFT.md) | [docs/hgame/UI-UX-STANDARD.md](docs/hgame/UI-UX-STANDARD.md) | \`npm run api -- --map\`。`,
     `> **核心红线**：品质与可玩性优先、WebAsset 统一实机验收（\`npm run accept:webasset\`，禁另起单游戏端口）、Direct \`main\` 阶段提交。`,
     HGAME_RULES_END,
   ].join(eol);

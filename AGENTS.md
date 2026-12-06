@@ -20,8 +20,9 @@ HGame is an **AI-Native Universal HTML5 Game Template & Production Kit** built a
 
 ## 4. Skills, UI & Asset Pipelines (按需查阅，避免噪音)
 - **核心 Skills（`.agents/skills/`）**：
-  - `hgame`：造游工作流、选栈决策、VFX/音频复用、打包与按需校验脚本（`check-level` / `sim-balance` / `check-story-graph`）。
-  - `hgame-ui-ux`：游戏极简 UI 规范（Zero-Prose、无阻断弹窗、竖屏右下角拇指区、按品类选用语义化 DOM 卡片而非手绘 Canvas UI）。WebAsset 后台界面规范见 `webasset/AGENTS.md`。
+  - `hgame`：造游工作流、选栈决策、资产复用/打包与按需校验脚本（`check-level` / `sim-balance` / `check-story-graph`）。
+  - `hgame-game-craft`：零外部资产全栈制作工艺（程序 3C 手感、2D/3D 程序化美术、策划节奏、24 预设 0-KB 合成音效与自适应 BGM、地编打光、三段式零贴图 VFX 及截图视觉自审）。
+  - `hgame-ui-ux`：游戏极简 UI 规范（Zero-Prose、无阻断弹窗、竖屏右下角拇指区、语义化 `data-game-controls` DOM 栏与卡片而非手绘 Canvas UI）。WebAsset 后台界面规范见 `webasset/AGENTS.md`。
   - `hgame-reverse-engineering`：外部游戏只读逆向取证、`clean-spec` 合规与 `1-1-2-1` 最小切片双门禁（`re:eval` + `re:doctor`）。
   - `hgame-bilibili-toy`：仅在明确发布 B 站 Toy 时激活（`--target toy` + `toy` CLI 两段式提审）。
 - **媒体与 3D 产线**：2D 概念/精灵仅用宿主内置生图（禁本地 ComfyUI txt2img）；音频先查 WebAsset 存量，新制通用音频须回流 WebAsset 并经 `process:audio` 达标；3D 模型与 23(+3) 骨骼动画遵循 T5 LOD 预算、`npm run anim:kits` 优先、不混 `realistic`/`anime` 且不用 `turn_in_place` 槽位。详细产线参数见 `docs/guides/ASSET-AND-AUDIO-PIPELINE.md` 与 `docs/rendering/ASSET-MODEL-LOD-SPEC.md`。

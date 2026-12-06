@@ -22,7 +22,7 @@ description: >-
      npm run api -- --recipe <2d|horde|3d|ui|kit|network>   # 游戏项目内可用 --recipe current
      npm run api -- <keyword>
      ```
-   - 做特效、音效、BGM、3D 角色、道具或材质前，**先查本地 WebAsset 共享资产库并用一条命令自动带齐依赖导进游戏**（覆盖数千条现成 SFX/BGM/VFX/3D 模型/PBR 材质/骨骼角色，彻底告别手搓方块与缺文件 404）：
+   - **零外部资产也能做全套**：程序化 2D/3D 美术、24 套 0-KB 合成音效 + 6 种自适应 BGM、程序化地编与三段式零贴图 VFX 见专项技能 `hgame-game-craft`。如需直接复用本地 WebAsset 共享资产库（可选加速），可用 `npm run lib` 一键查库并带依赖导入：
      ```powershell
      npm run lib -- stats
      npm run lib -- search <关键词> --type <sfx|music|stream|vfx|model|material|character|all>
@@ -87,10 +87,11 @@ npm run release -- --version 1.0                 # 或根目录: npm run package
 
 ---
 
-## 5. Companion Skills (按需激活，仅 3 个)
+## 5. Companion Skills (按需激活，仅 4 个)
 
 | Scenario | Skill |
 |---|---|
+| **零外部资产全栈制作工艺**（程序 3C、2D/3D 程序化美术、策划节奏、0-KB 多层音效/BGM、地编构图、三段式复合 VFX） | `hgame-game-craft` |
 | 游戏 HUD / 菜单 / 卡片界面设计与竖屏触控布局 | `hgame-ui-ux` |
 | 对外部游戏做只读逆向取证并按净室 `clean-spec` 装配 HGame 工程 | `hgame-reverse-engineering` |
 | 接入 B 站 Toy SDK、打 `--target toy` 包或用 `toy` CLI 发布 | `hgame-bilibili-toy` |

@@ -807,7 +807,8 @@ test('Loudness tier classification, intensity/distance offsets, gain clamping, s
   assert.ok(Math.abs(getComboStepPitchFactor(12) - 2.0) < 1e-6);
   const pcmCombo = synthesizeSfxPcm('comboStep', { step: 7, sampleRate: 16000 });
   assert.ok(pcmCombo.length > 0 && peakOf(pcmCombo) > 0.01);
-  for (const name of ['textBlip', 'microTick', 'heartbeat', 'retroOneUp', 'retroClear']) {
+  for (const name of ['textBlip', 'microTick', 'heartbeat', 'retroOneUp', 'retroClear', 'dash', 'block', 'crit', 'coin', 'card', 'cast', 'step', 'defeat']) {
+    assert.ok(SYNTH_PRESETS[name], `missing synth preset ${name}`);
     const pcm = synthesizeSfxPcm(name, { sampleRate: 16000 });
     assert.ok(pcm.length > 0 && peakOf(pcm) > 0.01, `Expected audible PCM for ${name}`);
   }

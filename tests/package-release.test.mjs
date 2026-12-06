@@ -493,6 +493,7 @@ test('package-game --engine outputs complete SDK build with workspace skill, use
       '.agents/skills/hgame/scripts/sim-balance.mjs',
       '.agents/skills/hgame/scripts/check-level.mjs',
       '.agents/skills/hgame/scripts/check-story-graph.mjs',
+      '.agents/skills/hgame-game-craft/SKILL.md',
       '.agents/skills/hgame-ui-ux/SKILL.md',
       '.agents/skills/hgame-ui-ux/scripts/check-ui.mjs',
       '.agents/skills/hgame-reverse-engineering/SKILL.md',

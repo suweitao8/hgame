@@ -1,7 +1,7 @@
 # Generated HGame Project Rules
 
 ## 1. Quality First (先把游戏做好玩、好看)
-- **先通核心循环，再扩充内容**：优先把操作手感、视觉层次（前/中/背景分离、清晰剪影、打击/反馈特效）与音画反馈做扎实，尽早在 WebAsset 实机看截图试玩调优，不要把精力消耗在空壳菜单或过度文档上。
+- **先通核心循环，再扩充内容**：优先把操作手感、视觉层次（前/中/背景分离、清晰剪影、打击/反馈特效）与音画反馈做扎实，尽早在 WebAsset 实机看截图试玩调优，不要把精力消耗在空壳菜单或过度文档上。零外部资产全栈制作配方（程序 3C、2D/3D 程序化美术、策划节奏、0-KB 合成音效/BGM、地编打光与三段式 VFX）见 [docs/hgame/GAME-CRAFT.md](docs/hgame/GAME-CRAFT.md)。
 - **查 API 不盲扫、不瞎造轮子**：查询引擎模块与当前项目入口优先运行 `npm run api -- --map`、`npm run api -- --recipe current`、`npm run api -- <keyword>`，优先复用 `vendor/hgame/` 已有能力。
 
 ## 2. Architecture & Engine Boundaries
