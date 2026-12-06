@@ -15,13 +15,19 @@ description: >-
    - **禁止把原型占位圆圈/胶囊/纯色方块当成品交差**：2D 游戏必须有清晰的背景纵深/地表质感、带朝向与剪影特征的角色/敌怪（优先用精灵图集或分层绘制，配呼吸/位移倾斜/攻击伸缩动效）；3D 游戏必须有明确主光+冷暖补光+真实投影+地面纹理/环境道具，避免纯灰地面上单色方块互撞。
    - **打击感与即时反馈**：每次攻击/命中/受伤/拾取/升级都应同时给出视觉（前摇预警、刀光/轨迹、受击闪白、粒子、短顿帧、轻震屏）+ 听觉（`audio.playSynth` 或已入库 SFX 分层）反馈。
    - **必看实机截图自审**：每次重要视觉改动与交付前，必须亲自用图片读取工具查看 `build/acceptance/desktop.png` 与 `mobile.png`，确认构图清晰、主体醒目、无文字遮挡/穿帮后再继续或交付。
-3. **Lookup First, Zero Blind Scan**：查引擎能力与最小接线代码优先用 CLI，严禁通读 `assets/runtime/` 或 `three/` 源码：
-   ```powershell
-   npm run api -- --map
-   npm run api -- --recipe <2d|horde|3d|ui|kit|network>   # 游戏项目内可用 --recipe current
-   npm run api -- <keyword>
-   npm run api -- --module <name>
-   ```
+3. **Lookup & Asset-Reuse First (零盲扫查 API + 一键复用现成高质量资产)**：
+   - 查引擎能力与最小接线代码优先用 CLI，严禁通读 `assets/runtime/` 或 `three/` 源码：
+     ```powershell
+     npm run api -- --map
+     npm run api -- --recipe <2d|horde|3d|ui|kit|network>   # 游戏项目内可用 --recipe current
+     npm run api -- <keyword>
+     ```
+   - 做特效、音效、BGM、3D 角色、道具或材质前，**先查本地 WebAsset 共享资产库并用一条命令自动带齐依赖导进游戏**（覆盖数千条现成 SFX/BGM/VFX/3D 模型/PBR 材质/骨骼角色，彻底告别手搓方块与缺文件 404）：
+     ```powershell
+     npm run lib -- stats
+     npm run lib -- search <关键词> --type <sfx|music|stream|vfx|model|material|character|all>
+     npm run lib -- use <type> <id> --game "<game-dir>"     # 游戏根目录内可省略 --game
+     ```
 
 ---
 

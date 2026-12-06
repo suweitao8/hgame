@@ -23,6 +23,8 @@
 ```powershell
 npm run api -- --map                    # 查引擎能力与模块
 npm run api -- --recipe current         # 看当前入口接线
+npm run lib -- search <词> --type vfx   # 查 WebAsset 现成 SFX/BGM/VFX/3D/材质/角色
+npm run lib -- use <type> <id>          # 一键带依赖导进 ./assets/
 npm run check:design                    # 设计文档一致性
 npm test                                # 单元测试
 npm run check                           # 快速静态/语法/UI 检查

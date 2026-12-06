@@ -28,6 +28,7 @@ function printUsage() {
 }
 
 const CAPABILITY_MAP = [
+  { need: 'Search & one-command import curated WebAsset SFX, BGM, VFX packs, 3D props, PBR materials & rigged characters', module: 'scripts/lib-assets.mjs', keyApis: 'npm run lib -- stats; npm run lib -- search <keyword> [--type sfx|music|stream|vfx|model|material|character]; npm run lib -- use <type> <id> --game <dir>' },
   { need: '5-Pillar Universal Game Template (Design Blueprint, Art Theme, Audio Director, Session Loop, Anti-Bloat UI Shell)', module: 'kit/index.js (kit/blueprint.js, art-themes.js, audio-director.js, game-session.js, game-shell-dom.js)', keyApis: 'createBlueprintFromIdea, defineGameBlueprint, evaluateBlueprintBalance, getArtTheme, createAudioDirector, createGameSession, mountGameShell; npm run api -- --recipe kit' },
   { need: 'PvZ-style gameplay-first stage & campaign design, sawtooth wave pacing, counter checks, light barks, and 60Hz StageDirector', module: 'kit/stage-architect.js', keyApis: 'defineStage, analyzeStageDesign, analyzeCampaignProgression, createStageDirector, STAGE_CELL_PALETTE; npm run check:level' },
   { need: 'Default 2D PixiJS rendering, input and effects', module: 'generated project src/engine/*', keyApis: 'startPixiGame, Renderer2D, createDrawGroup, createSwarmLayer, ProceduralAtlas.registerSheet, createCatalogGameAtlas, JuiceSystem, InputAndAudio; npm run api -- --recipe 2d' },

@@ -9,6 +9,7 @@
   },
   "scripts": {
     "api": "node scripts/query-api.mjs",
+    "lib": "node scripts/lib-assets.mjs",
     "assets": "node scripts/assets.mjs",
     "build": "node scripts/package-game.mjs",
     "release": "node scripts/package-game.mjs",

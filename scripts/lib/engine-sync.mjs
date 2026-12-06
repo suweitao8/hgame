@@ -11,6 +11,7 @@ export const ENGINE_SYNC_MANIFEST = '.hgame-sync.json';
 
 export const ENGINE_MANAGED_SCRIPTS = Object.freeze([
   'query-api.mjs',
+  'lib-assets.mjs',
   'package-game.mjs',
   'project-profiles.mjs',
   'toy-preflight.mjs',
