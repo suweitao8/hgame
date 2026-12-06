@@ -25,12 +25,12 @@ async function cutVoiceRun(input, output, start, duration, frames) {
 }
 
 const { values } = parseArgs({ options: {
-  project: { type: 'string' }, chapter: { type: 'string' }, input: { type: 'string' },
+  project: { type: 'string' }, chapter: { type: 'string' }, input: { type: 'string' }, scene: { type: 'string' },
 } });
 
-async function publish({ project, chapter, input }) {
+async function publish({ project, chapter, input, scene }) {
   if (!project || !/^[1-9]\d{0,5}$/.test(chapter ?? '') || !input) {
-    throw new Error('Usage: publish-preview.mjs --project <project dir> --chapter <n> --input <render output>');
+    throw new Error('Usage: publish-preview.mjs --project <project dir> --chapter <n> --input <render output> [--scene <SC01>]');
   }
   const projectDir = path.resolve(project);
   const slug = path.basename(projectDir);
@@ -43,6 +43,52 @@ async function publish({ project, chapter, input }) {
     read(projectDir, 'scenes.json').catch(error => { if (error.code === 'ENOENT') return []; throw error; }),
   ]);
   const source = await voicePreviewSource({ projectDir, slug, project: meta, characters, storyboard });
+
+  if (scene) {
+    const sceneId = String(scene).trim();
+    const sceneSource = { scenes: [sceneId], shots: source.shots.filter(row => row[1] === sceneId) };
+    if (!sceneSource.shots.length || sceneSource.shots.some(row => !row[9])
+        || JSON.stringify(sceneSource) !== JSON.stringify(evidence.source)) {
+      throw new Error('Scene preview is missing input evidence or its storyboard changed. Render ' + sceneId + ' first.');
+    }
+    const sceneEvidence = evidence.scenes?.[sceneId];
+    if (!sceneEvidence?.file || !/^[a-zA-Z0-9._-]+\.mp4$/.test(sceneEvidence.file)
+        || !Number.isFinite(sceneEvidence.seconds) || sceneEvidence.seconds <= 0
+        || sceneEvidence.shots?.join() !== sceneSource.shots.map(shot => shot[0]).join()) {
+      throw new Error('A verified scene render is required for ' + sceneId);
+    }
+    const info = await stat(path.join(input, sceneEvidence.file));
+    if (!info.isFile() || !info.size) throw new Error('Missing preview file ' + sceneEvidence.file);
+    const revision = randomBytes(8).toString('hex');
+    const previewRoot = path.join(projectDir, 'media', VOICE_PREVIEW_DIRECTORY, padded);
+    const directory = path.join(previewRoot, revision);
+    await mkdir(directory, { recursive: true });
+    await copyFile(path.join(input, sceneEvidence.file), path.join(directory, sceneEvidence.file));
+    const currentPath = path.join(previewRoot, 'current.json');
+    const existing = await readFile(currentPath, 'utf8').then(JSON.parse).catch(() => ({}));
+    const nextManifest = {
+      ...(existing && typeof existing === 'object' ? existing : {}),
+      scenePreviews: {
+        ...(existing?.scenePreviews && typeof existing.scenePreviews === 'object' ? existing.scenePreviews : {}),
+        [sceneId]: {
+          revision,
+          file: sceneEvidence.file,
+          durationSec: sceneEvidence.seconds,
+          source: sceneSource,
+        },
+      },
+    };
+    const temp = path.join(directory, 'current.json');
+    await writeFile(temp, JSON.stringify(nextManifest), { flag: 'wx' });
+    await rename(temp, currentPath);
+    return {
+      revision,
+      scene: sceneId,
+      shots: sceneSource.shots.length,
+      videoUrl: '/files/drama/' + slug + '/media/' + VOICE_PREVIEW_DIRECTORY + '/' + padded + '/' + revision + '/' + sceneEvidence.file,
+    };
+  }
+
   if (!source.shots.length || source.shots.some(row => !row[9])
       || JSON.stringify(source) !== JSON.stringify(evidence.source)) {
     throw new Error('Preview is missing input evidence or its storyboard changed. Render the current chapter first.');

@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync } from 'node:fs';
-import { copyFile, mkdir, readdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readdir, readFile, realpath, rename, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { createStaticHandler } from './server-core.mjs';
-import { resolveDramaSceneState } from '../public/js/hgame-drama-scene-state.mjs';
+import { buildAttachmentDisposition, createStaticHandler, MIME } from './server-core.mjs';
+import { serveMediaFile } from './media-file.mjs';
+import { buildDramaVideoFilename, resolveDramaSceneState } from '../public/js/hgame-drama-scene-state.mjs';
 import { MAX_SHOT_SECONDS, minimumShotSeconds, normalizeShotLines, spokenLineForFlow, splitSpeechToMaxDuration } from './drama-shot-timing.mjs';
 import { normalizeSpeechCheck } from './drama-speech-trim.mjs';
 import { GOOGLE_FLOW_VOICE_MAP } from './google-flow-voices.mjs';
@@ -1203,7 +1204,7 @@ export function createDramaHandler({
 } = {}) {
   const resolvedDramaRoot = path.resolve(dramaRoot);
   mkdirSync(resolvedDramaRoot, { recursive: true });
-  const handleMediaStatic = createStaticHandler(resolvedDramaRoot, { basePath: '/files/drama' });
+  const handleMediaStatic = createStaticHandler(resolvedDramaRoot, { basePath: '/files/drama', allowDownloadQuery: true });
   const writeQueues = new Map();
 
   function enqueue(slug, task) {
@@ -1635,6 +1636,40 @@ export function createDramaHandler({
           return chapterShotSubtitles({ projectDir: bundle.projectDir, slug: rawSlug, storyboard, warm: true });
         });
         sendJson(response, 200, result);
+        return;
+      }
+
+      const voicePreviewDownloadMatch = /^\/storyboards\/([^/]+)\/voice-preview\/download$/.exec(rest);
+      if (voicePreviewDownloadMatch && (request.method === 'GET' || request.method === 'HEAD')) {
+        const chapterId = parseChapterId(voicePreviewDownloadMatch[1]);
+        const bundle = await loadProjectBundle(rawSlug);
+        const chapterMeta = bundle.chapters.find((c) => Number(c.chapter_id) === chapterId);
+        if (!chapterMeta) throw new HttpError(404, '章节不存在', 'CHAPTER_NOT_FOUND');
+        const storyboard = await readJsonSafe(path.join(bundle.projectDir, 'storyboards', `${padChapterId(chapterId)}.json`), null);
+        if (!storyboard) throw new HttpError(404, '分镜不存在', 'STORYBOARD_NOT_FOUND');
+        const preview = await getVoicePreview({ ...bundle, slug: rawSlug, chapterId, storyboard });
+        if (!preview?.videoUrl) throw new HttpError(404, '当前章节暂无可下载视频', 'VIDEO_NOT_FOUND');
+        if (!preview.upToDate) throw new HttpError(409, '当前章节预览待更新', 'VIDEO_OUTDATED');
+        const mediaPrefix = `/files/drama/${rawSlug}/`;
+        if (!preview.videoUrl.startsWith(mediaPrefix)) throw new HttpError(404, '当前章节暂无可下载视频', 'VIDEO_NOT_FOUND');
+        const relPath = decodeURIComponent(preview.videoUrl.slice(mediaPrefix.length).split(/[?#]/, 1)[0]);
+        const filePath = path.resolve(bundle.projectDir, relPath);
+        if (!isInside(bundle.projectDir, filePath)) throw new HttpError(403, '非法视频路径', 'INVALID_PATH');
+        const canonicalProject = await realpath(bundle.projectDir);
+        const canonicalFile = await realpath(filePath).catch(() => null);
+        if (!canonicalFile || !isInside(canonicalProject, canonicalFile)) {
+          throw new HttpError(404, '视频文件不存在', 'VIDEO_NOT_FOUND');
+        }
+        const filename = buildDramaVideoFilename({
+          projectName: bundle.project?.name || rawSlug,
+          chapterId,
+          chapterTitle: chapterMeta.title || storyboard.title || '',
+          url: preview.videoUrl,
+        });
+        const contentType = MIME[path.extname(canonicalFile).toLowerCase()] || 'video/mp4';
+        await serveMediaFile(request, response, canonicalFile, contentType, {
+          'Content-Disposition': buildAttachmentDisposition(filename, path.basename(canonicalFile)),
+        });
         return;
       }
 

@@ -3982,6 +3982,13 @@ button { color: inherit; }
   cursor: default;
   background: rgba(182, 232, 168, .12);
 }
+.drama-preview-download {
+  text-decoration: none;
+}
+.drama-preview-download:not([hidden]) {
+  display: inline-flex;
+  align-items: center;
+}
 .drama-shot-thumb-btn {
   position: relative;
   padding: 0;
@@ -4100,6 +4107,29 @@ button { color: inherit; }
   pointer-events: auto;
 }
 .drama-lightbox-speed:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.drama-lightbox-download {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid rgba(182, 232, 168, .45);
+  border-radius: 6px;
+  background: rgba(20, 24, 20, .85);
+  color: #d6f5c7;
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.drama-lightbox-download:hover {
+  background: rgba(182, 232, 168, .2);
+}
+.drama-lightbox-download:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }

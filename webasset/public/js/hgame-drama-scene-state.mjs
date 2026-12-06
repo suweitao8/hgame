@@ -48,11 +48,24 @@ export function groupDramaShotsByScene(storyboard, scenes) {
   return groups;
 }
 
+function scenePreviewEntry(preview, group) {
+  const sceneId = group?.section?.id || group?.shots?.[0]?.sceneId;
+  if (!sceneId || !group?.shots?.length) return null;
+  const entry = preview?.scenePreviews?.[sceneId];
+  if (!entry?.upToDate || !entry.videoUrl || !Number.isFinite(entry.durationSec) || entry.durationSec <= 0) return null;
+  if (!group.shots.every((shot) => shot.sceneId === sceneId)) return null;
+  return entry;
+}
+
 export function sceneVoiceRange(preview, group) {
-  if (!preview?.upToDate || !preview.videoUrl || !Array.isArray(preview.shotEnds) || !group.shots.length) return null;
-  const start = group.startIndex === 0 ? 0 : preview.shotEnds[group.startIndex - 1];
-  const end = preview.shotEnds[group.startIndex + group.shots.length - 1];
-  return Number.isFinite(start) && Number.isFinite(end) && end > start ? { start, end } : null;
+  if (!group?.shots?.length) return null;
+  if (preview?.upToDate && preview.videoUrl && Array.isArray(preview.shotEnds)) {
+    const start = group.startIndex === 0 ? 0 : preview.shotEnds[group.startIndex - 1];
+    const end = preview.shotEnds[group.startIndex + group.shots.length - 1];
+    if (Number.isFinite(start) && Number.isFinite(end) && end > start) return { start, end };
+  }
+  const entry = scenePreviewEntry(preview, group);
+  return entry ? { start: 0, end: entry.durationSec, videoUrl: entry.videoUrl } : null;
 }
 
 export function voiceRunFilename(startIndex, shotCount) {
@@ -62,6 +75,7 @@ export function voiceRunFilename(startIndex, shotCount) {
 export async function sceneVoicePlayback(preview, group, request = fetch) {
   const range = sceneVoiceRange(preview, group);
   if (!range) return null;
+  if (range.videoUrl) return { src: range.videoUrl };
   const directory = preview.videoUrl.slice(0, preview.videoUrl.lastIndexOf('/') + 1);
   const src = directory + voiceRunFilename(group.startIndex, group.shots.length);
   try {
@@ -77,4 +91,64 @@ export function voiceRangeSeekTime({ start, end }, progress) {
   // Legacy chapter previews are 24 fps. Seek just inside the final frame.
   const duration = end - start;
   return Math.min(start + progress * duration, end - Math.min(0.04, duration / 2));
+}
+
+const INVALID_FILENAME_CHARS = /[<>:"/\\|?*\u0000-\u001f\u007f]+/g;
+
+function sanitizeFilenameSegment(value) {
+  return String(value ?? '')
+    .replace(INVALID_FILENAME_CHARS, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/^[.\-\s]+|[.\-\s]+$/g, '');
+}
+
+function extractVideoExtension(url) {
+  const clean = String(url ?? '').split(/[?#]/, 1)[0];
+  const lastSlash = Math.max(clean.lastIndexOf('/'), clean.lastIndexOf('\\'));
+  const basename = lastSlash >= 0 ? clean.slice(lastSlash + 1) : clean;
+  const dot = basename.lastIndexOf('.');
+  if (dot > 0) {
+    const ext = basename.slice(dot).toLowerCase();
+    if (/^\.[a-z0-9]{1,8}$/.test(ext)) return ext;
+  }
+  return '.mp4';
+}
+
+export function buildDramaVideoFilename({
+  projectName = '',
+  chapterId = null,
+  chapterTitle = '',
+  suffix = '',
+  url = '',
+} = {}) {
+  const ext = extractVideoExtension(url);
+  const projectPart = sanitizeFilenameSegment(projectName);
+  const numericChapter = Number(chapterId);
+  const hasChapterId = Number.isSafeInteger(numericChapter) && numericChapter > 0;
+  const chapterPart = hasChapterId ? `第${String(numericChapter).padStart(3, '0')}章` : '';
+  let titlePart = sanitizeFilenameSegment(chapterTitle);
+  if (hasChapterId && titlePart) {
+    const duplicatePrefix = new RegExp(`^第0*${numericChapter}章(?:[\\s\\-_:：·]+|$)`);
+    if (duplicatePrefix.test(titlePart)) {
+      titlePart = sanitizeFilenameSegment(titlePart.replace(duplicatePrefix, ''));
+    }
+  }
+  const suffixPart = sanitizeFilenameSegment(suffix);
+  const rawBase = [projectPart, chapterPart, titlePart, suffixPart].filter(Boolean).join('-');
+  const trimmedBase = rawBase.length > 120
+    ? rawBase.slice(0, 120).replace(/[.\-\s]+$/g, '')
+    : rawBase;
+  return `${trimmedBase || 'video'}${ext}`;
+}
+
+export function buildDramaDownloadUrl(src, filename = '') {
+  const clean = String(src ?? '').split('#', 1)[0].trim();
+  if (!clean) return '';
+  if (!filename) return clean;
+  const queryIndex = clean.indexOf('?');
+  const pathPart = queryIndex >= 0 ? clean.slice(0, queryIndex) : clean;
+  const params = new URLSearchParams(queryIndex >= 0 ? clean.slice(queryIndex + 1) : '');
+  params.set('download', filename);
+  return `${pathPart}?${params.toString()}`;
 }

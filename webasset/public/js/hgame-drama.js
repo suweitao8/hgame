@@ -1,5 +1,12 @@
 import { apiRequestJson } from './hgame-shared.js';
-import { groupDramaShotsByScene, sceneVoicePlayback, sceneVoiceRange, voiceRangeSeekTime } from './hgame-drama-scene-state.mjs';
+import {
+  buildDramaDownloadUrl,
+  buildDramaVideoFilename,
+  groupDramaShotsByScene,
+  sceneVoicePlayback,
+  sceneVoiceRange,
+  voiceRangeSeekTime,
+} from './hgame-drama-scene-state.mjs';
 import { readDramaSelection, restoreDramaChapter, writeDramaSelection } from './hgame-drama-selection.mjs';
 import { characterCategory, characterCategoryLabel, compareChapterCharacters, compareCharactersByCategory } from './hgame-drama-character-class.mjs';
 
@@ -15,6 +22,7 @@ const sidebarContent = document.querySelector('#drama-sidebar-content');
 const stageBody = document.querySelector('#drama-stage-body');
 const chapterPreviewBtn = document.querySelector('#drama-chapter-preview');
 const voicePreviewBtn = document.querySelector('#drama-voice-preview');
+const voiceDownloadLink = document.querySelector('#drama-voice-download');
 const chapterPreviewDialog = document.querySelector('#drama-chapter-preview-dialog');
 const chapterPreviewText = document.querySelector('#drama-chapter-preview-text');
 const chapterPreviewConfirm = document.querySelector('#drama-chapter-preview-confirm');
@@ -1673,12 +1681,42 @@ function mediaBust(url) {
   return `${url}?v=${encodeURIComponent(v)}`;
 }
 
+function currentChapterMeta() {
+  const chapters = state.bundle?.chapters || [];
+  return chapters.find((c) => Number(c.chapter_id) === Number(state.sbChapterId)) || null;
+}
+
+function chapterVideoFilename(suffix = '', url = '') {
+  const ch = currentChapterMeta();
+  return buildDramaVideoFilename({
+    projectName: state.bundle?.project?.name || state.activeSlug || '',
+    chapterId: state.sbChapterId ?? ch?.chapter_id ?? null,
+    chapterTitle: ch?.title || state.storyboard?.title || '',
+    suffix,
+    url,
+  });
+}
+
 function syncChapterPreview() {
+  const preview = state.storyboard?.voicePreview;
   if (voicePreviewBtn) {
-    const preview = state.storyboard?.voicePreview;
-    voicePreviewBtn.hidden = !preview;
+    voicePreviewBtn.hidden = !preview?.videoUrl;
     voicePreviewBtn.disabled = !preview?.upToDate;
     voicePreviewBtn.textContent = preview?.upToDate ? '▶ 章节预览' : '预览待更新';
+  }
+  if (voiceDownloadLink) {
+    const canDownload = Boolean(state.activeSlug && state.sbChapterId !== null && preview?.videoUrl && preview?.upToDate);
+    voiceDownloadLink.hidden = !canDownload;
+    if (canDownload) {
+      const filename = chapterVideoFilename('', preview.videoUrl);
+      voiceDownloadLink.href = `/api/drama/projects/${encodeURIComponent(state.activeSlug)}/storyboards/${state.sbChapterId}/voice-preview/download`;
+      voiceDownloadLink.download = filename;
+      voiceDownloadLink.title = filename;
+    } else {
+      voiceDownloadLink.removeAttribute('href');
+      voiceDownloadLink.removeAttribute('download');
+      voiceDownloadLink.removeAttribute('title');
+    }
   }
   if (!chapterPreviewBtn) return;
   chapterPreviewBtn.hidden = !SHOW_STORYBOARD_VIDEO;
@@ -1713,7 +1751,12 @@ async function previewChapter() {
     const url = `${result.videoUrl}?v=${encodeURIComponent(result.mergedAt)}`;
     const cues = result.subtitles?.cues ? ` · 字幕 ${result.subtitles.cues} 条` : '';
     setStatus(`${result.shotCount} / ${board.shots.length} 镜 · ${formatClock(result.durationSec)}${cues}`);
-    openMediaLightbox({ src: url, video: true, opener: chapterPreviewBtn });
+    openMediaLightbox({
+      src: url,
+      video: true,
+      downloadName: chapterVideoFilename('', result.videoUrl),
+      opener: chapterPreviewBtn,
+    });
   } catch (error) {
     if (state.storyboard === board) setStatus(error.message, true);
   } finally {
@@ -1759,7 +1802,8 @@ voicePreviewBtn?.addEventListener('click', () => openVoicePreview(voicePreviewBt
 
 async function openVoicePreview(button, group = null) {
   const board = state.storyboard;
-  if (button.disabled || !board?.voicePreview?.upToDate) return;
+  const canOpen = group ? Boolean(sceneVoiceRange(board?.voicePreview, group)) : Boolean(board?.voicePreview?.upToDate);
+  if (button.disabled || !canOpen) return;
   button.disabled = true;
   try {
     const project = '/api/drama/projects/' + encodeURIComponent(state.activeSlug);
@@ -1767,13 +1811,19 @@ async function openVoicePreview(button, group = null) {
     if (state.storyboard !== board) return;
     board.voicePreview = current.voicePreview;
     const sameShots = !group || group.shots.every((shot, index) => current.shots?.[group.startIndex + index]?.id === shot.id);
-    if (!current.voicePreview?.upToDate || !sameShots) {
+    const canPlay = group ? Boolean(sceneVoiceRange(current.voicePreview, group)) : Boolean(current.voicePreview?.upToDate);
+    if (!canPlay || !sameShots) {
       setStatus(group ? '场景预览待更新' : '章节预览待更新');
       return;
     }
     const playback = group ? await sceneVoicePlayback(current.voicePreview, group) : { src: current.voicePreview.videoUrl };
     if (state.storyboard !== board) return;
-    if (playback) openMediaLightbox({ ...playback, video: true, opener: button });
+    if (playback) {
+      const downloadName = group && !playback.range
+        ? chapterVideoFilename(sceneGroupLabel(group), playback.src)
+        : chapterVideoFilename('', playback.src);
+      openMediaLightbox({ ...playback, video: true, downloadName, opener: button });
+    }
   } catch (error) {
     if (state.storyboard === board) setStatus(error.message, true);
   } finally {
@@ -1784,13 +1834,15 @@ async function openVoicePreview(button, group = null) {
 
 // 分镜媒体放大预览：点四周黑色区域关闭。
 // cues（数组或返回数组的函数）：单镜成片的字幕，叠在视频画面上按播放进度显示；合并片的字幕烧在画面里，不传。
-function openMediaLightbox({ src, poster = '', video = false, cues = null, range = null, items = null, index = 0, opener = document.activeElement }) {
+function openMediaLightbox({ src, poster = '', video = false, cues = null, range = null, downloadName = '', items = null, index = 0, opener = document.activeElement }) {
   if (!src) return;
   if (activeLightboxCleanup) activeLightboxCleanup();
 
   const list = !video && Array.isArray(items) && items.length > 1 ? items : null;
   let curIndex = list ? Math.max(0, Math.min(list.length - 1, index)) : 0;
   const mediaUrl = range ? `${src}#t=${range.start.toFixed(6)},${range.end.toFixed(6)}` : src;
+  const resolvedDownloadName = video ? (downloadName || chapterVideoFilename('', src)) : '';
+  const downloadUrl = video ? buildDramaDownloadUrl(src, resolvedDownloadName) : '';
   const backdrop = document.createElement('div');
   backdrop.className = 'drama-preview-backdrop';
   backdrop.setAttribute('role', 'dialog');
@@ -1809,6 +1861,7 @@ function openMediaLightbox({ src, poster = '', video = false, cues = null, range
           <option value="1.75">1.75×</option>
           <option value="2">2×</option>
         </select>
+        ${downloadUrl ? `<a class="drama-lightbox-download" href="${esc(downloadUrl)}" download="${esc(resolvedDownloadName)}" title="${esc(resolvedDownloadName)}">下载</a>` : ''}
       </div>`
     : `<img src="${esc(src)}" alt="">`;
   document.body.appendChild(backdrop);
@@ -2134,7 +2187,13 @@ function renderStoryboardStage() {
   stageBody.querySelectorAll('[data-video-shot]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const sh = shots[Number(btn.dataset.videoShot)];
-      openMediaLightbox({ video: true, src: sh?.videoUrl, poster: sh?.keyframeUrl || '', cues: () => shotSubtitles.shots[sh?.id]?.cues || [] });
+      openMediaLightbox({
+        video: true,
+        src: sh?.videoUrl,
+        poster: sh?.keyframeUrl || '',
+        downloadName: chapterVideoFilename(sh?.id || '', sh?.videoUrl),
+        cues: () => shotSubtitles.shots[sh?.id]?.cues || [],
+      });
     });
   });
 
@@ -2179,7 +2238,13 @@ function renderStoryboardStage() {
         setStatus(`${sceneGroupLabel(group)} · ${res.shotCount} 镜 · ${formatClock(Number(res.durationSec) || 0)}${missing.length ? `，缺 ${missing.join(' ')}` : ''}`);
         // src 带版本号，避免重合并后读到浏览器旧缓存
         const mergedSrc = res.videoUrl ? `${res.videoUrl}${res.videoUrl.includes('?') ? '&' : '?'}v=${encodeURIComponent(res.mergedAt || '')}` : '';
-        openMediaLightbox({ video: true, src: mergedSrc, poster: group.shots.find((s) => s.keyframeUrl)?.keyframeUrl || '', opener: btn });
+        openMediaLightbox({
+          video: true,
+          src: mergedSrc,
+          poster: group.shots.find((s) => s.keyframeUrl)?.keyframeUrl || '',
+          downloadName: chapterVideoFilename(sceneGroupLabel(group), res.videoUrl),
+          opener: btn,
+        });
       } catch (err) {
         if (btn.isConnected) setStatus(err.message, true);
       } finally {

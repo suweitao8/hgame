@@ -177,3 +177,145 @@ test('multi-line shots preserve lines over 10s in comic mode and track line edit
   const board2 = await (await fetch(origin + '/api/drama/projects/sample/storyboards/1')).json();
   assert.equal(board2.voicePreview?.upToDate, false);
 });
+
+test('single-scene voice preview enables scene button playback before full chapter is published', async () => {
+  const preview = {
+    videoUrl: null,
+    upToDate: false,
+    durationSec: null,
+    scenePreviews: {
+      SC01: { videoUrl: '/files/drama/sample/media/tts-preview/002/abcd1234/scene-01.mp4', upToDate: true, durationSec: 50 },
+      SC02: { videoUrl: '/files/drama/sample/media/tts-preview/002/abcd1234/scene-02.mp4', upToDate: false, durationSec: 30 },
+    },
+  };
+  const sc01 = { startIndex: 0, section: { id: 'SC01' }, shots: [{ id: 'S01-01', sceneId: 'SC01' }] };
+  const sc02 = { startIndex: 1, section: { id: 'SC02' }, shots: [{ id: 'S02-01', sceneId: 'SC02' }] };
+  const sc03 = { startIndex: 2, section: { id: 'SC03' }, shots: [{ id: 'S03-01', sceneId: 'SC03' }] };
+
+  assert.deepEqual(sceneState.sceneVoiceRange(preview, sc01), {
+    start: 0,
+    end: 50,
+    videoUrl: '/files/drama/sample/media/tts-preview/002/abcd1234/scene-01.mp4',
+  });
+  assert.equal(sceneState.sceneVoiceRange(preview, sc02), null);
+  assert.equal(sceneState.sceneVoiceRange(preview, sc03), null);
+  assert.deepEqual(await sceneState.sceneVoicePlayback(preview, sc01), {
+    src: '/files/drama/sample/media/tts-preview/002/abcd1234/scene-01.mp4',
+  });
+});
+
+test('drama video download filename matches project, chapter id, title, and optional suffix', () => {
+  assert.equal(
+    sceneState.buildDramaVideoFilename({
+      projectName: '回归修仙传',
+      chapterId: 1,
+      chapterTitle: '序——第0轮回',
+      url: '/files/drama/huigui-xiuxian/media/tts-preview/001/abc/chapter-001-full.mp4',
+    }),
+    '回归修仙传-第001章-序——第0轮回.mp4',
+  );
+  assert.equal(
+    sceneState.buildDramaVideoFilename({
+      projectName: '回归修仙传',
+      chapterId: 2,
+      chapterTitle: '第002章：第1轮回的第一天',
+      suffix: '破庙/雨夜:戏',
+      url: '/files/drama/demo/media/clip.webm?v=1',
+    }),
+    '回归修仙传-第002章-第1轮回的第一天-破庙 雨夜 戏.webm',
+  );
+  assert.equal(
+    sceneState.buildDramaVideoFilename({ chapterId: 12, chapterTitle: '散落的命运(1)' }),
+    '第012章-散落的命运(1).mp4',
+  );
+  assert.equal(
+    sceneState.buildDramaDownloadUrl('/files/drama/demo/media/clip.mp4?v=123#t=1,5', '回归修仙传-第001章-序.mp4'),
+    '/files/drama/demo/media/clip.mp4?v=123&download=%E5%9B%9E%E5%BD%92%E4%BF%AE%E4%BB%99%E4%BC%A0-%E7%AC%AC001%E7%AB%A0-%E5%BA%8F.mp4',
+  );
+});
+
+test('chapter voice-preview download endpoint and media download query return matched UTF-8 filenames', async (t) => {
+  const dramaRoot = await mkdtemp(path.join(os.tmpdir(), 'hgame-drama-download-'));
+  t.after(() => rm(dramaRoot, { recursive: true, force: true }));
+  const media = path.join(dramaRoot, 'sample', 'media');
+  const storyboardDir = path.join(dramaRoot, 'sample', 'storyboards');
+  await mkdir(storyboardDir, { recursive: true });
+  await mkdir(media, { recursive: true });
+  await writeFile(path.join(dramaRoot, 'sample', 'project.json'), JSON.stringify({
+    id: 'sample',
+    name: '回归修仙传',
+    defaultNarratorVoice: 'Charon',
+  }));
+  await writeFile(path.join(dramaRoot, 'sample', 'chapters.json'), JSON.stringify([
+    { chapter_id: 1, title: '序——第0轮回' },
+    { chapter_id: 2, title: '第1轮回的第一天' },
+  ]));
+  const shot = {
+    id: 'S01-01',
+    sceneId: 'SC01',
+    shotType: '中景',
+    camera: '固定',
+    dialogue: '原文。',
+    audioType: 'narration',
+    speaker: '旁白',
+    keyframeUrl: '/files/drama/sample/media/frame.png',
+  };
+  await writeFile(path.join(storyboardDir, '001.json'), JSON.stringify({ scenes: [{ id: 'SC01' }], shots: [shot] }));
+  await writeFile(path.join(storyboardDir, '002.json'), JSON.stringify({ scenes: [{ id: 'SC01' }], shots: [shot] }));
+  await writeFile(path.join(media, 'frame.png'), 'png');
+  const image = await stat(path.join(media, 'frame.png'), { bigint: true });
+  const source = {
+    scenes: ['SC01'],
+    shots: [[
+      'S01-01', 'SC01', '固定', '中景', 'narration', '旁白', '原文。', 'Charon',
+      '/files/drama/sample/media/frame.png', [Number(image.size), Number(image.mtimeNs / 1000000n)],
+    ]],
+  };
+  const tts = path.join(media, 'tts-preview', '001');
+  await mkdir(path.join(tts, 'aabbccdd'), { recursive: true });
+  await writeFile(path.join(tts, 'current.json'), JSON.stringify({ revision: 'aabbccdd', source, durationSec: 2, shotEnds: [2] }));
+  await writeFile(path.join(tts, 'aabbccdd', 'chapter-001-full.mp4'), 'chapter-video-bytes');
+
+  const server = createServer(createDramaHandler({ dramaRoot }));
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const origin = 'http://127.0.0.1:' + server.address().port;
+
+  // 1. Current chapter download endpoint returns exact matched UTF-8 filename and content
+  const downloadRes = await fetch(origin + '/api/drama/projects/sample/storyboards/1/voice-preview/download');
+  assert.equal(downloadRes.status, 200);
+  assert.equal(downloadRes.headers.get('content-type'), 'video/mp4');
+  const expectedEncoded = encodeURIComponent('回归修仙传-第001章-序——第0轮回.mp4');
+  assert.equal(
+    downloadRes.headers.get('content-disposition'),
+    `attachment; filename="chapter-001-full.mp4"; filename*=UTF-8''${expectedEncoded}`,
+  );
+  assert.equal(await downloadRes.text(), 'chapter-video-bytes');
+
+  // 2. Chapter without preview returns 404
+  const missingRes = await fetch(origin + '/api/drama/projects/sample/storyboards/2/voice-preview/download');
+  assert.equal(missingRes.status, 404);
+
+  // 3. Static /files/drama/ download query attaches sanitized Content-Disposition and preserves real extension
+  const staticUrl = sceneState.buildDramaDownloadUrl(
+    '/files/drama/sample/media/tts-preview/001/aabbccdd/chapter-001-full.mp4',
+    '../恶意/回归修仙传-第001章-序——第0轮回-场景1.exe',
+  );
+  const staticRes = await fetch(origin + staticUrl);
+  assert.equal(staticRes.status, 200);
+  const staticDisposition = staticRes.headers.get('content-disposition') || '';
+  assert.match(staticDisposition, /^attachment; filename="chapter-001-full\.mp4"; filename\*=UTF-8''/);
+  assert.equal(
+    decodeURIComponent(staticDisposition.split("filename*=UTF-8''")[1]),
+    '回归修仙传-第001章-序——第0轮回-场景1.exe.mp4',
+  );
+  assert.equal(await staticRes.text(), 'chapter-video-bytes');
+
+  // 4. Outdated preview returns 409
+  await writeFile(path.join(storyboardDir, '001.json'), JSON.stringify({
+    scenes: [{ id: 'SC01' }],
+    shots: [{ ...shot, dialogue: '改过的台词。' }],
+  }));
+  const outdatedRes = await fetch(origin + '/api/drama/projects/sample/storyboards/1/voice-preview/download');
+  assert.equal(outdatedRes.status, 409);
+});

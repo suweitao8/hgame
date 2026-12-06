@@ -44,7 +44,41 @@ function isInside(root, target) {
   return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative));
 }
 
-export function createStaticHandler(rootDirectory, { basePath = '/' } = {}) {
+export function buildAttachmentDisposition(requestedName, fallbackFilename = 'download') {
+  const safeFallbackBase = path.basename(String(fallbackFilename || 'download')).replace(/["\\\r\n\0]/g, '_') || 'download';
+  const actualExt = path.extname(safeFallbackBase);
+  const raw = path.basename(String(requestedName || '').replaceAll('\\', '/'));
+  let cleaned = raw
+    .replace(/[<>:"/\\|?*\u0000-\u001f\u007f]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/^[.\s]+|[.\s]+$/g, '');
+  if (cleaned) {
+    if (actualExt) {
+      if (cleaned.toLowerCase().endsWith(actualExt.toLowerCase())) {
+        cleaned = `${cleaned.slice(0, -actualExt.length).replace(/[.\s]+$/g, '')}${actualExt}`;
+      } else {
+        cleaned = `${cleaned}${actualExt}`;
+      }
+    }
+    if (cleaned.length > 140) {
+      const stemLimit = Math.max(1, 140 - actualExt.length);
+      const stem = (actualExt ? cleaned.slice(0, -actualExt.length) : cleaned)
+        .slice(0, stemLimit)
+        .replace(/[.\-\s]+$/g, '');
+      cleaned = `${stem || 'download'}${actualExt}`;
+    }
+  }
+  const finalName = cleaned || safeFallbackBase;
+  const asciiFallback = /^[\x20-\x7e]+$/.test(finalName)
+    ? finalName.replace(/["\\]/g, '_')
+    : safeFallbackBase;
+  const utf8Encoded = encodeURIComponent(finalName)
+    .replace(/[!'()*]/g, (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`);
+  return `attachment; filename="${asciiFallback}"; filename*=UTF-8''${utf8Encoded}`;
+}
+
+export function createStaticHandler(rootDirectory, { basePath = '/', allowDownloadQuery = false } = {}) {
   const root = path.resolve(rootDirectory);
   const rootReal = realpath(root);
   const mount = basePath === '/' ? '/' : `/${basePath.split('/').filter(Boolean).join('/')}`;
@@ -124,8 +158,17 @@ export function createStaticHandler(rootDirectory, { basePath = '/' } = {}) {
       }
 
       const contentType = MIME[path.extname(canonicalTarget).toLowerCase()] || 'application/octet-stream';
+      let extraHeaders = {};
+      if (allowDownloadQuery && search) {
+        const downloadParam = new URLSearchParams(search.slice(1)).get('download');
+        if (downloadParam && downloadParam.trim()) {
+          extraHeaders = {
+            'Content-Disposition': buildAttachmentDisposition(downloadParam, path.basename(canonicalTarget)),
+          };
+        }
+      }
       if (isMediaType(contentType)) {
-        await serveMediaFile(request, response, canonicalTarget, contentType);
+        await serveMediaFile(request, response, canonicalTarget, contentType, extraHeaders);
         return;
       }
       const body = await readFile(canonicalTarget);
@@ -134,6 +177,7 @@ export function createStaticHandler(rootDirectory, { basePath = '/' } = {}) {
         'Content-Length': body.length,
         'Cache-Control': 'no-store',
         'X-Content-Type-Options': 'nosniff',
+        ...extraHeaders,
       });
       response.end(request.method === 'HEAD' ? undefined : body);
     } catch {
