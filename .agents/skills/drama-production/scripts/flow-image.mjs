@@ -131,17 +131,39 @@ const toggle = async (regex) => {
 };
 const paneText = async () => cleanText(await page.locator('.cdk-overlay-pane').first().innerText());
 const selectModel = async (name) => {
-  const modelBtn = page.locator('.cdk-overlay-pane button').filter({ hasText: /arrow_drop_down/ }).first();
-  await modelBtn.waitFor({ state: 'visible', timeout: 6000 });
-  const current = cleanText(await modelBtn.innerText()).replace(/\s*arrow_drop_down$/, '');
+  const modelBtn = page.locator('.cdk-overlay-pane button').filter({ hasText: /Nano Banana|Imagen|Veo/i }).first();
+  const fallbackBtn = page.locator('.cdk-overlay-pane button').filter({ hasText: /arrow_drop_down/ }).last();
+  const btn = (await modelBtn.isVisible().catch(() => false)) ? modelBtn : fallbackBtn;
+  await btn.waitFor({ state: 'visible', timeout: 6000 });
+  const current = cleanText(await btn.innerText()).replace(/\s*arrow_drop_down$/, '');
   if (current.includes(name)) return current;
-  await modelBtn.click();
+  await btn.click();
   await page.waitForTimeout(900);
-  await page.locator('.cdk-overlay-pane button').filter({ hasText: new RegExp(name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')) }).last().click();
+  await page.locator('.cdk-overlay-pane button, .cdk-overlay-pane [role="option"], .cdk-overlay-pane [role="menuitem"]').filter({ hasText: new RegExp(name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')) }).last().click();
   await page.waitForTimeout(1500);
   // 选完模型整个设置面板会收起，换模型后要重新点「设置触发器」
-  await openSettings();
+  if (!(await page.locator('.cdk-overlay-pane [role="radio"]').first().isVisible().catch(() => false))) await openSettings();
   return name;
+};
+const selectAspect = async (aspect) => {
+  const wantAspect = String(aspect || '16:9').trim();
+  const aspectRe = new RegExp(`^${wantAspect.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(\\b|\\s)`);
+  // 新版 Flow 图片模式画幅是下拉按钮（如 "16:9 arrow_drop_down"）；旧版是 radio
+  const dropBtn = page.locator('.cdk-overlay-pane button').filter({ hasText: /\d+:\d+/ }).filter({ hasText: /arrow_drop_down/ }).first();
+  if (await dropBtn.isVisible().catch(() => false)) {
+    const current = cleanText(await dropBtn.innerText()).replace(/\s*arrow_drop_down$/, '');
+    if (current.includes(wantAspect)) return wantAspect;
+    await dropBtn.click();
+    await page.waitForTimeout(700);
+    const opt = page.locator('.cdk-overlay-pane').last().locator('button, [role="option"], [role="menuitem"]').filter({ hasText: aspectRe }).first();
+    await opt.waitFor({ state: 'visible', timeout: 6000 });
+    await opt.click();
+    await page.waitForTimeout(700);
+    if (!(await page.locator('.cdk-overlay-pane [role="radio"]').first().isVisible().catch(() => false))) await openSettings();
+    return wantAspect;
+  }
+  await toggle(new RegExp(wantAspect.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  return wantAspect;
 };
 const ensureVideoSettings = async ({ wantMode = '素材', wantResolution = '720p', seconds = 8 }) => {
   await openSettings();
@@ -167,14 +189,15 @@ const ensureVideoSettings = async ({ wantMode = '素材', wantResolution = '720p
   if (!inMode) throw new Error(`prompt bar is not in ${wantMode} mode after settings: ${JSON.stringify(bar.buttons)}`);
   return { resolution, duration };
 };
-// 图片模式：图片 → 模型 → 16:9 → 思考等级 → x1；返回面板上的点数与提示栏胶囊文案
-const ensureImageSettings = async () => {
+// 图片模式：图片 → 模型 → 画幅（默认 16:9，可按 job.aspect 选 3:4 / 1:1 等）→ 思考等级 → x1；返回面板上的点数与提示栏胶囊文案
+const ensureImageSettings = async (aspect = '16:9') => {
+  const wantAspect = String(aspect || '16:9').trim();
   await openSettings();
   await toggle(/image\s*图片/);
   await page.waitForTimeout(600);
   if (!(await page.locator('.cdk-overlay-pane [role="radio"]').first().isVisible().catch(() => false))) await openSettings();
   const model = await selectModel(wantModel);
-  await toggle(/16:9/);
+  await selectAspect(wantAspect);
   if (wantThink) await toggle(new RegExp(`^${wantThink}$`));
   await toggle(/^x1$/);
   const text = await paneText();
@@ -183,8 +206,10 @@ const ensureImageSettings = async () => {
   await page.waitForTimeout(400);
   const bar = await barInfo();
   const chip = bar.buttons.find((t) => /Nano Banana/.test(t)) || '';
-  if (!chip || !/16_9|16:9/.test(chip) || !/x1$/.test(chip)) throw new Error(`prompt bar is not in image mode after settings: ${JSON.stringify(bar.buttons)}`);
-  return { cost, model, chip };
+  const aspectChipRe = new RegExp(wantAspect.replace(':', '[_:]'));
+  if (!chip || !/x1$/.test(chip)) throw new Error(`prompt bar is not in image mode (${wantAspect}) after settings: ${JSON.stringify(bar.buttons)}`);
+  if (/\d+[_:]\d+/.test(chip) && !aspectChipRe.test(chip)) throw new Error(`prompt bar aspect mismatch (want ${wantAspect}): ${JSON.stringify(bar.buttons)}`);
+  return { cost, model, aspect: wantAspect, chip };
 };
 
 // 已上传素材缓存：文件内容哈希 → 芯片地址（内容寻址，同一张图地址不变）
@@ -364,7 +389,7 @@ const runJob = async (job) => {
   const prompt = job.promptFile ? fs.readFileSync(job.promptFile, 'utf8').trim() : String(job.prompt || '').trim();
   if (!prompt) throw new Error(`job ${job.tag}: empty prompt`);
   await clearBar();
-  const settings = await ensureImageSettings();
+  const settings = await ensureImageSettings(job.aspect || '16:9');
   for (const file of refs) await addIngredient(file);
   await page.locator('[role="textbox"]').first().fill(prompt);
   await page.waitForTimeout(500);

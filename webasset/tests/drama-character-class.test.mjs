@@ -62,7 +62,7 @@ test('every registry view maps to exactly one category', () => {
     byCategory[characterCategory(makeChar(entry.id, { viewLayout: entry.id }))].push(entry.id);
   }
   assert.deepEqual(byCategory, {
-    human: ['character-humanoid-sheet'],
+    human: ['character-humanoid-sheet', 'character-humanoid-3col'],
     creature: ['character-quadruped-grid', 'character-bipedal-tail', 'character-flying-monster'],
     ensemble: ['character-ensemble-columns'],
   });

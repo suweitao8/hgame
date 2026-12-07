@@ -120,6 +120,7 @@
                 <time id="character-image-generated-at" class="asset-ai-generated-at" hidden></time>
                 <div class="character-mode-tabs" role="tablist" aria-label="生图形态">
                   <button type="button" class="character-mode-tab asset-ai-mode-tab" role="tab" data-mode="default" aria-selected="true" aria-controls="asset-ai-results" tabindex="0">影视</button>
+                  <button type="button" class="character-mode-tab asset-ai-mode-tab" role="tab" data-mode="drama" aria-selected="false" aria-controls="asset-ai-results" tabindex="-1">漫剧</button>
                   <button type="button" class="character-mode-tab asset-ai-mode-tab" role="tab" data-mode="humanoid" aria-selected="false" aria-controls="asset-ai-results" tabindex="-1">模型</button>
                 </div>
                 <button id="character-image-generate-button" class="asset-ai-generate-button" type="button">✦ AI 生图</button>
@@ -753,6 +754,7 @@
           <button id="studio-as-ref" type="button" class="asset-model-action" hidden>做参考</button>
           <button id="studio-to-video" type="button" class="asset-model-action" hidden>转视频</button>
           <button id="studio-as-ref-video" type="button" class="asset-model-action" hidden>做参考视频</button>
+          <button id="studio-upscale-video" type="button" class="asset-model-action" hidden>2×超分</button>
           <button id="studio-chat-clear" type="button" class="asset-model-action" hidden>新对话</button>
         </div>
       </div>
@@ -775,12 +777,6 @@
           </span>
         </div>
         <div id="studio-img-controls" class="hgame-control-group">
-          <label class="hgame-field"><span>规格</span>
-            <select id="studio-img-size">
-              <option value="720p" selected>720p</option>
-              <option value="1080p">1080p</option>
-            </select>
-          </label>
           <label class="hgame-field"><span>比例</span>
             <select id="studio-img-ratio">
               <option value="1:1" selected>1:1</option>
@@ -800,13 +796,6 @@
               <option value="15">15s</option>
             </select>
           </label>
-          <label class="hgame-field"><span>规格</span>
-            <select id="studio-vid-size">
-              <option value="480p" selected>480p</option>
-              <option value="720p">720p</option>
-              <option value="1080p">1080p</option>
-            </select>
-          </label>
           <label class="hgame-field"><span>比例</span>
             <select id="studio-vid-ratio">
               <option value="16:9" selected>16:9</option>
@@ -816,6 +805,7 @@
               <option value="9:16">9:16</option>
             </select>
           </label>
+          <label class="hgame-check" title="使用 RelayVSR_X2 对生成视频进行 2× 超分辨率"><input id="studio-vid-upscale" type="checkbox"><span>2×超分</span></label>
           <label class="asset-model-action studio-ref-pick">参考视频<input id="studio-ref-video-input" type="file" accept="video/*" hidden></label>
           <span id="studio-ref-video-wrap" class="studio-ref-preview-wrap" hidden>
             <span id="studio-ref-video-name" class="studio-ref-video-name"></span>

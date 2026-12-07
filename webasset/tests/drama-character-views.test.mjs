@@ -34,16 +34,18 @@ test('character view registry exposes the humanoid six-view, three cg58 creature
     'character-bipedal-tail',
     'character-flying-monster',
     'character-ensemble-columns',
+    'character-humanoid-3col',
   ]);
-  assert.deepEqual(CHARACTER_VIEW_STRUCTURES.map((v) => v.label), ['人形', '四脚怪兽', '双足尾兽', '飞行怪兽', '群像']);
-  assert.deepEqual(CHARACTER_VIEW_STRUCTURES.map((v) => v.sheetLabel), ['六视图', '四脚怪兽四视图', '双足尾兽四视图', '飞行怪兽四视图', '群像四列图']);
-  assert.deepEqual(CHARACTER_VIEW_STRUCTURES.map((v) => v.viewCount), [6, 4, 4, 4, 4]);
+  assert.deepEqual(CHARACTER_VIEW_STRUCTURES.map((v) => v.label), ['人形', '四脚怪兽', '双足尾兽', '飞行怪兽', '群像', '人形·三列']);
+  assert.deepEqual(CHARACTER_VIEW_STRUCTURES.map((v) => v.sheetLabel), ['六视图', '四脚怪兽四视图', '双足尾兽四视图', '飞行怪兽四视图', '群像四列图', '漫剧三视图']);
+  assert.deepEqual(CHARACTER_VIEW_STRUCTURES.map((v) => v.viewCount), [6, 4, 4, 4, 4, 3]);
   assert.equal(new Set(CHARACTER_VIEW_STRUCTURES.map((v) => v.fileSuffix)).size, CHARACTER_VIEW_STRUCTURES.length);
   assert.equal(CHARACTER_VIEW_STRUCTURES[0].fileSuffix, 'sixview');
   assert.ok(CHARACTER_VIEW_STRUCTURES.every((v) => v.kind === 'character' && v.appliesText && v.proportion));
-  // Only non-humanoid views carry a body-form note; humanoid keeps the legacy "spec + subject" convention.
+  // Only non-humanoid views carry a body-form note; humanoid sheets keep the "spec + subject" convention.
   assert.equal(CHARACTER_VIEW_STRUCTURES[0].formNote, undefined);
-  assert.ok(CHARACTER_VIEW_STRUCTURES.slice(1).every((v) => typeof v.formNote === 'string' && v.formNote.length > 0));
+  assert.equal(CHARACTER_VIEW_STRUCTURES[5].formNote, undefined);
+  assert.ok(CHARACTER_VIEW_STRUCTURES.slice(1, 5).every((v) => typeof v.formNote === 'string' && v.formNote.length > 0));
   // The ensemble sheet is the only multi-member view (exactly four members, one per column).
   assert.deepEqual(CHARACTER_VIEW_STRUCTURES.filter((v) => v.memberCount).map((v) => v.id), ['character-ensemble-columns']);
   assert.equal(CHARACTER_VIEW_STRUCTURES[4].memberCount, 4);
@@ -192,11 +194,12 @@ test('composeCharacterViewPrompt rejects empty subjects and unknown explicit lay
 
 test('listCharacterViews omits spec text by default and includes it on request', () => {
   const lean = listCharacterViews();
-  assert.equal(lean.length, 5);
+  assert.equal(lean.length, 6);
   assert.ok(lean.every((v) => !('spec' in v) && !('aliases' in v) && v.sheetLabel && v.fileSuffix));
   assert.equal(lean[0].formNote, undefined);
-  assert.ok(lean.slice(1).every((v) => typeof v.formNote === 'string'));
-  assert.deepEqual(lean.map((v) => v.memberCount), [undefined, undefined, undefined, undefined, 4]);
+  assert.equal(lean[5].formNote, undefined);
+  assert.ok(lean.slice(1, 5).every((v) => typeof v.formNote === 'string'));
+  assert.deepEqual(lean.map((v) => v.memberCount), [undefined, undefined, undefined, undefined, 4, undefined]);
   const full = listCharacterViews({ withSpec: true });
   assert.equal(full[1].spec, QUADRUPED_MONSTER_LAYOUT);
   assert.equal(full[2].spec, BIPEDAL_TAIL_LAYOUT);

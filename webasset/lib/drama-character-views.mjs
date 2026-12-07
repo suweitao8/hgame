@@ -17,6 +17,15 @@ export const HUMANOID_SIX_VIEW_SPEC = (
   + '中性表情，自然站姿，均匀深灰背景，柔和中性棚光，真实皮肤与织物纹理。画面无字、无水印、无手持道具。'
 );
 
+/** 人形三列三视图版式（《杀戮都市：O》写实 3D CG 电影风：左 3/4 正面全身自然站立 + 中正脸带肩胸像 + 右 3/4 脸带肩胸像）。 */
+export const HUMANOID_THREE_COL_SPEC = (
+  '16:9横屏《杀戮都市：O》（GANTZ:O）级写实3D CG电影角色定妆三视图，水平三列等分Lookdev排版（不设水平分割线，恰好三列）。'
+  + '左列为3/4正面自然直立全身像，双脚平贴地面、双臂自然垂放体侧（严禁叉腰或摆拍），头顶与脚下留少量空白，双脚与鞋完整入画；'
+  + '中列为平视正脸带肩胸像；右列为3/4侧脸带肩胸像。三列严格保持同一角色、同一张精致写实CG电影面孔、发型和服装细节，'
+  + '完全无表情的闭嘴中性静息脸，均匀深灰背景（#333333），柔和电影级棚光与克制轮廓光，次表面散射通透皮肤、根根分明高精发丝与物理级织物纹理。'
+  + '绝不做普通真人Cosplay路人照或二次元平涂；不要90°纯侧脸、不要双手特写、不要背面图；画面无字、无水印、无手持道具。'
+);
+
 /** 四脚怪兽：2×2 非等分（左列 40% / 右列 60%；上排 60% / 下排 40%）。 */
 export const QUADRUPED_MONSTER_LAYOUT = (
   '【画布与布局】\n'
@@ -103,6 +112,7 @@ export const DEFAULT_CHARACTER_VIEW_ID = 'character-humanoid-sheet';
 
 const VIEW_ALIASES = {
   'character-humanoid-sheet': ['humanoid', 'human', 'six', 'sixview'],
+  'character-humanoid-3col': ['3col', 'three-col', 'threeview', 'drama-3col'],
   'character-quadruped-grid': ['quadruped', 'quad', 'four-legged'],
   'character-bipedal-tail': ['bipedal', 'tail', 'theropod'],
   'character-flying-monster': ['flying', 'fly', 'winged'],
@@ -182,6 +192,17 @@ export const CHARACTER_VIEW_STRUCTURES = Object.freeze([
     memberCount: 4,
     formNote: '【群像】四人为同一群体的四名不同成员，不是同一人的多角度视图；长相、年龄、体型与穿搭逐列按主体资料描述，彼此明显不同。',
     spec: ENSEMBLE_COLUMNS_LAYOUT,
+  }),
+  withAliases({
+    id: 'character-humanoid-3col',
+    kind: 'character',
+    label: '人形·三列',
+    sheetLabel: '漫剧三视图',
+    appliesText: '适用：漫剧人类 / 人形角色（精简三列高像素版）',
+    proportion: '16:9 水平三列——左列 3/4 正面自然站立全身 + 中列平视正脸带肩胸像 + 右列 3/4 脸带肩胸像',
+    fileSuffix: '3col-view',
+    viewCount: 3,
+    spec: HUMANOID_THREE_COL_SPEC,
   }),
 ]);
 
@@ -268,7 +289,7 @@ export function composeCharacterViewPrompt({ viewLayout, subject, members, name,
   if (entry.memberCount) return composeEnsemblePrompt(entry, { members, name });
   const body = String(subject ?? '').trim();
   if (!body) throw new Error('composeCharacterViewPrompt requires a non-empty subject description');
-  const isHumanoid = entry.id === DEFAULT_CHARACTER_VIEW_ID;
+  const isHumanoid = entry.id === DEFAULT_CHARACTER_VIEW_ID || entry.id === 'character-humanoid-3col';
   const prompt = isHumanoid
     ? `${entry.spec}${body}`
     : [CREATURE_VIEW_STYLE, entry.formNote, entry.spec, body].join('\n');

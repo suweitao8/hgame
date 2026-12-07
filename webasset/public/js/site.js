@@ -155,11 +155,11 @@ characterImageGenerateButton.addEventListener('click', () => {
 
 function currentGeneratedAsset(character) {
   return (Array.isArray(character?.generatedAssets) ? character.generatedAssets : [])
-    .findLast(asset => (asset.mode === 'humanoid' ? 'humanoid' : 'default') === selectedCharacterMode);
+    .findLast(asset => ((asset.mode || 'default') === selectedCharacterMode));
 }
 
 function selectCharacterMode(mode) {
-  if (!['default', 'humanoid'].includes(mode)) return;
+  if (!['default', 'drama', 'humanoid'].includes(mode)) return;
   selectedCharacterMode = mode;
   for (const tab of characterModeTabs) {
     const selected = tab.dataset.mode === mode;
@@ -552,7 +552,9 @@ function renderCharacterGeneratedAssets(character) {
     empty.className = 'asset-ai-form-empty';
     empty.textContent = selectedCharacterMode === 'humanoid'
       ? '暂无模型参考图。请先生成影视图，再以影视定稿为唯一标准生成模型前视图和侧视图。'
-      : '暂无默认形态六视图，点击「AI 生图」生成角色设定稿。';
+      : selectedCharacterMode === 'drama'
+        ? '暂无漫剧三视图（单图三列：3/4 全身主卡 + 正脸胸像 + 3/4 脸胸像），点击「AI 生图」生成。'
+        : '暂无默认形态六视图，点击「AI 生图」生成角色设定稿。';
     assetAiResults.append(empty);
     return;
   }
@@ -569,7 +571,7 @@ function renderCharacterGeneratedAssets(character) {
 
   const image = document.createElement('img');
   image.src = ASSET_API + asset.url;
-  image.alt = `${character.name}${selectedCharacterMode === 'humanoid' ? '人形态双视图' : '默认形态六视图'}`;
+  image.alt = `${character.name}${selectedCharacterMode === 'humanoid' ? '人形态双视图' : selectedCharacterMode === 'drama' ? '漫剧三列三视图' : '默认形态六视图'}`;
   image.loading = 'lazy';
   image.decoding = 'async';
   link.append(image);
@@ -607,9 +609,13 @@ function renderCharacterGenerationControls() {
     })
     : '';
   const requiresFilm = selectedCharacterMode === 'humanoid'
-    && !(character?.generatedAssets || []).some(asset => asset.mode !== 'humanoid');
+    && !(character?.generatedAssets || []).some(asset => (asset.mode || 'default') === 'default');
   characterImageGenerateButton.disabled = generationPresentation.disableGenerateButton || requiresFilm;
-  characterImageGenerateButton.title = requiresFilm ? '请先生成「影视」AI 图' : '使用 Codex imagegen 生成当前视图';
+  characterImageGenerateButton.title = requiresFilm
+    ? '请先生成「影视」AI 图'
+    : selectedCharacterMode === 'drama'
+      ? '生成漫剧单图三列三视图（3/4 全身主卡 + 正脸胸像 + 3/4 脸胸像）'
+      : '使用 Codex imagegen 生成当前视图';
   characterImageGenerateButton.textContent = generationPresentation.disableGenerateButton
     ? '正在生成…'
     : hasGeneratedImage ? '✦ 重新生图' : '✦ AI 生图';

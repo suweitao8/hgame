@@ -7,7 +7,7 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import sharp from 'sharp';
 import { openAssetDb, resolveDefaultDbPath } from './asset-db.mjs';
-import { buildCharacterSheetPrompt } from './character-image-prompt.mjs';
+import { buildCharacterSheetPrompt, normalizeCharacterGeneratedMode } from './character-image-prompt.mjs';
 import { researchCharacterOnline } from './character-research.mjs';
 import { GOOGLE_FLOW_VOICES, GOOGLE_FLOW_VOICE_MAP } from './google-flow-voices.mjs';
 
@@ -30,7 +30,7 @@ const MAX_MODEL_BYTES = 150 * 1024 * 1024;
 const MAX_CHARACTER_REQUEST_BYTES = 16 * 1024;
 const UPLOAD_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp']);
 const CHARACTER_GENDERS = new Set(['male', 'female']);
-const GENERATION_MODES = new Set(['default', 'humanoid']);
+const GENERATION_MODES = new Set(['default', 'drama', 'humanoid']);
 
 function isInside(root, target) {
   const relative = path.relative(root, target);
@@ -82,7 +82,7 @@ export function computeFilmAvatarCropRect(width, height) {
 
 function findFilmGeneratedAsset(generatedAssets) {
   return (Array.isArray(generatedAssets) ? generatedAssets : [])
-    .findLast(asset => asset?.mode !== 'humanoid');
+    .findLast(asset => normalizeCharacterGeneratedMode(asset?.mode) === 'default');
 }
 
 function safeModelName(value) {
@@ -599,6 +599,61 @@ export function createAssetHandler({
     };
   }
 
+  async function readVerifiedCodexImage(codexResult, jobCreatedAt) {
+    const generatedImagePath = extractCodexGeneratedImagePath(codexResult, codexHomeRoot);
+    if (!generatedImagePath) {
+      const details = [codexResult?.stderr, codexResult?.stdout].filter(Boolean).join('\n').trim().slice(-1200);
+      throw Object.assign(new Error(details
+        ? `Codex 已生成任务结束，但没有返回可识别的原图路径。执行结果：${details}`
+        : 'Codex 已生成任务结束，但没有返回原图路径。'), {
+        code: 'NO_GENERATED_IMAGE_PATH',
+      });
+    }
+
+    let generatedImagesRoot;
+    try {
+      generatedImagesRoot = await realpath(path.join(codexHomeRoot, 'generated_images'));
+    } catch {
+      throw Object.assign(new Error(`找不到 Codex 原图目录：${path.join(codexHomeRoot, 'generated_images')}`), {
+        code: 'CODEX_IMAGE_DIRECTORY_MISSING',
+      });
+    }
+    let generatedImageRealPath;
+    try {
+      generatedImageRealPath = await realpath(generatedImagePath);
+    } catch {
+      throw Object.assign(new Error(`Codex 返回的原图文件不存在：${generatedImagePath}`), { code: 'NO_GENERATED_IMAGE' });
+    }
+    if (!isInside(generatedImagesRoot, generatedImageRealPath)) {
+      throw Object.assign(new Error('Codex 返回的图片不在 CODEX_HOME/generated_images 目录内，已拒绝读取。'), {
+        code: 'INVALID_GENERATED_IMAGE_PATH',
+      });
+    }
+    const generatedInfo = await stat(generatedImageRealPath);
+    if (!generatedInfo.isFile()) {
+      throw Object.assign(new Error('Codex 返回的生成图片路径不是文件。'), { code: 'NO_GENERATED_IMAGE' });
+    }
+    if (generatedInfo.size <= 0 || generatedInfo.size > MAX_GENERATED_IMAGE_BYTES) {
+      throw Object.assign(new Error('生成图片为空或超过 30MB。'), { code: 'TOO_LARGE' });
+    }
+    if (generatedInfo.mtimeMs < Date.parse(jobCreatedAt) - 5000) {
+      throw Object.assign(new Error('Codex 返回的图片不是本次任务新生成的文件，已拒绝导入历史图片。'), {
+        code: 'STALE_GENERATED_IMAGE',
+      });
+    }
+
+    const generatedName = path.basename(generatedImageRealPath);
+    const extension = path.extname(generatedName).toLowerCase();
+    const data = await readFile(generatedImageRealPath);
+    if (!data.length || data.length > MAX_GENERATED_IMAGE_BYTES) {
+      throw Object.assign(new Error('生成图片为空或超过 30MB。'), { code: 'TOO_LARGE' });
+    }
+    if (!imageBufferMatchesExtension(data, extension)) {
+      throw Object.assign(new Error('生成文件内容与图片扩展名不匹配。'), { code: 'INVALID_IMAGE' });
+    }
+    return { extension, data };
+  }
+
   async function runGenerationJob(job, character, referenceAssets) {
     try {
       job.status = 'running';
@@ -616,58 +671,7 @@ export function createAssetHandler({
         timeoutMs: imageGenerationTimeoutMs,
       });
 
-      const generatedImagePath = extractCodexGeneratedImagePath(codexResult, codexHomeRoot);
-      if (!generatedImagePath) {
-        const details = [codexResult?.stderr, codexResult?.stdout].filter(Boolean).join('\n').trim().slice(-1200);
-        throw Object.assign(new Error(details
-          ? `Codex 已生成任务结束，但没有返回可识别的原图路径。执行结果：${details}`
-          : 'Codex 已生成任务结束，但没有返回原图路径。'), {
-          code: 'NO_GENERATED_IMAGE_PATH',
-        });
-      }
-
-      let generatedImagesRoot;
-      try {
-        generatedImagesRoot = await realpath(path.join(codexHomeRoot, 'generated_images'));
-      } catch {
-        throw Object.assign(new Error(`找不到 Codex 原图目录：${path.join(codexHomeRoot, 'generated_images')}`), {
-          code: 'CODEX_IMAGE_DIRECTORY_MISSING',
-        });
-      }
-      let generatedImageRealPath;
-      try {
-        generatedImageRealPath = await realpath(generatedImagePath);
-      } catch {
-        throw Object.assign(new Error(`Codex 返回的原图文件不存在：${generatedImagePath}`), { code: 'NO_GENERATED_IMAGE' });
-      }
-      if (!isInside(generatedImagesRoot, generatedImageRealPath)) {
-        throw Object.assign(new Error('Codex 返回的图片不在 CODEX_HOME/generated_images 目录内，已拒绝读取。'), {
-          code: 'INVALID_GENERATED_IMAGE_PATH',
-        });
-      }
-      const generatedInfo = await stat(generatedImageRealPath);
-      if (!generatedInfo.isFile()) {
-        throw Object.assign(new Error('Codex 返回的生成图片路径不是文件。'), { code: 'NO_GENERATED_IMAGE' });
-      }
-      if (generatedInfo.size <= 0 || generatedInfo.size > MAX_GENERATED_IMAGE_BYTES) {
-        throw Object.assign(new Error('生成图片为空或超过 30MB。'), { code: 'TOO_LARGE' });
-      }
-      if (generatedInfo.mtimeMs < Date.parse(job.createdAt) - 5000) {
-        throw Object.assign(new Error('Codex 返回的图片不是本次任务新生成的文件，已拒绝导入历史图片。'), {
-          code: 'STALE_GENERATED_IMAGE',
-        });
-      }
-
-      const generatedName = path.basename(generatedImageRealPath);
-      const extension = path.extname(generatedName).toLowerCase();
-      const data = await readFile(generatedImageRealPath);
-      if (!data.length || data.length > MAX_GENERATED_IMAGE_BYTES) {
-        throw Object.assign(new Error('生成图片为空或超过 30MB。'), { code: 'TOO_LARGE' });
-      }
-      if (!imageBufferMatchesExtension(data, extension)) {
-        throw Object.assign(new Error('生成文件内容与图片扩展名不匹配。'), { code: 'INVALID_IMAGE' });
-      }
-
+      const { extension, data } = await readVerifiedCodexImage(codexResult, job.createdAt);
       const fileName = `codex-${Date.now()}-${job.id.slice(0, 8)}${extension}`;
       const saved = await addCharacterGeneratedImage(job.characterId, fileName, data, job.mode);
       job.status = 'completed';
@@ -705,7 +709,7 @@ export function createAssetHandler({
     let referenceAssets;
     if (mode === 'humanoid') {
       const film = (character.generatedAssets || []).findLast(asset =>
-        (asset.mode === 'humanoid' ? 'humanoid' : 'default') === 'default'
+        normalizeCharacterGeneratedMode(asset.mode) === 'default'
         && UPLOAD_EXTENSIONS.has(path.extname(asset.path).toLowerCase())
       );
       if (!film) throw new Error('NO_FILM_IMAGE');
@@ -714,6 +718,10 @@ export function createAssetHandler({
       referenceAssets = character.assets
         .filter(asset => UPLOAD_EXTENSIONS.has(path.extname(asset.path).toLowerCase()))
         .slice(0, MAX_REFERENCE_IMAGES);
+      if (!referenceAssets.length && mode === 'drama') {
+        const film = findFilmGeneratedAsset(character.generatedAssets);
+        if (film && UPLOAD_EXTENSIONS.has(path.extname(film.path).toLowerCase())) referenceAssets = [film];
+      }
       if (!referenceAssets.length) throw new Error('NO_REFERENCE_IMAGES');
     }
 
@@ -896,8 +904,9 @@ export function createAssetHandler({
       const db = await ensureDbReady();
       const character = db.getCharacter(characterId);
       if (!character) throw new Error('CHARACTER_NOT_FOUND');
+      const normalizedMode = normalizeCharacterGeneratedMode(mode);
       const previousAssets = Array.isArray(character.generatedAssets) ? character.generatedAssets : [];
-      const sameMode = asset => (asset.mode === 'humanoid' ? 'humanoid' : 'default') === mode;
+      const sameMode = asset => normalizeCharacterGeneratedMode(asset?.mode) === normalizedMode;
 
       const relativePath = `characters/${characterId}/generated/${name}`;
       if (previousAssets.some(asset => asset?.path === relativePath || asset?.name === name)) {
@@ -920,7 +929,7 @@ export function createAssetHandler({
       try {
         await writeFile(targetPath, data, { flag: 'wx' });
         created = true;
-        db.replaceCharacterGeneratedAsset(characterId, mode, {
+        db.replaceCharacterGeneratedAsset(characterId, normalizedMode, {
           name, relPath: relativePath, sha256, bytes: data.length, createdAt,
         });
         await syncCatalogSnapshot(db);
@@ -951,6 +960,7 @@ export function createAssetHandler({
       return {
         ok: true,
         characterId,
+        mode: normalizedMode,
         name,
         path: relativePath,
         url: toAssetUrl(relativePath),
@@ -1039,7 +1049,7 @@ export function createAssetHandler({
                   path: relativePath,
                   kind: cleanText(asset.kind, defaultKind),
                   ...(defaultKind === 'ai-generated'
-                    ? { mode: asset.mode === 'humanoid' ? 'humanoid' : 'default' }
+                    ? { mode: normalizeCharacterGeneratedMode(asset.mode) }
                     : {}),
                   sourcePath: cleanText(asset.sourcePath),
                   createdAt: cleanText(asset.createdAt),
@@ -1540,7 +1550,8 @@ export function createAssetHandler({
         try {
           const body = await readRequestBody(request, MAX_GENERATED_IMAGE_BYTES);
           const modeParam = url.searchParams.get('mode');
-          const mode = modeParam === 'humanoid' ? 'humanoid' : 'default';
+          const mode = modeParam === null || modeParam === '' ? 'default' : modeParam.trim();
+          if (!GENERATION_MODES.has(mode)) throw new Error('BAD_MODE');
           const result = await addCharacterGeneratedImage(
             url.searchParams.get('characterId'),
             url.searchParams.get('name'),
@@ -1552,6 +1563,7 @@ export function createAssetHandler({
           const code = error?.message || 'ERROR';
           const errors = {
             BAD_CHARACTER: [400, '角色编号不合法。'],
+            BAD_MODE: [400, '角色生图形态不合法。'],
             BAD_NAME: [400, '文件名或格式不合法，仅支持 PNG、JPG、JPEG、WebP。'],
             EMPTY: [400, '图片数据为空。'],
             INVALID_IMAGE: [400, '文件内容与图片格式不匹配。'],
@@ -1582,6 +1594,7 @@ export function createAssetHandler({
           const code = error?.message || 'ERROR';
           const errors = {
             BAD_CHARACTER: [400, '角色编号不合法。'],
+            BAD_MODE: [400, '角色生图形态不合法。'],
             BAD_NAME: [400, '文件名或格式不合法，仅支持 PNG、JPG、JPEG、WebP。'],
             EMPTY: [400, '图片数据为空。'],
             INVALID_IMAGE: [400, '文件内容与图片格式不匹配。'],

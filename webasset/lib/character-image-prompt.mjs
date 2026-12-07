@@ -6,8 +6,23 @@ const CHARACTER_ONLY_RULE = '【纯角色原则｜最高优先级】画面中只
 
 const CLOTHING_RIGGING_RULE = '【服装防穿模与蒙皮硬约束｜最高优先级】所有服装必须便于 3D 骨骼绑定与奔跑动画，使用以下具体服装修整要求：1）所有斗篷去掉——彻底移除一切斗篷、披风、背后垂坠长巾及拖尾布片，露出完整肩背、腰臀与双腿后侧轮廓；2）所有长裙改为短裙——若原设定或参考图穿戴拖地长裙、及踝长裙、过膝长裙、前短后长燕尾裙或宽大长袍下摆，必须统一改短为膝盖以上的俏皮短裙/短款裙甲（保留原有配色与纹理风格），完整露出膝盖以下小腿与鞋靴；3）保留原有袖型、袖长、蓬度和褶皱，包括灯笼袖、分体袖和原有装饰。只收窄腕部袖口，将宽大袖口改为贴腕的普通窄袖口，修改限于腕口末端，禁止收紧前臂或上臂的袖身。短袖和无袖保持原样。';
 
+export const DRAMA_CG_FACE_RULE = '严格采用《杀戮都市：O》（GANTZ:O）与《最终幻想》全 CG 电影级别的日系写实 3D CG 电影风格（Photorealistic Japanese 3D CG Feature Film Lookdev）。在保留真实人体解剖结构与立体光影的同时，精准还原原作角色的精致高颜值骨相与动漫神韵：清澈有神的写实眼眸与细密睫毛、精致挺拔的鼻梁、流畅紧致的下颌与下巴线条、柔和自然的唇部质感。绝不做普通真人 Cosplay 路人照，也绝不做廉价塑料玩具感、硅胶感或二次元赛璐璐平涂。动物及非人形角色保持对应生物的电影级 CG 毛发/鳞甲/骨骼结构。';
+
+export const DRAMA_THREE_COL_LAYOUT_RULE = '严格使用横向 16:9 画布，水平并排等分为恰好三列（两条贯穿上下的清晰垂直分割线将画布均分为左、中、右三列，不设水平分割线，总共只有三个视图，严禁四栏、严禁六格、严禁上下分格）。三列留白均匀、主体互不重叠、不跨线。';
+
+export const DRAMA_THREE_COL_CONTENT_RULE = '第一列（左列）：3/4 正面全身主视图（身体微侧约 30°–45°，自然直立站姿：双腿自然站直、双脚平贴地面、双臂自然垂放于身体两侧，头正肩平，严禁叉腰、抱臂、插兜、歪头、单脚点地或任何时尚摆拍动作；头顶与脚下各留少量空白，双脚与鞋履完整入画，全身脸部保持清晰不模糊，完整展示修长协调的 CG 电影头身比与全套穿搭）；第二列（中列）：平视正脸带肩胸像（头顶留白至胸部与双肩中上段，头部摆正、双目平视镜头，大比例清晰呈现正脸五官、发丝层次与领口肩部细节）；第三列（右列）：3/4 脸带肩胸像（与中列同等取景比例，头部与双肩自然朝一侧偏转约 35°–45°，清晰呈现鼻梁立体感、颧颊、下颌线与 3/4 角度发型耳饰）。三列均严格保持完全无表情的闭嘴中性静息脸，不要任何微笑、眼神挑逗或情绪变化。三列之间不需要 90° 纯侧脸、不需要双手特写、不需要背面全身。';
+
+export const DRAMA_CG_MATERIAL_LIGHTING_RULE = '顶级离线 CG 渲染质感：细腻通透的次表面散射（SSS）皮肤与微距毛孔细节（自然柔润、无油光蜡像感）、根根分明且富有空气感的高精发丝（Groom 级发缕与自然碎发）、物理级写实织物纤维/针织纹理/金属与玉石微高光。采用电影级 Lookdev 柔和主光、自然环境光遮蔽（AO）与克制的发丝/肩部轮廓边缘光（Rim Light），让角色具有极强的三维雕塑体积感。';
+
+const VALID_STORED_MODES = new Set(['default', 'drama', 'humanoid']);
+
+export function normalizeCharacterGeneratedMode(mode) {
+  const value = typeof mode === 'string' ? mode.trim() : '';
+  return VALID_STORED_MODES.has(value) ? value : 'default';
+}
+
 export function buildCharacterSheetPrompt(character, { mode = 'default' } = {}) {
-  if (!['default', 'humanoid'].includes(mode)) throw new TypeError('Invalid generation mode');
+  if (!['default', 'drama', 'humanoid'].includes(mode)) throw new TypeError('Invalid generation mode');
   const name = typeof character?.name === 'string' && character.name.trim()
     ? character.name.trim()
     : '参考图中的角色';
@@ -15,6 +30,27 @@ export function buildCharacterSheetPrompt(character, { mode = 'default' } = {}) 
   const isChouju = character?.id === 'chouju' || name === '丑橘';
   const isQianwenHuman = character?.id === 'character-b3a75eb1-1ce2-4218-875b-5b463191d6f6' || name === '千问';
   const qianwenHumanClause = '【千问外观锁定｜最高优先级】千问是人类女性，最终形象完全以本次附带的电影定稿图为准：没有兽耳、没有尾巴、没有兽爪、肉垫、吻部或体毛等任何动物特征；双手为戴白色手套的正常人类手（五指）。严禁参考或延续本会话中任何带猫耳、尾巴或猫爪的旧版本图片。';
+  if (mode === 'drama') {
+    return [
+      `请严格以我上传的角色参考图为最高优先级，为「${name}」设计一张《杀戮都市：O》（GANTZ:O）风格的顶级写实 3D CG 电影角色设定「三列三视图」。只生成一张完整横向图片，不要拆成多张，不要上下分格。`,
+      gender ? `【角色性别】该角色设定为${gender}，生成时保持性别特征自然、明确；参考图中的角色身份与外观仍然拥有最高优先级。` : '【角色性别】未指定性别，以参考图中的角色外观为准。',
+      `【CG 电影级面孔与美学｜核心风格】${DRAMA_CG_FACE_RULE}`,
+      `【画布与三列布局】${DRAMA_THREE_COL_LAYOUT_RULE}`,
+      `【三列视图内容】${DRAMA_THREE_COL_CONTENT_RULE}`,
+      '【绝对一致性】三列视图必须是 100% 同一角色、同一张 CG 电影面孔、同一发型发饰与同一套服装；脸型、眉眼、鼻口、肤色、年龄感与衣领材质在三列中完全一致，仅改变观察角度与景别。',
+      '【参考图优先】参考图已经完整定义角色外观，是唯一外观依据。完整保留角色身份、脸型、五官、发型发色、体型比例、服装剪裁、层次、材质、配色与固定穿戴装饰；保留参考图中的斗篷、裙长与袖口，不要重新设计服装。',
+      CHARACTER_ONLY_RULE,
+      `【无表情基准｜最高优先级】${NEUTRAL_EXPRESSION_RULE}`,
+      ...(isQianwenHuman ? [qianwenHumanClause] : []),
+      isChouju
+        ? '【丑橘外观锁定】丑橘是参考图中的同一只奶油白短毛猫，必须保持原图的真实脸型、耳朵比例、眼睛形状与颜色、粉色鼻头、口鼻部、胡须、毛色分布和敦实体型。保留参考图中的蓝绿色项圈，只移除铃铛/吊坠。'
+        : '【外观约束】只保留参考图中属于角色本体、固定穿戴的服装与装饰；所有武器、可手持物、可携带物和独立物品一律删除。',
+      `【CG 电影材质与布光】${DRAMA_CG_MATERIAL_LIGHTING_RULE}`,
+      '【背景强制规范】整张图三列统一使用纯色哑光深灰影棚背景，标准颜色为 RGB(51, 51, 51) / HEX #333333，均匀无纹理无渐变，三列底色完全一致。严禁白底、浅灰、彩色背景、地面/墙面分界线、环境场景、光斑和背景装饰。',
+      '【禁止事项】禁止真人 Cosplay 实拍感、禁止二维动漫平涂、禁止廉价塑料蜡像感；禁止出现第四列、上下分格、90° 侧脸、手部特写或背面图；禁止武器与手持道具；禁止文字、数字、标题、标签、尺寸线、水印和 Logo。',
+      '最终目标：一张严格 16:9 横向、水平三列（左：3/4 正面自然直立全身｜中：正脸带肩胸像｜右：3/4 脸带肩胸像）、《杀戮都市：O》（GANTZ:O）级写实 3D CG 电影 Lookdev 质感、闭嘴中性无表情、纯深灰背景的漫剧角色三视图。',
+    ].join('\n\n');
+  }
   if (mode === 'humanoid') {
     return [
       `请严格以提供的「影视」AI 定稿图为唯一外观标准，为「${name}」制作一张可直接用于 3D 角色建模的「人形态」双视图设定稿，只生成一张完整图。禁止依据更早的原始参考图重新诠释外观。`,

@@ -3,6 +3,7 @@ import { createReadStream, existsSync, mkdirSync, statSync } from 'node:fs';
 import { readdir, readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { normalizeCharacterGeneratedMode } from './character-image-prompt.mjs';
 
 const ART_EXTENSIONS = new Set([
   '.png', '.jpg', '.jpeg', '.webp', '.avif', '.gif', '.svg', '.hdr', '.exr', '.ktx2',
@@ -347,7 +348,7 @@ export function openAssetDb(dbPath) {
           if (!asset?.path) continue;
           const rel = String(asset.path).replaceAll('\\', '/');
           const { bytes } = fileStatsSync(imageRoot, rel);
-          const mode = asset.mode === 'humanoid' ? 'humanoid' : 'default';
+          const mode = normalizeCharacterGeneratedMode(asset.mode);
           insertAsset.run(
             entry.id,
             'generated',
@@ -408,7 +409,7 @@ export function openAssetDb(dbPath) {
           name: a.name,
           path: a.rel_path,
           kind: a.kind || 'ai-generated',
-          mode: a.mode === 'humanoid' ? 'humanoid' : 'default',
+          mode: normalizeCharacterGeneratedMode(a.mode),
           ...(a.source_path ? { sourcePath: a.source_path } : {}),
           ...(a.created_at ? { created_at: a.created_at, createdAt: a.created_at } : {}),
         });
@@ -552,7 +553,7 @@ export function openAssetDb(dbPath) {
 
   function replaceCharacterGeneratedAsset(characterId, mode, { name, relPath, sha256 = '', bytes = 0, createdAt }) {
     const now = createdAt || new Date().toISOString();
-    const normalizedMode = mode === 'humanoid' ? 'humanoid' : 'default';
+    const normalizedMode = normalizeCharacterGeneratedMode(mode);
     return withTransaction(() => {
       const previous = db.prepare(`
         SELECT * FROM character_assets

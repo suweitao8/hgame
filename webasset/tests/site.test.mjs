@@ -268,6 +268,16 @@ test('two generation modes produce different modelling briefs', () => {
   assert.match(humanoid, /#333333/);
   assert.match(humanoid, /严禁纯白/);
   assert.doesNotMatch(humanoid, /四栏六视图/);
+  const drama = buildCharacterSheetPrompt(c, { mode: 'drama' });
+  assert.match(drama, /杀戮都市：O/);
+  assert.match(drama, /GANTZ:O/);
+  assert.match(drama, /16:9 画布，水平并排等分为恰好三列/);
+  assert.match(drama, /严禁叉腰/);
+  assert.match(drama, /全身脸部保持清晰不模糊/);
+  assert.match(drama, /所有视图统一使用闭嘴的中性静息表情/);
+  assert.match(drama, /#333333/);
+  assert.match(drama, /次表面散射/);
+  assert.doesNotMatch(drama, /四栏六视图/);
   assert.throws(() => buildCharacterSheetPrompt(c, { mode: 'invalid' }), /mode/i);
 });
 
