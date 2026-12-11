@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added optional `animation/pixel-art2d.js` helpers for material luma ramps, stepped light sprites and same-frame RGBA region comparisons.
+
 - Self-contained game production upgrade: expanded calibrated 0-KB WebAudio `SYNTH_PRESETS` from 16 to 24 (`dash`, `block`, `crit`, `coin`, `card`, `cast`, `step`, `defeat`), added the zero-external-asset 6-discipline craft skill `.agents/skills/hgame-game-craft/SKILL.md` (synced to generated projects as `docs/hgame/GAME-CRAFT.md`), consolidated fragmented HGame skills, enabled semantic gameplay control bars (`data-game-controls`) in `check-ui.mjs` / `snapshot-ui-audit.mjs`, and added `npm run lib` (`scripts/lib-assets.mjs`) for optional zero-blind-scan WebAsset library search and dependency-complete import.
 
 - Stop repeating drama white-model rocks as an equal-spaced lattice. A `rock` with `repeat` used to clone the same jittered ellipsoid at fixed intervals, so the mountain road of chapter 1 showed rows of identical faceted spheres and would hand that regularity to the keyframe model. Every copy is now regenerated with its own jitter seed, per-axis scale, tilt and drift along the step (`"vary": false` keeps exact copies for deliberate markers); the ten layouts that repeat rocks are rebuilt and the two road shots re-staged.

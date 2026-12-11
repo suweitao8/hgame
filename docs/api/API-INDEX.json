@@ -43,6 +43,11 @@
   {"name":"solveLookAtIK","tier":"stable","declaredIn":"animation/animator3d.js","summary":"Aim a bone's forward axis smoothly at a world-space target, clamped within `maxAngle` radians.","kind":"function","signature":"(bone, targetPos, {maxAngle=Math.PI * 0.45, weight=1, forwardAxis=[0, 0, 1]}={})"},
   {"name":"solveTwoBoneIK","tier":"stable","declaredIn":"animation/animator3d.js","summary":"","kind":"function","signature":"(rootBone, midBone, endBone, targetPos, polePos=null, {weight=1}={})"}
  ]},
+ "animation/pixel-art2d.js":{"tier":"stable","exports":[
+  {"name":"createPixelLight2D","tier":"stable","declaredIn":"animation/pixel-art2d.js","summary":"Bake a pixel-aligned circular light sprite with equal-width concentric bands. Use additive blending on a world layer behind actors. This is a local glow, with n","kind":"function","signature":"(radius, color, bands)","returns":["data","height","width"]},
+  {"name":"createPixelRamp2D","tier":"stable","declaredIn":"animation/pixel-art2d.js","summary":"Compile a material ramp once. Apply in place to straight-alpha RGBA bytes copied from the original atlas at load time. Alpha and hidden RGB survive.","kind":"function","signature":"(stops, strength=1)"},
+  {"name":"measurePixelRegion2D","tier":"stable","declaredIn":"animation/pixel-art2d.js","summary":"Audit an integer crop. Mean luma and RGB count exclude transparent pixels. Changed counts RGBA differences against a matching reference, ignoring hidden RGB.","kind":"function","signature":"(image, rect, reference)","returns":["changed","colors","meanLuma","visible"]}
+ ]},
  "animation/player.js":{"tier":"stable","exports":[
   {"name":"AnimationPlayer","tier":"stable","declaredIn":"animation/player.js","summary":"Frame-index animation state; attach to a sprite's frame property as needed.","kind":"class","signature":"new()","members":["animations","define","dispose","elapsed","events","frame","index","name","on","pause","play","playing","resume","update"]}
  ]},
