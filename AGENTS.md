@@ -21,7 +21,7 @@ HGame is an **AI-Native Universal HTML5 Game Template & Production Kit** built a
 ## 4. Skills, UI & Asset Pipelines (按需查阅，避免噪音)
 - **核心 Skills（`.agents/skills/`）**：
   - `hgame`：造游工作流、选栈决策、资产复用/打包与按需校验脚本（`check-level` / `sim-balance` / `check-story-graph`）。
-  - `hgame-game-craft`：零外部资产全栈制作工艺（程序 3C 手感、2D/3D 程序化美术、策划节奏、24 预设 0-KB 合成音效与自适应 BGM、地编打光、三段式零贴图 VFX 及截图视觉自审）。
+  - `hgame-game-craft`：横版手绘水彩与分件动画、零外部资产全栈制作工艺（程序 3C 手感、2D/3D 程序化美术、策划节奏、24 预设 0-KB 合成音效与自适应 BGM、地编打光、三段式零贴图 VFX 及截图视觉自审）。
   - `hgame-ui-ux`：游戏极简 UI 规范（Zero-Prose、无阻断弹窗、竖屏右下角拇指区、语义化 `data-game-controls` DOM 栏与卡片而非手绘 Canvas UI）。WebAsset 后台界面规范见 `webasset/AGENTS.md`。
   - `hgame-reverse-engineering`：外部游戏只读逆向取证、`clean-spec` 合规与 `1-1-2-1` 最小切片双门禁（`re:eval` + `re:doctor`）。
   - `hgame-bilibili-toy`：仅在明确发布 B 站 Toy 时激活（`--target toy` + `toy` CLI 两段式提审）。

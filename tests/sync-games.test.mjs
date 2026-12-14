@@ -28,6 +28,11 @@ test('create-game generates .hgame-sync.json, isolates engine files in .gitignor
     assert.ok(manifest.files['scripts/package-game.mjs']);
     assert.ok(manifest.files['docs/api/API-INDEX.json']);
     assert.ok(manifest.files['docs/hgame/AGENTS.md']);
+    const craft = 'docs/hgame/GAME-CRAFT.md';
+    assert.ok(manifest.files[craft]);
+    const guide = await readFile(path.join(game, craft), 'utf8');
+    assert.match(guide, /横版手绘水彩与分件动画/);
+    assert.equal(guide.replaceAll('\r\n', '\n'), (await readFile(path.join(root, '.agents/skills/hgame-game-craft/SKILL.md'), 'utf8')).replaceAll('\r\n', '\n'));
     assert.ok(manifest.files['docs/hgame/UI-UX-STANDARD.md']);
     assert.ok(manifest.files['docs/hgame/USER-AND-AGENT-GUIDE.md']);
 

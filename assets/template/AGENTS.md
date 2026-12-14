@@ -1,7 +1,7 @@
 # Generated HGame Project Rules
 
 ## 1. Quality First (先把游戏做好玩、好看)
-- **先通核心循环，再扩充内容**：优先把操作手感、视觉层次（前/中/背景分离、清晰剪影、打击/反馈特效）与音画反馈做扎实，尽早在 WebAsset 实机看截图试玩调优，不要把精力消耗在空壳菜单或过度文档上。零外部资产全栈制作配方（程序 3C、2D/3D 程序化美术、策划节奏、0-KB 合成音效/BGM、地编打光与三段式 VFX）见 [docs/hgame/GAME-CRAFT.md](docs/hgame/GAME-CRAFT.md)。
+- **先通核心循环，再扩充内容**：优先把操作手感、视觉层次（前/中/背景分离、清晰剪影、打击/反馈特效）与音画反馈做扎实，尽早在 WebAsset 实机看截图试玩调优，不要把精力消耗在空壳菜单或过度文档上。横版手绘水彩与分件动画（首镜定稿、角色与道具分层、长景拼接、实机验收）及零外部资产全栈制作配方（程序 3C、2D/3D 程序化美术、策划节奏、0-KB 合成音效/BGM、地编打光与三段式 VFX）见 [docs/hgame/GAME-CRAFT.md](docs/hgame/GAME-CRAFT.md)。
 - **查 API 不盲扫、不瞎造轮子**：查询引擎模块与当前项目入口优先运行 `npm run api -- --map`、`npm run api -- --recipe current`、`npm run api -- <keyword>`，优先复用 `vendor/hgame/` 已有能力。
 
 ## 2. Architecture & Engine Boundaries
@@ -11,7 +11,7 @@
 4. **物理与资源规范**：启用物理时固定使用确定性 Rapier `0.21.0`；大体积二进制资产不进 Git，通过 `assets.manifest.json` 与 `npm run assets -- push|pull` 同步。
 
 ## 3. UI/UX & Controls
-- 遵循 [docs/hgame/UI-UX-STANDARD.md](docs/hgame/UI-UX-STANDARD.md)：零长句说明、零教学/确认弹窗、精简边缘 HUD（`<= 10%` 画布）、`#debug` 默认 `hidden`（`` ` `` 或 `?debug=1` 呼出）、优先适配手机竖屏与右下角拇指触控区。
+- 遵循 [docs/hgame/UI-UX-STANDARD.md](docs/hgame/UI-UX-STANDARD.md)：零长句说明、零教学/确认弹窗、精简边缘 HUD（`<= 10%` 画布）、`#debug` 默认 `hidden`（`` ` `` 或 `?debug=1` 呼出）、按目标方向和输入方式适配。仅横屏游戏按横屏视野和安全区验收，无需竖屏布局或右下角拇指区。竖屏触控动作游戏优先考虑右下角拇指区。
 - **按品类选对实现**：动作/休闲类保持极简边缘 HUD；卡牌/自走棋/策略类使用简洁语义化 DOM 卡片（整卡可点、短词条+数值），**严禁为了绕过 DOM 检查而把复杂面板手画进 `<canvas>`**。
 
 ## 4. Docs, Git, WebAsset & Verification
