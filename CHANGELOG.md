@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Added Studio scoring, local per-gate regression history, and a reusable iteration guide for generated projects. Engine size checks now include Three and the combined 3D payload.
+- Reduced touch hit-test overhead by comparing squared distances.
+- Kept runtime VERSION in SDK packages. The allocation auditor now ignores negative heap deltas caused by collection and reports timing from the selected pass.
+
 - Added optional `animation/pixel-art2d.js` helpers for material luma ramps, stepped light sprites and same-frame RGBA region comparisons.
 
 - Self-contained game production upgrade: expanded calibrated 0-KB WebAudio `SYNTH_PRESETS` from 16 to 24 (`dash`, `block`, `crit`, `coin`, `card`, `cast`, `step`, `defeat`), added the zero-external-asset 6-discipline craft skill `.agents/skills/hgame-game-craft/SKILL.md` (synced to generated projects as `docs/hgame/GAME-CRAFT.md`), consolidated fragmented HGame skills, enabled semantic gameplay control bars (`data-game-controls`) in `check-ui.mjs` / `snapshot-ui-audit.mjs`, and added `npm run lib` (`scripts/lib-assets.mjs`) for optional zero-blind-scan WebAsset library search and dependency-complete import.

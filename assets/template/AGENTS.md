@@ -15,6 +15,7 @@
 - **按品类选对实现**：动作/休闲类保持极简边缘 HUD；卡牌/自走棋/策略类使用简洁语义化 DOM 卡片（整卡可点、短词条+数值），**严禁为了绕过 DOM 检查而把复杂面板手画进 `<canvas>`**。
 
 ## 4. Docs, Git, Studio & Verification
+- **迭代复盘**：按[开发与复盘模板](docs/hgame/ITERATION.md)固定相机、输入和种子，保留改前证据，复测核心操作、打断与重开。完整验收后用 `npm run score:game` 逐项检查回退。
 - **设计文档**：重大玩法、数值、美术或关卡改动时同步更新 `docs/design/` 与 `GDD.md` 变更记录，并通过 `npm run check:design`。
 - **独立项目工作台**：在游戏目录运行 `npm run studio`，由开发者启动并实测输出的本机网址。每个游戏独立浏览、筛选、预览和批注项目资产，端口可在 `studio.config.json` 配置。运行 `npm run accept:studio` 做隔离验收。保持 `game.config.json` 白名单键（`schemaVersion`, `id`, `name`, `version`, `entry`, `renderer`, `runtime`, `standalone`），确认游戏无 404 和运行时错误。WebAsset 仅供按需查找共享素材，游戏运行和验收无需注册或启动它。
 - **Git 与交付**：独立在 `main` 分支开发（禁建分支或 worktree），交付前跑通验证并提交；发布打包统一用 `npm run release -- --version <ver>`（禁直接打包原始工程目录）。

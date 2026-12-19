@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  measureRuntime,
   collectWarnings,
   checkMeasurementDrift,
   loadScorecard,
@@ -83,4 +84,48 @@ test('collectWarnings flags C3 items without benchmarks', () => {
   const data = structuredClone(loadScorecard(DEFAULT_SCORECARD_PATH));
   data.items[0].hgame.benchmarkFiles = [];
   assert.ok(collectWarnings(data).some((w) => w.startsWith('A1') && w.includes('benchmarkFiles')));
+});
+
+test('Studio replaces the legacy preview gate once and cannot hide a failed preview or release', () => {
+  const rep = fullReport();
+  rep.gates.webasset = { status: 'skipped' };
+  rep.gates.studio = passed;
+  assert.equal(scoreAcceptanceReport(rep).score, 100);
+  rep.gates.webasset = passed;
+  assert.equal(scoreAcceptanceReport(rep).score, 100);
+  rep.gates.studio = { status: 'failed' };
+  assert.deepEqual(scoreAcceptanceReport(rep).failedGates, ['studio']);
+  rep.gates.studio = passed;
+  rep.gates.release = { status: 'failed' };
+  assert.equal(scoreAcceptanceReport(rep).grade, 'F');
+});
+
+test('full acceptance keeps a bounded history and reports a mobile slowdown even if the total improves', async () => {
+  const { trackGameScore } = await import('../scripts/score-game.mjs');
+  const rep = { ...fullReport(), mode: 'full', profile: '2d', renderer: 'pixi', accepted: true };
+  rep.gates.autoplay = { status: 'skipped' };
+  const first = trackGameScore(rep);
+  assert.equal(first.score, 75);
+  rep.gates.autoplay = fullReport().gates.autoplay;
+  rep.gates.playtest.profiles = { mobile: { p95Ms: 42 } };
+  const next = trackGameScore(rep, first.history);
+  assert.equal(next.score, 96.4);
+  assert.equal(next.delta, 21.4);
+  assert.deepEqual(next.regressions, [{ gate: 'playtest', before: 12, after: 8.4 }]);
+  assert.match(scoreAcceptanceReport(rep).breakdown.find(b => b.gate === 'playtest').reason, /42/);
+  assert.equal(trackGameScore({ ...rep, gameId: 'other' }, first.history).delta, null);
+  assert.equal(trackGameScore({ ...rep, renderer: 'threejs' }, first.history).delta, null);
+  assert.equal(trackGameScore({ ...rep, mode: 'quick' }, first.history), null);
+  let trend = next;
+  for (let i = 0; i < 35; i++) trend = trackGameScore(rep, trend.history);
+  assert.equal(trend.history.length, 30);
+});
+
+test('live engine budgets cover the Three core and the combined 3D payload', () => {
+  const measured = measureRuntime();
+  assert.deepEqual(checkMeasurementDrift(loadScorecard(), measured), []);
+  assert.ok(measured.threeGzipMB > 0);
+  assert.ok(Math.abs(measured.worst3dPhysicsGzipMB - measured.threeGzipMB -
+    measured.runtimeJsGzipMB - measured.rapier3dGzipMB) < 0.02);
+  assert.deepEqual(Object.keys(measured).sort(), Object.keys(loadScorecard().budgets).sort());
 });

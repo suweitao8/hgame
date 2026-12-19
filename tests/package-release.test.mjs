@@ -507,6 +507,8 @@ test('package-game --engine outputs complete SDK build with workspace skill, use
       'hgame.sdk-files.json',
       '.hgame.local.example.json',
       'scripts/re-pipeline.mjs',
+      'scripts/score-game.mjs',
+      'docs/guides/ITERATION.md',
       'scripts/doctor-playability.mjs',
       'network/package-lock.json',
       'network/.env.example',

@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { trackGameScore, formatGameTrend } from './score-game.mjs';
 import { studioOrigin } from './lib/studio-origin.mjs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { lintFiles, collectFiles as collectUiFiles } from './check-ui-resolve.mjs';
@@ -1048,6 +1049,18 @@ function runTaskManifestGate(gameDir, taskCheckScript) {
   };
 }
 
+async function writeAcceptanceReport(reportPath, report) {
+  let history;
+  try {
+    history = JSON.parse(await readFile(reportPath, 'utf8')).scoreTrend?.history;
+  } catch (error) {
+    if (error.code !== 'ENOENT') console.warn('[SCORE] Cannot read previous trend:', error.message);
+  }
+  report.scoreTrend = trackGameScore(report, history);
+  await mkdir(path.dirname(reportPath), { recursive: true });
+  await writeFile(reportPath, JSON.stringify(report, null, 2) + '\n');
+}
+
 async function verifyFreshAcceptance(gameDir, reportPath, requireRelease = false) {
   if (!existsSync(reportPath)) {
     return { ok: false, reason: `Missing acceptance report at ${reportPath}. Run "node scripts/accept.mjs ." first.` };
@@ -1140,12 +1153,11 @@ export async function runAcceptForProject(targetDir, opts) {
     } catch (error) {
       const report = {
         schemaVersion: 1, ok: false, accepted: false, playable: false, releaseReady: false,
-        mode: 'full', gameDir, gameId: path.basename(gameDir),
+        mode: 'full', gameDir, gameId: path.basename(gameDir), checkedAt: new Date().toISOString(),
         gates: { release: { status: 'failed', errors: [error.message] } },
         problems: ['[release] ' + error.message],
       };
-      await mkdir(path.dirname(reportPath), { recursive: true });
-      await writeFile(reportPath, JSON.stringify(report, null, 2) + '\n');
+      await writeAcceptanceReport(reportPath, report);
       return report;
     }
   }
@@ -1258,8 +1270,7 @@ export async function runAcceptForProject(targetDir, opts) {
   };
 
   if (!opts.quick) {
-    await mkdir(path.dirname(reportPath), { recursive: true });
-    await writeFile(reportPath, JSON.stringify(report, null, 2) + '\n');
+    await writeAcceptanceReport(reportPath, report);
   }
   return report;
 }
@@ -1274,6 +1285,7 @@ function formatSummary(report) {
     `=== HGame Acceptance Report (${report.gameId} · ${report.mode}) ===`,
     `Verdict: ${report.releaseReady ? 'RELEASE READY' : report.accepted ? 'ACCEPTED (PLAYABLE)' : report.ok ? 'QUICK-OK (NOT ACCEPTED — run full accept)' : 'REJECTED'}`,
   ];
+  if (report.scoreTrend) lines.push(formatGameTrend(report.scoreTrend));
   for (const [name, gate] of Object.entries(report.gates)) {
     lines.push(`  [${gate.status.toUpperCase()}] ${name}`);
     for (const err of gate.errors ?? []) lines.push(`     -> ${err}`);

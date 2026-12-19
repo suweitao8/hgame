@@ -1627,7 +1627,7 @@ const SDK_CACHE_DIRS = new Set(['.git', 'node_modules', 'build', '.re-workspace'
 
 function includeSdkPath(rel) {
   if (typeof rel !== 'string' || /[\\:\x00-\x1f]/.test(rel)) return false;
-  if (rel === SDK_LOCAL_CONFIG_EXAMPLE) return true;
+  if (rel === SDK_LOCAL_CONFIG_EXAMPLE || rel === 'assets/runtime/VERSION') return true;
   if (!SDK_ROOT_FILES.includes(rel) && !SDK_DIRECTORIES.some(dir => rel === dir || rel.startsWith(dir + '/'))) return false;
   const lower = rel.toLowerCase();
   const parts = lower.split('/');

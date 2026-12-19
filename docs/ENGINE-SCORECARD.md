@@ -112,7 +112,7 @@
 | N1 | 联机传输、预测回滚与状态同步（8） | **9.0** | C3 (4/4) | 7.0 | 3.5 | 6.5 | WebRTC DataChannel 传输适配器已提供双通道与信令抽象，服务端需按部署环境配置 TURN 中继以覆盖对称 NAT |
 | T1 | Toy 打包、预检与发布（3） | **8.0** | C3 (3/4) | 4.5 | 6.5 | 4.0 | 平台提审回执未自动回流，包体数据未纳入 CI 趋势。 |
 | T2 | 竖屏单手触控与低端机预算（3） | **7.5** | C3 (3/4) | 5.5 | 7.0 | 5.0 | 缺低端安卓真机帧率基准。 |
-| T3 | AI 原生工具链与验收门禁（2） | **8.0** | C3 (3/4) | 7.0 | 5.0 | 6.5 | 游戏分缺历史趋势与回归告警。 |
+| T3 | AI 原生工具链与验收门禁（2） | **8.0** | C3 (4/5) | 7.0 | 5.0 | 6.5 | 缺少按真机型号复测的性能基线。 |
 <!-- scorecard:items:end -->
 
 ### 定位豁免清单（不计入评分）
@@ -149,9 +149,9 @@
 
 | 指标 | HGame 1.0.0（**本机实测**） | Unity 6.x URP Web（*公开资料估算*） | Cocos Creator 3.8 Web（*公开资料估算*） | Godot 4.3+ Web（*公开资料估算*） |
 | --- | --- | --- | --- | --- |
-| 运行时核心 JS 体积 | **`2.88 MB` 原始 / `0.78 MB` gzip / `0.68 MB` br**（含全部 17 子系统，不含 vendor） | 完整 Wasm+JS 框架一体打包 | 按模块裁剪后核心约 `1–3 MB` gzip | 完整导出 wasm+js 约 `35 MB` 原始 / 约 `8–10 MB` brotli |
-| 3D / 物理按需模块 | `three`: `2.04 MB` 原始 / **`0.40 MB` gz**；`rapier2d`: **`0.98 MB` gz**；`rapier3d`: **`1.23 MB` gz** | 整体压缩后约 `3–10 MB`（随裁剪与 IL2CPP 规模浮动） | 物理/3D 按模块勾选增减 | 一体化 Wasm 难以按场景剥离 |
-| 3D + Rapier 最坏首包 | **`2.41 MB` gzip**（`0.78 + 0.40 + 1.23`） | 约 `3–10 MB` 压缩体积 | 约 `2–4 MB` gzip | 约 `8–10 MB` brotli |
+| 运行时核心 JS 体积 | **0.89 MiB gzip**（全部非 vendor JS 合并压缩） | 完整 Wasm+JS 框架一体打包 | 按模块裁剪后核心约 `1–3 MB` gzip | 完整导出 wasm+js 约 `35 MB` 原始 / 约 `8–10 MB` brotli |
+| 3D / 物理按需模块 | Three 核心与模块合计 **0.40 MiB**，Rapier 2D **0.98 MiB**，Rapier 3D **1.23 MiB**（各文件独立 gzip） | 整体压缩后约 `3–10 MB`（随裁剪与 IL2CPP 规模浮动） | 物理/3D 按模块勾选增减 | 一体化 Wasm 难以按场景剥离 |
+| 3D + Rapier 组合估算 | **2.52 MiB gzip**（运行时、Three 核心与 Rapier 3D，未含游戏素材及可选加载器） | 约 `3–10 MB` 压缩体积 | 约 `2–4 MB` gzip | 约 `8–10 MB` brotli |
 | COOP / COEP 宿主依赖 | **零强依赖**（Worker 流场/寻路带回退） | 仅开启 Wasm 多线程时强依赖 | **零强依赖** | 4.3+ 单线程导出零依赖；多线程强依赖 |
 
 > 注：编辑器工具、社区生态与商业上线验证**不计入**本评分体系；表中 **Unity / Cocos / Godot 包体数据均为基于公开文档的估算值**。
@@ -235,4 +235,5 @@
 - **预算与实测漂移**：`budgets` 约束 `measurements`；`node scripts/score-engines.mjs --check --measure` 重新计算 gzip 体积，超预算或与记录偏差 `> measurementTolerance`（10%）即失败。
 - **基准文件**：`benchmarkFiles` 必须存在；C3/C4 项缺少基准时输出 `[scorecard:warn]`（当前 S1），高分占比 `> 70%` 或 `>= 9` 分项过多时同样告警。
 - **游戏级综合分**：`npm run score:game -- <game-dir> [--min 80]` 只读取 `build/acceptance-report.json`，满分 100：正确性 30 / 运行时 30 / 平衡（autoplay）25 / 交付 15。跳过的门禁记 0 分并降低 `confidence`，失败门禁直接判 `F`。
+- **持续复盘** 见[固定模板](guides/ITERATION.md)。工作台与旧版 WebAsset 共用 6 分预览权重。完整验收保留 30 次本地记录，按可比条件逐项告警。
 - **基准实跑**：`npm run score:bench` 执行记分卡引用的全部 `*.test.mjs`，失败即定位到引用它的条目；浏览器脚本仅作为 GPU/端到端补充证据。当前全部 20 项均已具备 Node 可复现回归测试（`tests/evidence-*.test.mjs` 与既有单测），由 CI 校验。

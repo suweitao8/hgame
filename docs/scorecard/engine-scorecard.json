@@ -1,6 +1,6 @@
 {
   "version": "v5.3",
-  "date": "2026-11-25",
+  "date": "2026-12-19",
   "engines": [
     {
       "id": "hgame",
@@ -1155,7 +1155,8 @@
           "scripts/accept.mjs",
           "scripts/check-autoplay.mjs",
           "scripts/task-check.mjs",
-          "scripts/playtest.mjs"
+          "scripts/playtest.mjs",
+          "scripts/score-game.mjs"
         ],
         "industrialChecklist": [
           {
@@ -1175,14 +1176,20 @@
           },
           {
             "point": "跨版本游戏分趋势与回归告警",
+            "met": true,
+            "proof": "scripts/score-game.mjs, scripts/accept.mjs, tests/game-score.test.mjs"
+          },
+          {
+            "point": "跨设备基线与真机回归复核",
             "met": false,
-            "proof": "暂缓：score-game 仅输出单次分数，尚无历史对比"
+            "proof": "当前历史仅保存在项目的验收报告内，未采集真机型号与跨设备对照。"
           }
         ],
-        "note": "验收、autoplay、任务清单均有 Node 测试；游戏分已可计算，尚无历史趋势。",
+        "note": "完整验收保留最近 30 次评分，按相同配置对比上次通过记录并提示单项回退。缺少真机对照，维持原分。",
         "benchmarkFiles": [
           "tests/acceptance-gate.test.mjs",
-          "tests/task-check.test.mjs"
+          "tests/task-check.test.mjs",
+          "tests/game-score.test.mjs"
         ]
       },
       "competitorNotes": {
@@ -1190,7 +1197,7 @@
         "cocos": "自动化测试与门禁体系较弱；定性评估。",
         "godot": "无头模式便于脚本化，但缺少统一验收门禁；定性评估。"
       },
-      "gap": "游戏分缺历史趋势与回归告警。"
+      "gap": "缺少按真机型号复测的性能基线。"
     }
   ],
   "competitorBasis": {
@@ -1225,10 +1232,10 @@
   },
   "measurementTolerance": 0.1,
   "measurements": {
-    "runtimeJsGzipMB": 0.86,
+    "runtimeJsGzipMB": 0.89,
     "rapier3dGzipMB": 1.23,
     "rapier2dGzipMB": 0.98,
     "threeGzipMB": 0.4,
-    "worst3dPhysicsGzipMB": 2.49
+    "worst3dPhysicsGzipMB": 2.52
   }
 }

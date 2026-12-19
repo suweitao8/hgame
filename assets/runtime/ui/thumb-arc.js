@@ -208,7 +208,10 @@ export function createThumbArcHud({
     if (!lastLayout) return null;
     for (let i = lastLayout.items.length - 1; i >= 0; i--) {
       const btn = lastLayout.items[i];
-      if (Math.hypot(px - btn.cx, py - btn.cy) <= btn.radius * 1.1) {
+      const dx = px - btn.cx;
+      const dy = py - btn.cy;
+      const radius = btn.radius * 1.1;
+      if (dx * dx + dy * dy <= radius * radius) {
         return btn;
       }
     }

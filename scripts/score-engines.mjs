@@ -348,10 +348,15 @@ export function measureRuntime(repoRoot = DEFAULT_REPO_ROOT) {
     const dir = path.join(runtimeDir, 'vendor', name);
     return walkFiles(dir).reduce((sum, f) => sum + gzipBytes(fs.readFileSync(f)), 0);
   };
+  const three = ['three.core.js', 'three.module.js'].reduce((sum, file) =>
+    sum + gzipBytes(fs.readFileSync(path.join(repoRoot, 'assets', 'optional', 'three', file))), 0);
+  const rapier3d = vendorSize('rapier3d');
   const round2 = (n) => Math.round((n / MB) * 100) / 100;
   return {
     runtimeJsGzipMB: round2(runtimeJs),
-    rapier3dGzipMB: round2(vendorSize('rapier3d')),
+    threeGzipMB: round2(three),
+    worst3dPhysicsGzipMB: round2(runtimeJs + three + rapier3d),
+    rapier3dGzipMB: round2(rapier3d),
     rapier2dGzipMB: round2(vendorSize('rapier2d'))
   };
 }
@@ -623,8 +628,9 @@ function runCli() {
 
   const data = loadScorecard(DEFAULT_SCORECARD_PATH);
   const errors = validateScorecard(data, { repoRoot: DEFAULT_REPO_ROOT });
-  if (wantMeasure) {
-    errors.push(...checkMeasurementDrift(data, measureRuntime(DEFAULT_REPO_ROOT)));
+  const measured = wantMeasure ? measureRuntime(DEFAULT_REPO_ROOT) : undefined;
+  if (measured) {
+    errors.push(...checkMeasurementDrift(data, measured));
   }
   const warnings = collectWarnings(data, { repoRoot: DEFAULT_REPO_ROOT });
   if (!wantJson) {
@@ -663,10 +669,11 @@ function runCli() {
   }
 
   if (wantJson) {
-    console.log(JSON.stringify({ ok: true, errors: [], computed }, null, 2));
+    console.log(JSON.stringify({ ok: true, errors: [], computed, measured, warnings }, null, 2));
     return;
   }
 
+  if (measured) console.log('[gzip MiB]', measured);
   console.log(`HGame Engine Scorecard (${data.version} · ${data.date})`);
   for (const row of computed.ranked) {
     console.log(

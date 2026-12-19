@@ -114,3 +114,17 @@ test('P4 zero-gc audit: flags allocating hot loops and passes allocation-free lo
   assert.equal(dirty.iterations, 500);
   assert.throws(() => measureHotLoopAllocations(null), TypeError);
 });
+
+test('P4 a collection in one sampling pass cannot hide two over-budget passes', t => {
+  const heap = [1000, 1400, 1400, 200, 200, 700];
+  t.mock.method(process, 'memoryUsage', () => ({ heapUsed: heap.shift() }));
+  const result = measureHotLoopAllocations(() => {}, { iterations: 4, maxHeapBytesPerIter: 64 });
+  assert.equal(result.passed, false);
+  assert.equal(result.bytesPerIter, 100);
+});
+
+test('P4 no usable samples cannot certify a zero-allocation loop', t => {
+  const heap = [1000, 900, 900, 800, 800, 700];
+  t.mock.method(process, 'memoryUsage', () => ({ heapUsed: heap.shift() }));
+  assert.equal(measureHotLoopAllocations(() => {}, { iterations: 4 }).passed, false);
+});

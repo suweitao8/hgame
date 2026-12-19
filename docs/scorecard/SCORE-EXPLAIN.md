@@ -1,4 +1,4 @@
-# HGame 评分明细（v5.3 · 2026-11-25）
+# HGame 评分明细（v5.3 · 2026-12-19）
 
 总分 **86.7 / 100**；对比 Unity 78.2、Cocos 70.7、Godot 64.1。
 
@@ -120,10 +120,10 @@
 - **如何改进**：清单已全满足，升到 C4 需有独立实测基准或真机数据证明（上限 10）；短板：DOM 与 Canvas 焦点同步已通过 Chromium 验证；真实屏幕阅读器和移动浏览器仍待验收。
 
 ### T3 AI 原生工具链与验收门禁（权重 2）— 8.0/10，丢 0.40 分
-- **为什么是这个分**：证据 C3（C2 + 工业级清单部分满足，上限 9）；清单 3/4 满足；默认路径 是；理论上限 9.0。验收、autoplay、任务清单均有 Node 测试；游戏分已可计算，尚无历史趋势。
+- **为什么是这个分**：证据 C3（C2 + 工业级清单部分满足，上限 9）；清单 4/5 满足；默认路径 是；理论上限 9.0。完整验收保留最近 30 次评分，按相同配置对比上次通过记录并提示单项回退。缺少真机对照，维持原分。
 - **对比**：Unity 7.0（+1.0）、Cocos 5.0、Godot 6.5。
-- **证据**：scripts/accept.mjs，scripts/check-autoplay.mjs，scripts/task-check.mjs，scripts/playtest.mjs；基准 tests/acceptance-gate.test.mjs，tests/task-check.test.mjs
-- **如何改进**：补齐清单「跨版本游戏分趋势与回归告警」（现状：暂缓：score-game 仅输出单次分数，尚无历史对比）；短板：游戏分缺历史趋势与回归告警。
+- **证据**：scripts/accept.mjs，scripts/check-autoplay.mjs，scripts/task-check.mjs，scripts/playtest.mjs，scripts/score-game.mjs；基准 tests/acceptance-gate.test.mjs，tests/task-check.test.mjs，tests/game-score.test.mjs
+- **如何改进**：补齐清单「跨设备基线与真机回归复核」（现状：当前历史仅保存在项目的验收报告内，未采集真机型号与跨设备对照。）；短板：缺少按真机型号复测的性能基线。
 
 ### S3 空间音频与动态 DSP 混音（权重 4）— 9.5/10，丢 0.20 分
 - **为什么是这个分**：证据 C4（工业级清单全部满足，上限 10）；清单 4/4 满足，豁免 1；默认路径 是；理论上限 10.0。原生 Web Audio 真实混响发送链（ConvolverNode）、3 段参数 EQ、采样级 duckBus 包络与 0-KB 合成器。长 BGM 与 URL 语音变体通过媒体元素进入现有混音总线。

@@ -36,6 +36,7 @@ export function measureHotLoopAllocations(fn, {
     fn(i);
   }
 
+  const bestTimings = new Float64Array(iterCount);
   let bestDelta = Infinity;
   let totalMs = 0;
   for (let pass = 0; pass < 3; pass++) {
@@ -49,20 +50,23 @@ export function measureHotLoopAllocations(fn, {
       passMs += dt;
     }
     const heapAfter = readHeapUsed();
-    const delta = Math.max(0, heapAfter - heapBefore);
-    if (delta < bestDelta) {
+    // A collection during this pass can reclaim allocations from earlier passes.
+    // A negative sample is inconclusive, not proof of a zero-allocation loop.
+    const delta = heapAfter - heapBefore;
+    if (delta >= 0 && delta < bestDelta) {
+      bestTimings.set(timings);
       bestDelta = delta;
       totalMs = passMs;
     }
   }
 
-  const sorted = Float64Array.from(timings).sort();
+  const sorted = bestTimings.sort();
   const p95Idx = Math.min(iterCount - 1, Math.floor(iterCount * 0.95));
   const totalHeapDelta = bestDelta === Infinity ? 0 : bestDelta;
   const bytesPerIter = totalHeapDelta / iterCount;
 
   return Object.freeze({
-    passed: bytesPerIter <= maxHeapBytesPerIter,
+    passed: bestDelta !== Infinity && bytesPerIter <= maxHeapBytesPerIter,
     bytesPerIter: Number(bytesPerIter.toFixed(2)),
     totalHeapDelta,
     avgMs: Number((totalMs / iterCount).toFixed(4)),

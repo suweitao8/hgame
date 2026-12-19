@@ -383,11 +383,16 @@ test('release acceptance requires explicit budgets and rejects bypass options', 
   try {
     const gen = runNode(createGame, [game, '--profile', '2d', '--renderer', 'canvas2d', '--no-git']);
     assert.equal(gen.status, 0, gen.stderr || gen.stdout);
+    const history = [{ scope: 'previous-playtest', score: 60 }];
+    await mkdir(path.join(game, 'build'), { recursive: true });
+    await writeFile(path.join(game, 'build', 'acceptance-report.json'), JSON.stringify({ scoreTrend: { history } }));
     const missing = runNode(acceptScript, [game, '--release', '--json']);
     assert.equal(missing.status, 1);
     const report = JSON.parse(missing.stdout);
     assert.equal(report.releaseReady, false);
     assert.match(report.problems.join(' '), /tests\/release\.json/);
+    assert.deepEqual(report.scoreTrend?.history[0], history[0]);
+    assert.equal(report.scoreTrend.history.at(-1).accepted, false);
 
     for (const flag of ['--quick', '--allow-skips', '--skip-webasset', '--skip-mobile-playtest']) {
       const bypass = runNode(acceptScript, [game, '--release', flag]);

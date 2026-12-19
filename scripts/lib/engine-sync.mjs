@@ -19,6 +19,7 @@ export const ENGINE_MANAGED_SCRIPTS = Object.freeze([
   'accept.mjs',
   'check-autoplay.mjs',
   'check-design-docs.mjs',
+  'score-game.mjs',
   'check-ui-resolve.mjs',
   'doctor-playability.mjs',
   'playtest.mjs',
@@ -56,6 +57,7 @@ export const ENGINE_MANAGED_SCRIPT_FILES = Object.freeze([
 ]);
 
 export const ENGINE_MANAGED_DOCS = Object.freeze([
+  { dest: 'docs/hgame/ITERATION.md', src: 'docs/guides/ITERATION.md' },
   { dest: 'docs/hgame/AGENTS.md', src: 'assets/template/AGENTS.md' },
   { dest: 'docs/hgame/GAME-CRAFT.md', src: '.agents/skills/hgame-game-craft/SKILL.md' },
   { dest: 'docs/hgame/UI-UX-STANDARD.md', src: '.agents/skills/hgame-ui-ux/SKILL.md' },
@@ -531,6 +533,7 @@ async function syncStudioCommands(projectDir) {
   if (!pkg?.scripts) return;
   const scripts = pkg.scripts;
   const before = JSON.stringify(scripts);
+  scripts['score:game'] ??= 'node scripts/score-game.mjs .';
   scripts.studio ??= 'node scripts/studio/server.mjs';
   scripts['accept:studio'] ??= 'node scripts/studio/accept.mjs .';
   if (scripts.accept === 'node scripts/accept.mjs .') scripts.accept = scripts['accept:studio'];

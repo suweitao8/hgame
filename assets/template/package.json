@@ -20,6 +20,7 @@
     "package:bilibili": "node scripts/package-game.mjs --target bilibili",
     "toy:check": "node scripts/toy-preflight.mjs .",
     "check:ui": "node scripts/check-ui.mjs --dir .",
+    "score:game": "node scripts/score-game.mjs .",
     "check:design": "node scripts/check-design-docs.mjs .",
     "check:level": "node scripts/check-level.mjs",
     "snapshot": "node scripts/snapshot.mjs . --check-ui --check-layout",

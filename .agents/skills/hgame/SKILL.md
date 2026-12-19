@@ -10,7 +10,7 @@ description: >-
 
 ## 1. Quality-First Workflow (先把游戏做好玩、好看)
 
-1. **Vertical Slice First**：先做通 1 个完整、有手感的最小可玩循环（操作 → 核心交互/战斗反馈 → 胜负/成长 → 重开），尽早在 WebAsset 实机试玩并看截图调优，再逐步扩充内容。不要先堆砌庞大外围系统或空壳菜单。
+1. **Vertical Slice First**：先做通 1 个完整、有手感的最小可玩循环（操作 → 核心交互/战斗反馈 → 胜负/成长 → 重开），尽早在项目工作台实机试玩并看截图调优，再逐步扩充内容。不要先堆砌庞大外围系统或空壳菜单。
 2. **Visual & Game-Feel Bar (拒绝纯色方块 Demo 感)**：
    - **禁止把原型占位圆圈/胶囊/纯色方块当成品交差**：2D 游戏必须有清晰的背景纵深/地表质感、带朝向与剪影特征的角色/敌怪（优先用精灵图集或分层绘制，配呼吸/位移倾斜/攻击伸缩动效）；3D 游戏必须有明确主光+冷暖补光+真实投影+地面纹理/环境道具，避免纯灰地面上单色方块互撞。
    - **打击感与即时反馈**：每次攻击/命中/受伤/拾取/升级都应同时给出视觉（前摇预警、刀光/轨迹、受击闪白、粒子、短顿帧、轻震屏）+ 听觉（`audio.playSynth` 或已入库 SFX 分层）反馈。
@@ -60,10 +60,10 @@ description: >-
    - 3D 模型规范化与骨骼动画：`npm run process:model3d -- doctor`、`npm run anim:kits`
    - 二进制资产 CAS 同步：`npm run assets -- push|pull|verify "<game-dir>"`
    - 详细产线参数见 [ASSET-AND-AUDIO-PIPELINE.md](../../../docs/guides/ASSET-AND-AUDIO-PIPELINE.md) 与 [ASSET-MODEL-LOD-SPEC.md](../../../docs/rendering/ASSET-MODEL-LOD-SPEC.md)。
-5. **Unified WebAsset Preview (禁止另起单游戏端口)**：
-   - 统一经 WebAsset 预览与实机验证：`http://127.0.0.1:4174/#games` → `http://127.0.0.1:4175/local-games/<slug>/<entry>`。
+5. **独立项目工作台**
+   - 在游戏目录运行 `npm run studio`，按[迭代模板](../../../docs/guides/ITERATION.md)固定输入和取景，保留前后对照。WebAsset 仅按需查找共享素材。
    - `game.config.json` 必须满足白名单：`id === <slug>`，仅保留 `schemaVersion`、`id`、`name`、`version`、`entry`、`renderer`、`runtime`、`standalone`。
-   - AI 须亲自确认 WebAsset 已收录且无头浏览器加载零 404/报错后直接提供可玩链接，不要让用户手动启服务或拷文件。
+   - 亲自检查游戏与工作台加载，确认无 404 和运行时报错，再提供可玩链接。
 
 ---
 
@@ -72,7 +72,8 @@ description: >-
 ```powershell
 # 游戏项目交付前必跑：
 npm test
-npm run accept:webasset                          # 或根目录: npm run accept -- "<game-dir>" --webasset
+npm run accept:studio                            # 或根目录 npm run accept:studio -- "<game-dir>"
+npm run score:game                               # 看验证权重、分项与回退
 node scripts/accept.mjs . --verify-fresh
 
 # 打包发布（禁止直接压缩原始工程目录）：

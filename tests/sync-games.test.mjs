@@ -28,6 +28,9 @@ test('create-game generates .hgame-sync.json, isolates engine files in .gitignor
     assert.ok(manifest.files['scripts/package-game.mjs']);
     assert.ok(manifest.files['scripts/studio/server.mjs']);
     const pkg = JSON.parse(await readFile(path.join(game, 'package.json'), 'utf8'));
+    assert.ok(manifest.files['scripts/score-game.mjs']);
+    assert.ok(manifest.files['docs/hgame/ITERATION.md']);
+    assert.equal(pkg.scripts['score:game'], 'node scripts/score-game.mjs .');
     assert.equal(pkg.scripts.studio, 'node scripts/studio/server.mjs');
     assert.equal(pkg.scripts['accept:studio'], 'node scripts/studio/accept.mjs .');
     assert.doesNotMatch(await readFile(path.join(game, 'AGENTS.md'), 'utf8'), /accept:webasset/);

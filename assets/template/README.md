@@ -2,6 +2,10 @@
 
 这是一个由 HGame 生成的**完全自包含 HTML5 游戏工程**。运行时配置与按需特性记录在 `engine.config.json`，宿主与发布元数据记录在 `game.config.json`。
 
+## 开发与复盘
+
+按[固定模板](docs/hgame/ITERATION.md)记录复现条件和改前改后证据。运行 `npm run accept:studio` 后用 `npm run score:game` 查看分项、未测项与回退。
+
 ## 工程目录
 
 - `src/main.js`：默认源码入口。Pixi 空白与群怪模板使用各自的入口，运行 `npm run api -- --recipe current` 可查看生成时选择的入口及当前代码。
