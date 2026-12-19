@@ -44,20 +44,17 @@ npm run assets -- verify
 - **移动端 + PC 触屏优先**：如需虚拟摇杆或技能按钮，复用 `HGame.createArcadeControls` + `vendor/hgame/integrations/touch-controls.js`（P1 `WASD + JKL UIO [+QE]`，双人分屏自动映射 P2 `方向键 + 123456 [+0.]` + `HGame.computeSplitScreenViews` + `renderer.setViews`）。
 - **商业化分层红点**：多级菜单红点、新获得 `NEW`、每日提醒与可领取计数统一使用 `HGame.createRedDotSystem` + `vendor/hgame/integrations/red-dot-dom.js`。
 
-## 统一预览（WebAsset）与自检
+## 项目工作台与自检
 
-禁止直接用 `file://` 打开 ES 模块，也**不要在游戏项目里各自启动独立 HTTP 网站**（如 `npm start`、`python -m http.server` 或额外占用调试端口）。本工程通过 `game.config.json` 由 **WebAsset** 统一发现与托管预览：
+在项目根目录运行 `npm run studio`，打开终端输出的网址即可启动游戏，按类型和路径浏览项目资产并记录审核状态和备注。默认端口由项目 ID 决定。端口冲突时在根目录 `studio.config.json` 中设置 `{"port": 4321}`。浏览器存档按端口隔离，项目批注保存在 `studio.notes.jsonl`。游戏无需 WebAsset 服务。验收会临时启动独立工作台并在完成后关闭。
 
-- 统一大厅入口：`http://127.0.0.1:4174/#games`
-- 游戏独立运行地址：`http://127.0.0.1:4175/local-games/<目录名>/index.html`
-
-日常修改代码后直接刷新 WebAsset 预览即可；提交前运行基础自检：
+提交前运行基础自检：
 
 ```powershell
 npm run check:design
 npm test
 npm run check
-npm run accept
+npm run accept:studio
 ```
 
 默认 Pixi 竞技场和三个动作原型的 `tests/acceptance.mjs` 会验证移动、主动攻击和暂停恢复。发布清单可用 `"mobileMultiTouch": true` 启用左摇杆加攻击的双指验收。修改玩法时同步更新这份场景和项目的发布预算。

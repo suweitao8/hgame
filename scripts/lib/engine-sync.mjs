@@ -25,10 +25,16 @@ export const ENGINE_MANAGED_SCRIPTS = Object.freeze([
   'preview.mjs',
   'snapshot.mjs',
   'task-check.mjs',
+  'studio/server.mjs',
+  'studio/accept.mjs',
+  'studio/index.html',
+  'studio/app.js',
+  'studio/style.css',
 ]);
 
 export const ENGINE_MANAGED_SCRIPT_LIBS = Object.freeze([
   'browser-benchmark.mjs',
+  'studio-origin.mjs',
   'cli-numbers.mjs',
   'minigame-host.mjs',
   'minigame-sdk.mjs',
@@ -470,6 +476,7 @@ export async function syncEngineFilesToProject({
       JSON.stringify(syncManifest, null, 2) + '\n',
     );
     await syncProjectAgentsRulesBanner(inspection.projectDir, meta);
+    await syncStudioCommands(inspection.projectDir);
 
     if (rebuildPixi && inspection.pixi2d && (inspection.added.length > 0 || inspection.updated.length > 0 || inspection.removed.length > 0)) {
       const hasEsbuild = await exists(path.join(inspection.projectDir, 'node_modules', 'esbuild', 'package.json'));
@@ -517,6 +524,23 @@ export async function syncEngineFilesToProject({
   };
 }
 
+// Migrate only shipped defaults. A project's own workbench always takes precedence.
+async function syncStudioCommands(projectDir) {
+  const file = path.join(projectDir, 'package.json');
+  const pkg = await readJsonOptional(file);
+  if (!pkg?.scripts) return;
+  const scripts = pkg.scripts;
+  const before = JSON.stringify(scripts);
+  scripts.studio ??= 'node scripts/studio/server.mjs';
+  scripts['accept:studio'] ??= 'node scripts/studio/accept.mjs .';
+  if (scripts.accept === 'node scripts/accept.mjs .') scripts.accept = scripts['accept:studio'];
+  if (scripts['accept:release'] === 'node scripts/accept.mjs . --release') {
+    scripts['accept:release'] = 'node scripts/studio/accept.mjs . --release';
+  }
+  if (scripts['accept:webasset'] === 'node scripts/accept.mjs . --webasset') delete scripts['accept:webasset'];
+  if (JSON.stringify(scripts) !== before) await writeFile(file, JSON.stringify(pkg, null, 2) + '\n');
+}
+
 async function syncProjectAgentsRulesBanner(projectDir, meta) {
   const agentsPath = path.join(projectDir, 'AGENTS.md');
   if (!(await exists(agentsPath))) return false;
@@ -526,7 +550,7 @@ async function syncProjectAgentsRulesBanner(projectDir, meta) {
   const banner = [
     HGAME_RULES_BEGIN,
     `> **HGame 引擎同步（自动维护 · ${meta.engineVersion} @ ${commitLabel}）**：勿手改此区块、\`vendor/hgame/\` 与 \`docs/hgame/\`。规范速查：[docs/hgame/AGENTS.md](docs/hgame/AGENTS.md) | [docs/hgame/GAME-CRAFT.md](docs/hgame/GAME-CRAFT.md) | [docs/hgame/UI-UX-STANDARD.md](docs/hgame/UI-UX-STANDARD.md) | \`npm run api -- --map\`。`,
-    `> **核心红线**：品质与可玩性优先、WebAsset 统一实机验收（\`npm run accept:webasset\`，禁另起单游戏端口）、Direct \`main\` 阶段提交。`,
+    `> **核心红线**：品质与可玩性优先、独立项目工作台（\`npm run studio\`）与实机验收（\`npm run accept:studio\`）、Direct \`main\` 阶段提交。`,
     HGAME_RULES_END,
   ].join(eol);
 

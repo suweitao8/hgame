@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>项目工作台</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/studio/style.css">
+</head>
+<body>
+  <header>
+    <b id="brand">项目工作台</b>
+    <nav><a href="#game">实机</a><a href="#assets">资产库</a></nav>
+    <button id="refresh">刷新</button>
+    <a id="open" target="_blank" rel="noopener">独立打开 ↗</a>
+  </header>
+  <main>
+    <section id="game" hidden></section>
+    <section id="assets" hidden>
+      <div id="toolbar">
+        <input type="search" id="search" placeholder="搜索文件名或备注" aria-label="搜索">
+        <select id="kind" aria-label="资产类别">
+          <option value="">全部类型</option><option value="image">图片</option><option value="audio">音频</option>
+          <option value="video">视频</option><option value="model">模型</option><option value="other">其他</option>
+        </select>
+        <select id="filter" aria-label="筛选状态"><option value="">全部状态</option></select>
+        <small id="count"></small>
+      </div>
+      <div id="list"></div>
+      <aside hidden>
+        <div id="preview"></div>
+        <a id="file" download></a>
+        <small id="size"></small>
+        <form>
+          <label>审阅状态<select id="status"></select></label>
+          <label>制作备注<textarea maxlength="1000" rows="4" id="note"></textarea></label>
+          <button>保存记录</button> <output></output>
+        </form>
+      </aside>
+    </section>
+  </main>
+  <div role="alert"></div>
+  <script type="module" src="/studio/app.js"></script>
+</body>
+</html>

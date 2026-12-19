@@ -4,7 +4,7 @@ HGame is an **AI-Native Universal HTML5 Game Template & Production Kit** built a
 
 ## 1. Execution, Quality & Token Discipline
 - **中文简洁回复**：不复述需求，最终回复聚焦修改摘要、验证结果与未解决问题；严禁掩盖失败或未验证项。
-- **游戏品质优先（Quality & Playable First）**：开发游戏时把主要精力投入**核心玩法手感、视觉层次（前/中/背景分离、清晰剪影、动效与粒子反馈）与音画体验**；先做通最小可玩垂直切片并在 WebAsset 实机看截图迭代，严禁沉迷堆砌形式文档、空壳系统或为了绕过静态检查而把复杂 UI 手画进 Canvas。
+- **游戏品质优先（Quality & Playable First）**：开发游戏时把主要精力投入**核心玩法手感、视觉层次（前/中/背景分离、清晰剪影、动效与粒子反馈）与音画体验**；先做通最小可玩垂直切片并在项目工作台实机看截图迭代，严禁沉迷堆砌形式文档、空壳系统或为了绕过静态检查而把复杂 UI 手画进 Canvas。
 - **精准定位、先证据后修改**：查引擎能力必须先跑 `npm run api -- --map` / `--recipe <2d|horde|3d|ui|kit|network>` / `<keyword>` 或 `npm run anim:kits`；禁止盲扫全库或通读 `assets/runtime/` 底层源码。仅在并行有明显收益时启 subagent（必须 `Workspace: 'inherit'`）。
 - **风险匹配验证**：迭代期跑与改动匹配的局部检查，交付前过对应硬性门禁。
 
@@ -14,9 +14,9 @@ HGame is an **AI-Native Universal HTML5 Game Template & Production Kit** built a
 - **公共仓库安全与下游隔离**：严禁提交私有材质/专有游戏资产/逆向 dump/密钥/本机路径；保留 `LICENSE`、Rapier/Three 声明与 `.env.example`。修改 HGame 仓库时，**禁止静默修改全局 Skill 目录或外部游戏项目**。
 - **Zero-GUI-Editor**：严禁在 HGame 中开发拖拽式可视化编辑器。
 
-## 3. Git & WebAsset Hosting
+## 3. Git & Project Studio
 - **Direct `main` 单会话开发**：禁止 `git reset --hard`、`git clean -fd`；**仅在 `main` 活跃工作区开发**，严禁创建特性分支、`git worktree` 或 `Workspace: 'branch'|'share'`。开发完成后过检并在 `main` 提交（有远端则 `git push`）。
-- **WebAsset 统一托管与 AI 自验**：所有游戏经 WebAsset 注册预览（`http://127.0.0.1:4174/#games` → `http://127.0.0.1:4175/local-games/<slug>/<entry>`）。**禁止启动单游戏 dev server**（`scripts/preview.mjs` 仅限无头工具内部使用）。AI 须亲自确保 `game.config.json` 严格满足白名单键（`schemaVersion`, `id`, `name`, `version`, `entry`, `renderer`, `runtime`, `standalone`，且 `id === <slug>`）、WebAsset 已收录且实机无 404/报错，再直接给出可玩地址，绝不让用户手动启服务或拷文件。
+- **独立项目工作台**：在游戏目录运行 `npm run studio`，由开发者启动并实测输出的本机网址。每个游戏独立浏览、筛选、预览和批注项目资产，端口可在 `studio.config.json` 配置。运行 `npm run accept:studio` 做隔离验收。保持 `game.config.json` 白名单键（`schemaVersion`, `id`, `name`, `version`, `entry`, `renderer`, `runtime`, `standalone`），确认游戏无 404 和运行时错误。WebAsset 仅供按需查找共享素材，游戏运行和验收无需注册或启动它。
 
 ## 4. Skills, UI & Asset Pipelines (按需查阅，避免噪音)
 - **核心 Skills（`.agents/skills/`）**：
@@ -29,4 +29,4 @@ HGame is an **AI-Native Universal HTML5 Game Template & Production Kit** built a
 
 ## 5. Verification Gates
 - **仓库校验**：`npm run check`（`test` + `check:physics` + `check:types` + `check:api-index`；涉及 `network/` 用 `npm run check:all`；WebAsset 用 `npm run test:webasset`；逆向链用 `npm run test:re`）。运行时行为变更须同步测试与 `CHANGELOG.md`。
-- **游戏验收**：游戏完工交付前必须跑通 `npm run accept -- <game-dir> --webasset`（覆盖配置、语法、UI、单测、截图、实机操控与 WebAsset 4174/4175 校验；仅跑 Node 测试时严禁宣称浏览器已覆盖）。重大玩法/数值变更同步更新 `docs/design/` 并过 `npm run check:design`。
+- **游戏验收**：游戏完工交付前必须跑通 `npm run accept:studio -- <game-dir>`（覆盖配置、语法、UI、单测、截图、实机操控与项目工作台校验；仅跑 Node 测试时严禁宣称浏览器已覆盖）。重大玩法/数值变更同步更新 `docs/design/` 并过 `npm run check:design`。

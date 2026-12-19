@@ -13,6 +13,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { unlink, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import path from 'node:path';
+import { studioOrigin } from './lib/studio-origin.mjs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createFrameTelemetry, summarizeFrameTelemetry } from './lib/performance-stats.mjs';
 import { numberOption } from './lib/cli-numbers.mjs';
@@ -272,6 +273,9 @@ async function runCli() {
     let url;
     if (live) {
       url = await resolveWebAssetGame(gameDir);
+    } else if (studioOrigin(resolvedDir)) {
+      url = new URL(studioOrigin(resolvedDir));
+      url.pathname = entry;
     } else {
       const port = await freePort();
       url = new URL(`http://127.0.0.1:${port}/`);

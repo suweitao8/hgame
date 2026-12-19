@@ -26,6 +26,11 @@ test('create-game generates .hgame-sync.json, isolates engine files in .gitignor
     assert.equal(manifest.engine, 'HGame');
     assert.ok(manifest.files['vendor/hgame/index.js']);
     assert.ok(manifest.files['scripts/package-game.mjs']);
+    assert.ok(manifest.files['scripts/studio/server.mjs']);
+    const pkg = JSON.parse(await readFile(path.join(game, 'package.json'), 'utf8'));
+    assert.equal(pkg.scripts.studio, 'node scripts/studio/server.mjs');
+    assert.equal(pkg.scripts['accept:studio'], 'node scripts/studio/accept.mjs .');
+    assert.doesNotMatch(await readFile(path.join(game, 'AGENTS.md'), 'utf8'), /accept:webasset/);
     assert.ok(manifest.files['docs/api/API-INDEX.json']);
     assert.ok(manifest.files['docs/hgame/AGENTS.md']);
     const craft = 'docs/hgame/GAME-CRAFT.md';
@@ -92,6 +97,13 @@ test('sync-games classifies status, guards local edits, preserves game files, an
     delete outdatedSync.files['vendor/hgame/index.js'];
     await writeFile(path.join(gOutdated, '.hgame-sync.json'), JSON.stringify(outdatedSync, null, 2));
 
+    const legacyPackage = path.join(gLegacy, 'package.json');
+    const legacy = JSON.parse(await readFile(legacyPackage, 'utf8'));
+    legacy.scripts.studio = 'node tools/custom-studio.mjs';
+    legacy.scripts['accept:webasset'] = 'node scripts/accept.mjs . --webasset';
+    delete legacy.scripts['accept:studio'];
+    await writeFile(legacyPackage, JSON.stringify(legacy));
+
     // Simulate legacy untracked game (no .hgame-sync.json, outdated runtime file).
     await unlink(path.join(gLegacy, '.hgame-sync.json'));
     await writeFile(path.join(gLegacy, 'vendor', 'hgame', 'index.js'), '// old copy\n');
@@ -134,6 +146,11 @@ test('sync-games classifies status, guards local edits, preserves game files, an
     assert.match(outdatedAgents, /Keep my project rule\./);
     assert.ok((await stat(path.join(gOutdated, 'docs', 'hgame', 'UI-UX-STANDARD.md'))).isFile());
     assert.ok((await stat(path.join(gLegacy, '.hgame-sync.json'))).isFile());
+
+    const migrated = JSON.parse(await readFile(legacyPackage, 'utf8'));
+    assert.equal(migrated.scripts.studio, 'node tools/custom-studio.mjs');
+    assert.equal(migrated.scripts['accept:studio'], 'node scripts/studio/accept.mjs .');
+    assert.equal(migrated.scripts['accept:webasset'], undefined);
 
     // Force-sync edited game + --all syncs remaining cleanly.
     const forceAll = runNode(syncGames, ['--all', '--root', gamesRoot, '--force', '--no-build', '--json']);

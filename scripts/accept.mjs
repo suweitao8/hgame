@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { studioOrigin } from './lib/studio-origin.mjs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { lintFiles, collectFiles as collectUiFiles } from './check-ui-resolve.mjs';
 import { runAutoplayGate } from './check-autoplay.mjs';
@@ -127,7 +128,7 @@ function parseArgs(argv) {
       throw new Error('--release requires a distinct portrait mobile viewport');
     }
     opts.strict = true;
-    opts.webasset = true;
+    opts.webasset = !studioOrigin(opts.gameDir ?? process.cwd());
     opts.packageCheck = true;
   }
   viewportOption(opts.viewport);
@@ -136,7 +137,22 @@ function parseArgs(argv) {
 }
 
 const RELEASE_ARCHIVE = 'build/acceptance/release.zip';
-const PLAYABLE_GATES = ['config', 'syntax', 'uiStatic', 'designDocs', 'tests', 'visual', 'playtest', 'webasset'];
+const PLAYABLE_GATES = ['config', 'syntax', 'uiStatic', 'designDocs', 'tests', 'visual', 'playtest'];
+const playableGates = gates => [...PLAYABLE_GATES, gates.studio ? 'studio' : 'webasset'];
+
+async function checkStudioEntry(origin, gameDir, entry) {
+  try {
+    const url = new URL(origin);
+    url.pathname = entry;
+    const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(5000) });
+    if (!response.ok || !(await readFile(path.join(gameDir, entry))).equals(Buffer.from(await response.arrayBuffer()))) {
+      throw new Error('Studio is not serving the selected game entry');
+    }
+    return { status: 'passed', url: url.href, errors: [] };
+  } catch (error) {
+    return { status: 'failed', errors: [error.message] };
+  }
+}
 
 async function loadReleaseRequirements(gameDir) {
   const filename = path.join(gameDir, 'tests', 'release.json');
@@ -207,7 +223,7 @@ function hasMeasuredMobileMultiTouch(playtest) {
 function evaluateRelease(gates, spec) {
   const errors = [];
   const skipped = {};
-  for (const name of [...PLAYABLE_GATES, 'package', 'autoplay', 'doctor']) {
+  for (const name of [...playableGates(gates), 'package', 'autoplay', 'doctor']) {
     if (gates[name]?.status === 'passed') continue;
     if ((name === 'autoplay' || name === 'doctor') && typeof spec[name] === 'string' && gates[name]?.status === 'skipped') {
       skipped[name] = spec[name];
@@ -1174,12 +1190,18 @@ export async function runAcceptForProject(targetDir, opts) {
     gates.visual = await runVisualGate(gameDir, opts, meta, snapshotScript, gameConfig);
     gates.playtest = runPlaytestGate(gameDir, opts, meta, playtestScript, { entry: gameConfig?.entry });
     gates.doctor = runDoctorGate(gameDir, opts, meta, doctorScript);
-    gates.webasset = await runWebAssetGate(gameDir, opts, meta, gameConfig);
+    const origin = studioOrigin(gameDir);
+    if (origin) {
+      gates.studio = await checkStudioEntry(origin, gameDir, gameConfig?.entry);
+      gates.webasset = { status: 'skipped', reason: 'project studio', errors: [] };
+    } else {
+      gates.webasset = await runWebAssetGate(gameDir, opts, meta, gameConfig);
+    }
     gates.package = await runPackageGate(gameDir, opts, meta, packageScript, snapshotScript, playtestScript, gameConfig?.entry);
     gates.taskManifest = runTaskManifestGate(gameDir, taskCheckScript);
   }
 
-  const playable = !opts.quick && PLAYABLE_GATES.every(name => gates[name].status !== 'failed');
+  const playable = !opts.quick && playableGates(gates).every(name => gates[name].status !== 'failed');
   const sourceDigest = computeSourceDigest(gameDir, { release: Boolean(releaseSpec) });
   if (releaseSpec) {
     gates.release = evaluateRelease(gates, releaseSpec);
@@ -1226,6 +1248,7 @@ export async function runAcceptForProject(targetDir, opts) {
       visual: gates.visual,
       playtest: gates.playtest,
       doctor: gates.doctor,
+      ...(gates.studio ? { studio: gates.studio } : {}),
       webasset: gates.webasset,
       package: gates.package,
       taskManifest: gates.taskManifest,

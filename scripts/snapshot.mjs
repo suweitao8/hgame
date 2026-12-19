@@ -18,6 +18,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
+import { studioOrigin } from './lib/studio-origin.mjs';
 import { writeSnapshotOutput } from './lib/snapshot-output.mjs';
 import { collectPageUiAudit, evaluateLayoutAudit, evaluateUiAudit } from './lib/snapshot-ui-audit.mjs';
 import { launchChromium, resolvePlaywright } from './lib/playwright-resolve.mjs';
@@ -116,15 +117,16 @@ async function launchBrowser() {
     args: ['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-webgl'],
   });
 }
-const port = await freePort();
-const server = spawn(process.execPath, [previewScript, path.resolve(gameDir), '--port', String(port)],
+const origin = studioOrigin(path.resolve(gameDir));
+const port = origin ? null : await freePort();
+const server = origin ? null : spawn(process.execPath, [previewScript, path.resolve(gameDir), '--port', String(port)],
   { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
 let browser;
 const report = { ok: true, problems: [], consoleErrors: [], httpErrors: [] };
 const { consoleErrors, httpErrors } = report;
 try {
-  const url = `http://127.0.0.1:${port}${entryPath}` + (query ? '?' + query.replace(/^\?/, '') : '');
-  for (let i = 0; ; i++) {
+  const url = (origin ?? `http://127.0.0.1:${port}`) + (origin && entryPath === '/' ? '/index.html' : entryPath) + (query ? '?' + query.replace(/^\?/, '') : '');
+  for (let i = 0; server; i++) {
     if (server.exitCode !== null || i > 100) throw new Error('preview server failed to start');
     try { if ((await fetch(url)).ok) break; } catch {}
     await new Promise(r => setTimeout(r, 60));
@@ -217,7 +219,7 @@ try {
   report.problems.push(String(e.message || e));
 } finally {
   await browser?.close();
-  server.kill();
+  server?.kill();
 }
 report.ok = report.problems.length === 0;
 console.log(JSON.stringify(report, null, 2));

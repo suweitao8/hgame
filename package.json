@@ -54,6 +54,8 @@
     "playtest": "node scripts/playtest.mjs",
     "task:check": "node scripts/task-check.mjs",
     "accept": "node scripts/accept.mjs",
+    "studio": "node scripts/studio/server.mjs",
+    "accept:studio": "node scripts/studio/accept.mjs",
     "score:game": "node scripts/score-game.mjs",
     "score:bench": "node scripts/score-engines.mjs --verify-bench",
     "score:engines": "node scripts/score-engines.mjs --check --measure",

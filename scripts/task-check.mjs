@@ -7,7 +7,7 @@ import path from 'node:path';
 import { run } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { resolveWebAssetGame, verifyWebAssetSource } from './playtest.mjs';
+import { startStudio } from './studio/server.mjs';
 
 const exec = promisify(execFile);
 const playtest = fileURLToPath(new URL('./playtest.mjs', import.meta.url));
@@ -191,20 +191,21 @@ async function runTests(files) {
 }
 
 async function runBrowser(spec) {
+  let studio;
   try {
     const config = JSON.parse(await readFile('game.config.json', 'utf8'));
     const id = path.basename(process.cwd());
     if (config.id !== id || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/.test(id)) {
-      throw new Error('WebAsset requires game.config.json id to match the project directory');
+      throw new Error('Studio requires game.config.json id to match the project directory');
     }
     const scenario = await existingModule(spec.scenario);
-    const url = await resolveWebAssetGame(id);
-    await verifyWebAssetSource(new URL(`/local-games/${id}/`, url), process.cwd());
-    const command = [playtest, id, '--webasset', '--scenario', scenario, ...spec.args];
+    studio = await startStudio(process.cwd(), 0);
+    const command = [playtest, '.', '--entry', config.entry ?? 'index.html', '--scenario', scenario, ...spec.args];
     let exitCode = 0;
     let output;
     try {
       ({ stdout: output } = await exec(process.execPath, command, {
+        env: { ...process.env, HGAME_STUDIO_ORIGIN: studio.origin, HGAME_STUDIO_ROOT: process.cwd() },
         timeout: spec.timeoutMs, maxBuffer: 8 * 1024 * 1024, windowsHide: true,
       }));
     } catch (error) {
@@ -219,6 +220,8 @@ async function runBrowser(spec) {
     return { exitCode, sourceVerified: true, report };
   } catch (error) {
     return { unavailable: error.message };
+  } finally {
+    studio?.server.close();
   }
 }
 

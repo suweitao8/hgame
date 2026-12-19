@@ -13,6 +13,7 @@ assets/vendor/
 docs/api/
 docs/hgame/
 scripts/lib/
+scripts/studio/
 scripts/accept.mjs
 scripts/assets.mjs
 scripts/bundle-pixi.mjs
