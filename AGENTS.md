@@ -27,6 +27,8 @@ HGame is an **AI-Native Universal HTML5 Game Template & Production Kit** built a
   - `hgame-bilibili-toy`：仅在明确发布 B 站 Toy 时激活（`--target toy` + `toy` CLI 两段式提审）。
 - **媒体与 3D 产线**：2D 概念/精灵仅用宿主内置生图（禁本地 ComfyUI txt2img）；音频先查 WebAsset 存量，新制通用音频须回流 WebAsset 并经 `process:audio` 达标；3D 模型与 23(+3) 骨骼动画遵循 T5 LOD 预算、`npm run anim:kits` 优先、不混 `realistic`/`anime` 且不用 `turn_in_place` 槽位。详细产线参数见 `docs/guides/ASSET-AND-AUDIO-PIPELINE.md` 与 `docs/rendering/ASSET-MODEL-LOD-SPEC.md`。
 
+新建或重做 3D 人形角色时，先按[写实 CG 四视图](.agents/skills/hgame-game-craft/SKILL.md#人形角色写实-cg-四视图)审正面、朝右前 3/4、朝右正侧、背面，再做局部融合雕刻、独立材质与转台检查。
+
 ## 5. Verification Gates
 - **仓库校验**：`npm run check`（`test` + `check:physics` + `check:types` + `check:api-index`；涉及 `network/` 用 `npm run check:all`；WebAsset 用 `npm run test:webasset`；逆向链用 `npm run test:re`）。运行时行为变更须同步测试与 `CHANGELOG.md`。
 - **游戏验收**：游戏完工交付前必须跑通 `npm run accept:studio -- <game-dir>`（覆盖配置、语法、UI、单测、截图、实机操控与项目工作台校验；仅跑 Node 测试时严禁宣称浏览器已覆盖）。重大玩法/数值变更同步更新 `docs/design/` 并过 `npm run check:design`。

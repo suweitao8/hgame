@@ -148,6 +148,8 @@ HGame connects to a local ComfyUI (`Trellis2-GGUF` + `UltraTex LowVRAM GGUF`) an
 
 ### 4.1 固定低显存角色建模流水线（12GB GPU · 统一 T5 五级 LOD 规范 · 支持十万人同屏）
 
+人形角色建模前先按[写实 CG 四视图](../../.agents/skills/hgame-game-craft/SKILL.md#人形角色写实-cg-四视图)审核正面、朝右前 3/4、朝右正侧与背面，检查局部融合雕刻和独立材质。造型试作与下列运行时 LOD 资产分开验收。
+
 详见全量分级标准 [ASSET-MODEL-LOD-SPEC.md](../rendering/ASSET-MODEL-LOD-SPEC.md)。本规范贯彻**「资产侧唯一标准，运行时动态定档」**：所有角色均按同一套 T5 规范统一生产，不区分主角、NPC 与群集兵种（通过 `bone-vat.js` 的 `priority` 与 `minLod` 在运行时定档）：
 
 | 档位 | `--preset` | 目标四边面 (`--target-quads`) | LOD0 预算上限（4 权重） | LOD1 / LOD2 减面与降权重 | 贴图尺寸 | 适用范围 |
