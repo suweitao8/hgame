@@ -1,3 +1,4 @@
+import { recall, remember } from './library-state.mjs';
 import { createAudioManager } from '../runtime/hgame/platform/audio.js';
 
 const viewEl = document.querySelector('#music-view');
@@ -20,7 +21,7 @@ const statusEl = document.querySelector('#hgame-music-status');
 
 let initialized = false;
 let musicEntries = [];
-let activeTrackId = '';
+let activeTrackId = recall('music.id');
 let audioMgr = null;
 let activeStingerVoice = null;
 let stingerMeta = null;
@@ -66,7 +67,7 @@ function computeTrackAnomaly(track) {
 
 function populateFilterOptions() {
   if (!filterSelect) return;
-  const prev = filterSelect.value || 'all';
+  const prev = recall('music.filter', filterSelect.value || 'all');
   filterSelect.replaceChildren();
   const addOpt = (val, text) => {
     const o = document.createElement('option');
@@ -114,6 +115,8 @@ function getSelectedTrack() {
 }
 
 function renderList() {
+  remember('music.filter', filterSelect.value);
+  remember('music.search', searchInput.value);
   if (!listEl) return;
   const list = getFilteredTracks();
   listEl.replaceChildren();
@@ -128,6 +131,7 @@ function renderList() {
   if (!list.some((t) => t.cueName === activeTrackId)) {
     activeTrackId = list[0].cueName;
   }
+  remember('music.id', activeTrackId);
 
   for (const track of list) {
     const btn = document.createElement('button');
@@ -515,6 +519,7 @@ function syncVolumeOutput() {
 async function initMusicView() {
   if (!initialized) {
     initialized = true;
+    searchInput.value = recall('music.search');
     searchInput?.addEventListener('input', renderList);
     filterSelect?.addEventListener('change', () => {
       renderList();

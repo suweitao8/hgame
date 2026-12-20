@@ -1,9 +1,11 @@
+import { workspaceFor, remember } from './library-state.mjs';
 const tabs = [...document.querySelectorAll('button[data-workspace]')];
 const views = new Map(tabs.map(tab => [tab.dataset.workspace, document.getElementById(tab.getAttribute('aria-controls'))]));
 
 function activate() {
   const hash = location.hash.slice(1);
-  const workspace = views.has(hash) ? hash : 'characters';
+  const workspace = workspaceFor(hash, views);
+  remember('workspace', workspace);
   if (hash !== workspace) history.replaceState(null, '', '#' + workspace);
   for (const tab of tabs) {
     const active = tab.dataset.workspace === workspace;

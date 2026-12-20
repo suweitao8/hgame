@@ -1,3 +1,4 @@
+import { recall, remember } from './library-state.mjs';
 import {
   analyzeAudioBuffer,
   createAudioManager,
@@ -37,7 +38,7 @@ let streamEntries = [];
 let fullEntries = [];
 let uploadedAudio = [];
 let spreadAnomalyCues = new Set();
-let activeSelection = { type: 'cue', id: '' };
+let activeSelection = { type: recall('audio.type', 'cue'), id: recall('audio.id') };
 let audioMgr = null;
 let activeVoice = null;
 let activeStream = null;
@@ -119,7 +120,7 @@ function buildActiveList(modeOverride = null) {
 
 function populateFilterOptions() {
   if (!filterSelect) return;
-  const prev = filterSelect.value || 'lib:cues';
+  const prev = recall('audio.filter', filterSelect.value || 'lib:cues');
   filterSelect.replaceChildren();
   const cueList = buildActiveList('lib:cues');
   const packs = new Map();
@@ -218,6 +219,8 @@ function computeAudioLoudnessSummary(entry) {
 }
 
 function renderList() {
+  remember('audio.filter', filterSelect.value);
+  remember('audio.search', searchInput.value);
   const entries = getFilteredList();
   listEl.replaceChildren();
   if (entries.length === 0) {
@@ -232,6 +235,8 @@ function renderList() {
     activeSelection = { type: entries[0].type, id: entries[0].id };
   }
 
+  remember('audio.type', activeSelection.type);
+  remember('audio.id', activeSelection.id);
   const MAX_RENDER = 320;
   const visible = entries.slice(0, MAX_RENDER);
   for (const entry of visible) {
@@ -720,6 +725,7 @@ async function deleteActiveAudio() {
 async function initAudioView() {
   if (!initialized) {
     initialized = true;
+    searchInput.value = recall('audio.search');
     searchInput.addEventListener('input', renderList);
     filterSelect?.addEventListener('change', () => {
       stopPlayback();

@@ -1,3 +1,4 @@
+import { recall, remember } from './library-state.mjs';
 const base = '/api/hgame/shared/';
 const panel = document.querySelector('#stage-files');
 const steps = [...document.querySelectorAll('[data-step]')];
@@ -26,6 +27,8 @@ export async function mergeLibrary(records) {
 export function showStep(character, step, showPane, showModel) {
   panel.querySelector('video')?.pause();
   panel.replaceChildren();
+  remember('step.' + character.id, step);
+  const versionKey = 'version.' + character.id + '.' + step;
   const files = character.packFiles || [];
   const hasDesign = character.assets?.length || character.generatedAssets?.length;
   const present = new Set(files.map(f => f.stage));
@@ -88,7 +91,11 @@ export function showStep(character, step, showPane, showModel) {
   picker.replaceChildren(...options.map(([name],i) => new Option(name,String(i))));
   picker.hidden = options.length < 2 || (step === 'design' && !staged.length);
   tabs.hidden ||= staged.length > 0;
+  const saved = recall(versionKey);
+  const index = options.findIndex(([name]) => name === saved);
+  if (index >= 0) picker.selectedIndex = index;
   picker.onchange = () => {
+    remember(versionKey, options[picker.selectedIndex]?.[0]);
     panel.querySelector('video')?.pause();
     panel.replaceChildren();
     options[picker.selectedIndex]?.[1]();

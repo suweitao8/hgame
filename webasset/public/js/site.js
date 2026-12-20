@@ -1,3 +1,4 @@
+import { recall, remember } from './library-state.mjs';
 import { classify, counts, matching } from './character-filter.mjs';
 import { mergeLibrary, showStep } from './character-stages.js';
 import { CharacterModelViewer } from './model-viewer.js';
@@ -53,14 +54,15 @@ let characterLibraryLoaded = false;
 let characterRequestVersion = 0;
 let characters = [];
 let flowVoices = [];
-let activeCharacterId = null;
+let activeCharacterId = recall('character.id', null);
+characterSearchInput.value = recall('character.search');
 let assetToastTimer = 0;
 let characterImageGenerationJob = null;
 let characterImageGenerationPollTimer = 0;
 let characterImageGenerationPollVersion = 0;
 let selectedCharacterMode = 'default';
 let selectedModelView = 'high';
-let selectedUvSource = 'low';
+let selectedUvSource = recall('character.uv', 'low');
 let selectedAssetStage = 'models';
 
 function selectAssetStage(tabName) {
@@ -83,7 +85,11 @@ function selectAssetStage(tabName) {
 }
 
 assetStageTabs.forEach((tab) => {
-  tab.addEventListener('click', () => selectAssetStage(tab.dataset.assetStage));
+  tab.addEventListener('click', () => {
+    const picker = document.querySelector('#stage-version');
+    picker.selectedIndex = tab.dataset.assetStage === 'settings' ? 1 : 0;
+    picker.onchange();
+  });
 });
 function openStep(step) {
   const actor = characters.find(item => item.id === activeCharacterId);
@@ -102,6 +108,7 @@ window.addEventListener('webasset:workspace-change', e => {
 
 assetModelUvSource.addEventListener('change', () => {
   selectedUvSource = assetModelUvSource.value;
+  remember('character.uv', selectedUvSource);
   const character = characters.find(item => item.id === activeCharacterId);
   if (character && selectedModelView === 'uv') renderCharacterModels(character);
 });
@@ -180,6 +187,7 @@ function currentGeneratedAsset(character) {
 function selectCharacterMode(mode) {
   if (!['default', 'drama', 'humanoid'].includes(mode)) return;
   selectedCharacterMode = mode;
+  remember('character.mode', mode);
   for (const tab of characterModeTabs) {
     const selected = tab.dataset.mode === mode;
     tab.setAttribute('aria-selected', String(selected));
@@ -256,7 +264,7 @@ async function loadCharacters() {
     const merged = await mergeLibrary(sorted).catch(() => sorted);
     if (requestVersion !== characterRequestVersion) return;
     characters = classify(merged, categories);
-    const previous = categoryFilter.value;
+    const previous = characterLibraryLoaded ? categoryFilter.value : recall('character.category');
     const groups = [...counts(characters)].sort(([a,n], [b,m]) =>
       Number(a === '未分类') - Number(b === '未分类') || m - n || a.localeCompare(b, 'zh-CN'));
     categoryFilter.replaceChildren(new Option(`全部角色（${characters.length}）`, ''),
@@ -268,6 +276,7 @@ async function loadCharacters() {
       || visible[0] || characters[0];
     if (initialCharacter) {
       selectCharacter(initialCharacter.id);
+      characterList.querySelector('[aria-current="true"]')?.scrollIntoView({block: 'nearest'});
     } else {
       activeCharacterId = null;
       closeCharacterRename();
@@ -288,6 +297,8 @@ async function loadCharacters() {
 }
 
 function renderCharacterList() {
+  remember('character.category', categoryFilter.value);
+  remember('character.search', characterSearchInput.value);
   characterList.replaceChildren();
   const query = characterSearchInput.value.trim();
   const filteredCharacters = matching(characters, categoryFilter.value, query);
@@ -506,7 +517,7 @@ assetCharacterVoiceBadge?.addEventListener('click', () => {
   openStep('design');
   const picker = document.querySelector('#stage-version');
   picker.selectedIndex = 1;
-  selectAssetStage('settings');
+  picker.onchange();
 });
 
 function selectCharacter(characterId) {
@@ -514,6 +525,9 @@ function selectCharacter(characterId) {
   if (!character) return;
 
   activeCharacterId = character.id;
+  remember('character.id', character.id);
+  const saved = recall('step.' + character.id);
+  const step = [...document.querySelectorAll('[data-step]')].find(btn => btn.dataset.step === saved)?.dataset.step;
   categoryLabel.textContent = character.category;
   closeCharacterRename();
   if (assetCharacterTitle) assetCharacterTitle.textContent = character.name || character.id;
@@ -524,7 +538,7 @@ function selectCharacter(characterId) {
   }
 
   if (character.readonly) {
-    openStep(character.packFiles.some(f => f.stage === 'design') ? 'design' : 'bake');
+    openStep(step || (character.packFiles.some(f => f.stage === 'design') ? 'design' : 'bake'));
     return;
   }
   const assets = (Array.isArray(character.assets) ? character.assets : []).slice(0, 4);
@@ -587,9 +601,8 @@ function selectCharacter(characterId) {
   }
 
   renderCharacterSettings(character);
-  openStep('design');
-  renderCharacterGeneratedAssets(character);
-  renderCharacterGenerationControls();
+  openStep(step || 'design');
+  selectCharacterMode(recall('character.mode', 'default'));
   void syncCharacterImageGenerationJob();
 
   if (!assets.length) {

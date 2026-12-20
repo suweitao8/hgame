@@ -1,3 +1,4 @@
+import { recall, remember } from './library-state.mjs';
 const list = document.querySelector('#shared-list');
 const search = document.querySelector('#shared-search');
 const title = document.querySelector('#shared-title');
@@ -13,6 +14,7 @@ function select(row) {
   title.textContent = row?.name || '暂无匹配资源';
   details.textContent = '';
   if (!row) return;
+  remember('scene.id', row.id);
   for (const button of list.children) button.setAttribute('aria-current', String(button.dataset.id === row.id));
   const images = row.files.filter(f => f.size);
   for (const f of images) {
@@ -49,13 +51,14 @@ function render() {
     button.onclick = () => select(row);
     list.append(button);
   }
-  select(rows[0]);
+  const id = recall('scene.id');
+  select(rows.find(row => row.id === id) || rows[0]);
 }
 async function open(workspace) {
   preview.querySelector('video')?.pause();
   if (workspace !== 'scenes') return;
   type = 'scene';
-  search.value = '';
+  search.value = recall('scene.search', search.value);
   try {
     request ??= fetch(root + 'index.json', {cache:'no-cache'}).then(r => r.ok ? r.json() : []);
     records = await request;
@@ -66,6 +69,9 @@ async function open(workspace) {
     title.textContent = '资源目录读取失败';
   }
 }
-search.oninput = render;
+search.oninput = () => {
+  remember('scene.search', search.value);
+  render();
+};
 window.addEventListener('webasset:workspace-change', e => open(e.detail.workspace));
 open(location.hash.slice(1));
