@@ -47,7 +47,8 @@ export function renderVoice(voice) {
     current?.setAttribute('aria-pressed','false');
     current = choices.get(track);
     current.setAttribute('aria-pressed','true');
-    caption.textContent = [track.variant,track.text].filter(Boolean).join(' · ');
+    caption.textContent = track.group === '定稿' ? '' : [track.variant,track.text].filter(Boolean).join(' · ');
+    caption.hidden = !caption.textContent;
     notice.textContent = '';
     audio.src = track.url;
     if (play) audio.play().catch(err => { if (err.name !== 'AbortError') notice.textContent='播放失败'; });
@@ -74,10 +75,6 @@ export function renderVoice(voice) {
     }
   }
   select(voice.tracks[0]);
-  const config = el('details');
-  config.append(el('summary','生成参数'),el('p',voice.model+' · 种子 '+voice.seed),
-    el('p','说话人引导 '+voice.cfg_scale_speaker+' · 音色权重 '+voice.speaker_kv_scale),el('p',voice.refKanaText));
-  card.append(config);
   return card;
 }
 

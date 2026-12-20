@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- WebAsset hides generic master voice scripts and synthesis settings while retaining dialogue captions and reference sources.
+
 - WebAsset character profiles show project traits, skills and generated voice tracks. Sync existing KaisenPK audio and roster data with `node webasset/scripts/import-kaisen-profiles.mjs <KaisenPK-root>`.
 
 - WebAsset keeps the current character stage by project and aligns preview navigation, playback, zoom and camera controls across workspaces.
