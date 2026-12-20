@@ -1,3 +1,8 @@
+// Keep review media archived, but never offer it in the skeletal viewer.
+export function previewFiles(files) {
+  return files.filter(f => !['rig', 'motion'].includes(f.stage) || f.ext === 'glb');
+}
+
 export function classify(rows, categories) {
   return rows.map(row => ({
     ...row,

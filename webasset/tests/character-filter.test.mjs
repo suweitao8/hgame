@@ -1,6 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { classify, matching, counts } from '../public/js/character-filter.mjs';
+import { classify, matching, counts, previewFiles } from '../public/js/character-filter.mjs';
+
+test('motion only offers 3D previews, even when a review video was primary', () => {
+  const motion = {stage:'motion', ext:'glb'};
+  const rig = {stage:'rig', ext:'glb'};
+  const bake = {stage:'bake', ext:'webp'};
+  const review = [{stage:'motion', ext:'mp4', primary:true}, {stage:'motion', ext:'png'},
+    {stage:'rig', ext:'zip'}, {stage:'motion', ext:'webp'}];
+  assert.deepEqual(previewFiles(review), []);
+  assert.deepEqual(previewFiles([...review, motion, rig, bake]), [motion, rig, bake]);
+});
 
 test('categories follow stable IDs and counts include archive-only characters', () => {
   const rows = classify([{id:'a',name:'改名',aliases:['A1']},{id:'b',name:'乙'},{id:'c',name:'丙',readonly:true}], {a:'系列甲',c:'系列甲'});

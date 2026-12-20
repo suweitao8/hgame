@@ -1,4 +1,5 @@
 import { sharedReady } from './projects.js';
+import { previewFiles } from './character-filter.mjs';
 import { showSequence } from './sequence-player.js';
 import { designStage, defaultDesign } from './design-flow.mjs';
 import { recall, remember } from './library-state.mjs';
@@ -52,7 +53,7 @@ export function showStep(character, step, showPane, showModel, requestedDesign) 
   remember('step.' + character.id, step);
   const prefix = ['motion','bake'].includes(step) ? 'playback.' : 'version.';
   let versionKey = prefix + character.id + '.' + step;
-  const files = character.packFiles || [];
+  const files = previewFiles(character.packFiles || []);
   const hasDesign = character.assets?.length || character.generatedAssets?.length;
   const present = new Set(files.map(f => f.stage));
   if (hasDesign || !character.readonly) present.add('design');
@@ -86,14 +87,9 @@ export function showStep(character, step, showPane, showModel, requestedDesign) 
   }
   if (step === 'high' && character.models?.high) options.push(['原始高模', () => showModel('high')]);
   if (step === 'refine' && character.models?.low) options.push(['低模', () => showModel('low')], ['UV', () => showModel('uv')]);
-  if (step === 'motion' && character.models?.low && !staged.some(f => f.ext === 'glb')) {
-    options.push(['模型动作', () => showModel('low')]);
-  }
   const priority = f => {
     if (f.primary || (f.sequenceUrl && !f.version.startsWith('旧版'))) return -2;
-    if (step === 'motion' && f.ext === 'glb') return -1;
     if (f.sequenceUrl) return 0;
-    if (step === 'motion' && f.ext === 'mp4') return 0;
     if (step === 'bake' && f.version.startsWith('旧版')) return 3;
     if (f.ext === 'zip') return 2;
     return 1;
@@ -155,6 +151,6 @@ export function showStep(character, step, showPane, showModel, requestedDesign) 
   else {
     showPane('files');
     const empty = {casting:'暂无四列正面全身稿', selected:'暂无正面全身图', views:'暂无三视图'};
-    panel.textContent = empty[design] || '暂无阶段产物';
+    panel.textContent = step === 'motion' ? '暂无骨骼动画' : empty[design] || '暂无阶段产物';
   }
 }

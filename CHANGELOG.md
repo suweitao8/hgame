@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- WebAsset character animation previews now open only rig and motion GLBs. Archived review videos and stills no longer appear in the picker or reopen on refresh.
+
 - Added Studio scoring, local per-gate regression history, and a reusable iteration guide for generated projects. Engine size checks now include Three and the combined 3D payload.
 - Reduced touch hit-test overhead by comparing squared distances.
 - Kept runtime VERSION in SDK packages. The allocation auditor now ignores negative heap deltas caused by collection and reports timing from the selected pass.
