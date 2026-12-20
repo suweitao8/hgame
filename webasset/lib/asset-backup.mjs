@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { backup as sqliteBackup, DatabaseSync } from 'node:sqlite';
-import { hashFileSha256 } from './asset-db.mjs';
+import { BACKUP_ROOTS, hashFileSha256 } from './asset-db.mjs';
 
 function isInside(root, target) {
   const rel = path.relative(root, target);
@@ -92,7 +92,7 @@ export async function createAssetBackup({
   }
   const absWebAsset = path.resolve(webassetRoot);
   const absBackup = resolveBackupDir({ hgameRoot, overrideDir: backupDir });
-  const syncResult = await assetDb.syncArtCatalog({ webassetRoot: absWebAsset, rehash });
+  const syncResult = await assetDb.syncArtCatalog({ webassetRoot: absWebAsset, rehash, roots: BACKUP_ROOTS });
 
   const now = new Date();
   const snapshotId = randomUUID();

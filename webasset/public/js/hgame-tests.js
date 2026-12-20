@@ -601,7 +601,7 @@ async function rebuildActiveScene() {
   if (token !== buildSeq) return;
 
   if (!cnCatalog) {
-    cnCatalog = await apiRequestJson('/api/hgame/cn/catalog');
+    cnCatalog = { baseUrl: '/assets/cn', ...await apiRequestJson('/assets/cn/catalog.json') };
   }
   if (token !== buildSeq) return;
 

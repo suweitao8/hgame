@@ -34,6 +34,9 @@ test('SQLite art asset DB indexes, searches, verifies, backs up (deduplicated CA
     await writeFile(pbrPngPath, tinyPng);
     await writeFile(cnGlbPath, glb);
 
+    const audio = path.join(webassetRoot, 'hgame-assets-cn', 'built', 'audio');
+    await mkdir(audio, { recursive: true });
+    await writeFile(path.join(audio, 'hit.wav'), Buffer.from('RIFF'));
     const db = openAssetDb(dbPath);
     try {
       const imported = db.importCharacterCatalogIfEmpty({
@@ -53,22 +56,22 @@ test('SQLite art asset DB indexes, searches, verifies, backs up (deduplicated CA
       assert.equal(imported, 1);
 
       const sync1 = await db.syncArtCatalog({ webassetRoot });
-      assert.equal(sync1.totalScanned, 4);
-      assert.equal(sync1.added, 4);
+      assert.equal(sync1.totalScanned, 1);
+      assert.equal(sync1.added, 1);
       assert.equal(sync1.unchanged, 0);
 
       const sync2 = await db.syncArtCatalog({ webassetRoot });
-      assert.equal(sync2.unchanged, 4);
+      assert.equal(sync2.unchanged, 1);
       assert.equal(sync2.added, 0);
 
       const searchGlb = db.searchArtAssets({ ext: 'glb' });
-      assert.equal(searchGlb.total, 2);
+      assert.equal(searchGlb.total, 0);
       const searchChar = db.searchArtAssets({ domain: 'character', query: 'hero' });
-      assert.equal(searchChar.total, 2);
+      assert.equal(searchChar.total, 0);
 
       const verifyOk = await db.verifyArtCatalog({ webassetRoot, deep: true });
       assert.equal(verifyOk.ok, true);
-      assert.equal(verifyOk.checked, 4);
+      assert.equal(verifyOk.checked, 1);
 
       const snap1 = await createAssetBackup({
         webassetRoot,
@@ -78,11 +81,14 @@ test('SQLite art asset DB indexes, searches, verifies, backs up (deduplicated CA
       });
       assert.equal(snap1.ok, true);
       assert.equal(snap1.verified, true);
-      assert.equal(snap1.filesTotal, 4);
-      // tinyPng and glb each have identical content across two paths -> 2 unique CAS blobs!
-      assert.equal(snap1.filesCopied, 2);
+      assert.equal(snap1.filesTotal, 5);
+      // tinyPng and glb each have identical content across two paths -> 3 unique CAS blobs including audio.
+      assert.equal(snap1.filesCopied, 3);
       assert.equal(snap1.filesReused, 2);
 
+      assert.equal(db.searchArtAssets({ query: 'hit' }).total, 1);
+      assert.equal(db.searchArtAssets({}).total, 1);
+      assert.equal((await db.syncArtCatalog({ webassetRoot })).missing, 0);
       // Second backup reuses all existing CAS blobs.
       await new Promise(resolve => setTimeout(resolve, 10));
       const snap2 = await createAssetBackup({
@@ -92,7 +98,7 @@ test('SQLite art asset DB indexes, searches, verifies, backs up (deduplicated CA
         notes: 'incremental-snapshot',
       });
       assert.equal(snap2.filesCopied, 0);
-      assert.equal(snap2.filesReused, 4);
+      assert.equal(snap2.filesReused, 5);
 
       const listed = await listBackups({ backupDir });
       assert.equal(listed.snapshots.length, 2);
@@ -101,7 +107,7 @@ test('SQLite art asset DB indexes, searches, verifies, backs up (deduplicated CA
       const deepVerify = await verifyBackupSnapshot({ backupDir, deep: true });
       assert.equal(deepVerify.ok, true);
       assert.equal(deepVerify.sqliteIntegrity, 'ok');
-      assert.equal(deepVerify.checkedBlobs, 4);
+      assert.equal(deepVerify.checkedBlobs, 5);
 
       // Prune dry-run and apply keeping only latest 1 snapshot.
       const dryPrune = await pruneAssetBackups({ backupDir, keep: 1, dryRun: true });
@@ -127,7 +133,7 @@ test('SQLite art asset DB indexes, searches, verifies, backs up (deduplicated CA
       dbPath,
     });
     assert.equal(restored.ok, true);
-    assert.equal(restored.restored, 4);
+    assert.equal(restored.restored, 5);
     assert.equal(existsSync(dbPath), true);
     assert.deepEqual(await readFile(refPngPath), tinyPng);
     assert.deepEqual(await readFile(modelGlbPath), glb);
@@ -189,10 +195,10 @@ test('WebAsset server exposes SQLite DB summary, search, sync, and backup endpoi
 
       const syncRes = await (await fetch(`${base}/api/assets/db/sync`, { method: 'POST' })).json();
       assert.equal(syncRes.ok, true);
-      assert.equal(syncRes.added, 2); // ref.png + index.json
+      assert.equal(syncRes.added, 0); // Character files are archive-only.
 
       const searchRes = await (await fetch(`${base}/api/assets/db/search?domain=character&ext=png`)).json();
-      assert.equal(searchRes.total, 1);
+      assert.equal(searchRes.total, 0);
 
       const backupRes = await fetch(`${base}/api/assets/db/backup?notes=api-test`, { method: 'POST' });
       assert.equal(backupRes.status, 201);

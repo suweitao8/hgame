@@ -129,8 +129,6 @@ function initGlobalShortcuts() {
       const playMap = {
         'music-view': '#hgame-music-play-button',
         'audio-view': '#hgame-audio-play-button',
-        'animations-view': '#hgame-anim-play-button',
-        'vfx-view': '#hgame-vfx-play-button',
       };
       const btn = playMap[id] ? view.querySelector(playMap[id]) : null;
       if (btn && !btn.disabled) {
@@ -143,8 +141,6 @@ function initGlobalShortcuts() {
     const key = event.key.toLowerCase();
     if (key === 'r') {
       const replayMap = {
-        'animations-view': '#hgame-anim-restart-button',
-        'vfx-view': '#hgame-vfx-replay-button',
         'tests-view': '#hgame-test-reset-cam',
       };
       const btn = replayMap[id] ? view.querySelector(replayMap[id]) : null;
@@ -164,7 +160,6 @@ function initGlobalShortcuts() {
       const loopMap = {
         'music-view': '#hgame-music-loop',
         'audio-view': '#hgame-audio-loop',
-        'animations-view': '#hgame-anim-loop',
       };
       const chk = loopMap[id] ? view.querySelector(loopMap[id]) : null;
       if (chk) {
@@ -172,12 +167,6 @@ function initGlobalShortcuts() {
         chk.checked = !chk.checked;
         chk.dispatchEvent(new Event('change', { bubbles: true }));
       }
-      return;
-    }
-
-    if (id === 'animations-view' && (event.key === '[' || event.key === ']')) {
-      event.preventDefault();
-      window.dispatchEvent(new CustomEvent('webasset:step-anim-character', { detail: { delta: event.key === '[' ? -1 : 1 } }));
       return;
     }
 

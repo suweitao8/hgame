@@ -375,19 +375,15 @@ async function runWithHGameServer(callback, { cnFixture = false } = {}) {
   }
 }
 
-test('HTML exposes all 8+1 workspaces and HGame module scripts', async () => {
+test('WebAsset starts on audio and omits art libraries', async () => {
   await runWithHGameServer(async base => {
     const html = await (await fetch(base)).text();
-    for (const tab of ['characters', 'games', 'models', 'animations', 'vfx', 'materials', 'audio', 'music', 'tests']) {
-      assert.match(html, new RegExp(`data-workspace="${tab}"`));
+    assert.match(html, /data-workspace="audio"[^>]*aria-selected="true"/);
+    assert.doesNotMatch(html, /(?:data-workspace="|hgame-)(animations|vfx|materials|decals|models)(?:"|\.js)/);
+    for (const route of ['anim23/catalog','vfx/catalog','materials/curated','decals/catalog']) {
+      assert.equal((await fetch(base + '/api/hgame/' + route)).status, 404);
     }
-    for (const id of ['models-view', 'animations-view', 'vfx-view', 'materials-view', 'audio-view', 'music-view', 'tests-view']) {
-      assert.match(html, new RegExp(`id="${id}"`));
-    }
-    for (const script of ['hgame-models.js', 'hgame-animations.js', 'hgame-vfx.js', 'hgame-materials.js', 'hgame-audio.js', 'hgame-music.js', 'hgame-tests.js']) {
-      assert.match(html, new RegExp(script));
-    }
-    assert.doesNotMatch(html, /id="hgame-anim-2d-pane"/);
+    assert.equal((await fetch(base + '/api/hgame/vfx/review', {method: 'POST'})).status, 404);
   });
 });
 
@@ -422,10 +418,7 @@ test('HGame asset API disables static models/materials and serves procedural .hm
     const initial = await (await fetch(`${base}/api/hgame/assets`)).json();
     assert.equal(initial.schemaVersion, 1);
     assert.equal(initial.curatedMaterialsAvailable, false);
-    assert.deepEqual(initial.models, []);
-    assert.deepEqual(initial.materials, []);
-
-    // 1. Static GLB model & PNG material uploads are disabled
+    assert.deepEqual(initial.audio, []);
     const badModelRes = await fetch(`${base}/api/hgame/models?name=crate.glb`, {
       method: 'POST',
       body: makeMinimalGlb(),
@@ -438,38 +431,8 @@ test('HGame asset API disables static models/materials and serves procedural .hm
     });
     assert.equal(staticTexRes.status, 404);
 
-    const curatedRes = await fetch(`${base}/api/hgame/materials/curated`);
-    assert.equal(curatedRes.status, 200);
-    const curatedData = await curatedRes.json();
-    assert.equal(curatedData.available, false);
-    assert.deepEqual(curatedData.materials, []);
-
-    // 2. Spritesheet upload + PATCH update + validation
-    const badPngRes = await fetch(`${base}/api/hgame/spritesheets?name=hero.png`, {
-      method: 'POST',
-      body: Buffer.from('NOTPNG'),
-    });
-    assert.equal(badPngRes.status, 400);
-
-    const sheetRes = await fetch(`${base}/api/hgame/spritesheets?name=hero.png&columns=4&rows=2&fps=12&inset=1`, {
-      method: 'POST',
-      body: makeMinimalPng(),
-    });
-    assert.equal(sheetRes.status, 201);
-    const { item: sheetItem } = await sheetRes.json();
-    assert.equal(sheetItem.columns, 4);
-    assert.equal(sheetItem.rows, 2);
-
-    const patchRes = await fetch(`${base}/api/hgame/spritesheets/${sheetItem.id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ columns: 6, fps: 15, loop: false }),
-    });
-    assert.equal(patchRes.status, 200);
-    const { item: patchedSheet } = await patchRes.json();
-    assert.equal(patchedSheet.columns, 6);
-    assert.equal(patchedSheet.fps, 15);
-    assert.equal(patchedSheet.loop, false);
+    assert.equal((await fetch(base + '/api/hgame/spritesheets', { method: 'POST' })).status, 404);
+    assert.equal((await fetch(base + '/api/hgame/cn/catalog')).status, 404);
 
     // 3. Phase 0: procedural .hmat/.hmesh endpoints disabled (404), replaced by hgame-assets-cn v4.1
     assert.equal((await fetch(`${base}/api/hgame/procedural/manifest`)).status, 404);
@@ -477,10 +440,9 @@ test('HGame asset API disables static models/materials and serves procedural .hm
     assert.equal((await fetch(`${base}/files/procedural/manifest.json`)).status, 404);
 
     // 3b. hgame-assets-cn catalog, synthetic PBR catalog, material table, grid atlases, decals, foliage and model
-    const cnCatRes = await fetch(`${base}/api/hgame/cn/catalog`);
+    const cnCatRes = await fetch(`${base}/assets/cn/catalog.json`);
     assert.equal(cnCatRes.status, 200);
     const cnCat = await cnCatRes.json();
-    assert.equal(cnCat.available, true);
     assert.equal(cnCat.models.length, 1);
     assert.ok(cnCat.materials.length >= 1);
 
@@ -520,51 +482,6 @@ test('HGame asset API disables static models/materials and serves procedural .hm
     assert.ok(Array.isArray(cnCat.models[0].lods) && cnCat.models[0].lods.length >= 1);
     assert.ok(cnCat.models[0].bounds?.boundingSphereRadius > 0);
 
-    // 4. Legacy /api/hgame/vfx & /api/hgame/materials endpoints remain 404, while VFX review persistence works cleanly
-    const vfxRes = await fetch(`${base}/api/hgame/vfx`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: 'test' }),
-    });
-    assert.equal(vfxRes.status, 404);
-
-    const badReviewRes = await fetch(`${base}/api/hgame/vfx/review`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id: '../bad', approved: true }),
-    });
-    assert.equal(badReviewRes.status, 400);
-
-    const reviewApproveRes = await fetch(`${base}/api/hgame/vfx/review`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id: 'arpg_realistic_paladin_pack__arpg_paladin_shock_calling', approved: true }),
-    });
-    assert.equal(reviewApproveRes.status, 200);
-    const reviewApproveBody = await reviewApproveRes.json();
-    assert.equal(reviewApproveBody.ok, true);
-    assert.ok(reviewApproveBody.reviewedIds.includes('arpg_realistic_paladin_pack__arpg_paladin_shock_calling'));
-
-    const vfxCatApproved = await (await fetch(`${base}/api/hgame/vfx/catalog`)).json();
-    assert.ok(vfxCatApproved.reviewedIds.includes('arpg_realistic_paladin_pack__arpg_paladin_shock_calling'));
-
-    const reviewRevertRes = await fetch(`${base}/api/hgame/vfx/review`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id: 'arpg_realistic_paladin_pack__arpg_paladin_shock_calling', approved: false }),
-    });
-    assert.equal(reviewRevertRes.status, 200);
-    const reviewRevertBody = await reviewRevertRes.json();
-    assert.equal(reviewRevertBody.reviewedIds.includes('arpg_realistic_paladin_pack__arpg_paladin_shock_calling'), false);
-
-    const matRes = await fetch(`${base}/api/hgame/materials`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: 'test' }),
-    });
-    assert.equal(matRes.status, 404);
-
-    // 5. Audio upload & playback serving
     const audioRes = await fetch(`${base}/api/hgame/audio?name=hit.wav&category=sfx`, {
       method: 'POST',
       body: makeMinimalWav(),
@@ -575,56 +492,19 @@ test('HGame asset API disables static models/materials and serves procedural .hm
     assert.equal(audioFile.status, 200);
 
     // 6. Deletion removes files and index entries
-    assert.equal((await fetch(`${base}/api/hgame/spritesheets/${sheetItem.id}`, { method: 'DELETE' })).status, 204);
     assert.equal((await fetch(`${base}/api/hgame/audio/${audioItem.id}`, { method: 'DELETE' })).status, 204);
 
     const afterDelete = await (await fetch(`${base}/api/hgame/assets`)).json();
-    assert.deepEqual(afterDelete.models, []);
-    assert.deepEqual(afterDelete.spritesheets, []);
-    assert.deepEqual(afterDelete.vfx, []);
-    assert.deepEqual(afterDelete.materials, []);
+    for (const key of ['models','spritesheets','vfx','materials']) assert.equal(key in afterDelete, false);
     assert.deepEqual(afterDelete.audio, []);
 
-    // 7. Unreal catalog omits Polygon characters, staticModels and static materials while preserving animations/vfx/decals/audio
+    // 7. Unreal catalog exposes only audio
     const unrealCatalogRes = await fetch(`${base}/api/hgame/unreal/catalog`);
     assert.equal(unrealCatalogRes.status, 200);
     const unrealCatalog = await unrealCatalogRes.json();
     assert.equal(unrealCatalog.available, true);
-    assert.equal(unrealCatalog.characters.length, 0);
-    assert.equal(unrealCatalog.animations.length, 1);
-    assert.equal(unrealCatalog.staticModels.length, 0);
-    assert.equal(unrealCatalog.materials.length, 0);
-
-    const animGlbRes = await fetch(`${base}${unrealCatalog.animations[0].url}`);
-    assert.equal(animGlbRes.status, 200);
-
-    assert.equal((await fetch(`${base}/files/hgame-unreal/characters/PolygonAdventure__Knight.glb`)).status, 404);
-    assert.equal((await fetch(`${base}/files/hgame-unreal/attachments/Polygon_BattleRoyale__SM_Chr_Attach_Male_Hair_01.glb`)).status, 404);
-    assert.equal((await fetch(`${base}/files/hgame-unreal/static_models/PolygonAdventure__SM_Prop_Stall_Table_01.glb`)).status, 404);
-    assert.equal((await fetch(`${base}/files/hgame-unreal/materials/topscan-floorpaving-02_color.webp`)).status, 404);
-    assert.equal(unrealCatalog.vfxSystems.length, 1);
-    assert.equal(unrealCatalog.vfxSystems[0].sourceType, 'niagara');
-    assert.equal(unrealCatalog.vfxMeshes.length, 1);
-    assert.equal(unrealCatalog.vfxTextures.length, 1);
-    assert.equal(unrealCatalog.decals.length, 1);
     assert.equal(unrealCatalog.audio.length, 1);
-
-    const vfxMeshRes = await fetch(`${base}${unrealCatalog.vfxMeshes[0].url}`);
-    assert.equal(vfxMeshRes.status, 200);
-    assert.match(vfxMeshRes.headers.get('content-type') || '', /gltf-binary/);
-
-    const vfxTexRes = await fetch(`${base}${unrealCatalog.vfxTextures[0].url}`);
-    assert.equal(vfxTexRes.status, 200);
-    assert.match(vfxTexRes.headers.get('content-type') || '', /image\/png/);
-
-    const unrealDecalRes = await fetch(`${base}${unrealCatalog.decals[0].color}`);
-    assert.equal(unrealDecalRes.status, 200);
-    assert.match(unrealDecalRes.headers.get('content-type') || '', /image\/png/);
-
-    const unrealDecalThumbRes = await fetch(`${base}${unrealCatalog.decals[0].thumbnail}`);
-    assert.equal(unrealDecalThumbRes.status, 200);
-    assert.match(unrealDecalThumbRes.headers.get('content-type') || '', /image\/webp/);
-
+    assert.deepEqual(Object.keys(unrealCatalog).sort(), ['audio','available','generatedAt']);
     const unrealAudioRes = await fetch(`${base}${unrealCatalog.audio[0].url}`);
     assert.equal(unrealAudioRes.status, 200);
     assert.match(unrealAudioRes.headers.get('content-type') || '', /audio\/wav/);
@@ -638,53 +518,10 @@ test('HGame asset API disables static models/materials and serves procedural .hm
     assert.equal((await fetch(`${base}/api/hgame/unity/catalog`)).status, 404);
     assert.equal((await fetch(`${base}/files/hgame-unity/meshes/circle.glb`)).status, 404);
 
-    const anim23CatRes = await fetch(`${base}/api/hgame/anim23/catalog`);
-    assert.equal(anim23CatRes.status, 200);
-    const anim23Cat = await anim23CatRes.json();
-    assert.equal(anim23Cat.available, true);
-    assert.equal(anim23Cat.rig, 'humanoid_23');
-    assert.equal(anim23Cat.animations.length, 1);
-
-    const anim23FileRes = await fetch(`${base}${anim23Cat.animations[0].url}`);
-    assert.equal(anim23FileRes.status, 200);
-    assert.match(anim23FileRes.headers.get('content-type') || '', /model\/gltf-binary/);
-    assert.equal((await fetch(`${base}/files/hgame-anim23/catalog.json`)).status, 404);
-    assert.equal((await fetch(`${base}/files/hgame-anim23/_AnimDaily/../../catalog.json`)).status, 404);
-
     const html = await (await fetch(`${base}/`)).text();
     assert.match(html, /hgame-ui-shell\.js/);
-    assert.match(html, /class="stage-params-popover"/);
+    assert.match(html, /class="stage-params-popover stage-volume-popover"/);
     assert.match(html, /class="[^"]*\basset-stage-tab\b/);
-    assert.match(html, /id="hgame-model-pack-filter"/);
-    assert.match(html, /id="hgame-anim-pack-filter"/);
-    assert.doesNotMatch(html, /id="hgame-anim-source-pack-filter"/);
-    assert.doesNotMatch(html, /id="hgame-anim-character-select"/);
-    assert.doesNotMatch(html, /id="hgame-anim-prev-character-button"/);
-    assert.doesNotMatch(html, /id="hgame-anim-next-character-button"/);
-    assert.doesNotMatch(html, /id="hgame-anim-clip-select"/);
-    assert.doesNotMatch(html, /id="hgame-anim-restart-button"/);
-    assert.doesNotMatch(html, /id="hgame-anim-params-popover"/);
-    assert.match(html, /id="hgame-anim-character-dialog-button"/);
-    assert.match(html, /id="hgame-character-picker-dialog"/);
-    assert.match(html, /id="hgame-vfx-stage"/);
-    assert.match(html, /id="hgame-vfx-bundle-filter"/);
-    assert.match(html, /id="hgame-vfx-type-filter"/);
-    assert.doesNotMatch(html, /id="hgame-vfx-bundle-tabs"/);
-    assert.doesNotMatch(html, /id="hgame-vfx-subtype-filter"/);
-    assert.doesNotMatch(html, /id="hgame-vfx-kind-filter"/);
-    assert.match(html, /id="hgame-vfx-mode-tabs"/);
-    assert.match(html, /data-hgame-vfx-mode="source"/);
-    assert.match(html, /id="hgame-vfx-plane-mode"/);
-    assert.match(html, /id="hgame-vfx-replay-button"/);
-    assert.match(html, /id="hgame-vfx-review-toggle"/);
-    assert.match(html, /id="hgame-vfx-variant-select"/);
-    assert.doesNotMatch(html, /精选复刻基准/);
-    assert.match(html, /id="hgame-vfx-copy-code"/);
-    assert.match(html, /id="nav-decals"/);
-    assert.match(html, /id="decals-view"/);
-    assert.doesNotMatch(html, /class="[^"]*\bhgame-decal-lib-tab\b/);
-    assert.match(html, /hgame-decals\.js/);
-    assert.doesNotMatch(html, /id="hgame-material-bakemode-wrap"/);
     assert.match(html, /id="hgame-test-quality"/);
     assert.match(html, /id="hgame-test-lod"/);
     assert.match(html, /id="hgame-test-lut-cat"/);
@@ -801,79 +638,3 @@ if (process.env.HGAME_TEST_LOCAL_ASSETS === '1') {
     });
   });
 }
-
-test('VFX catalog API exposes bundles summary and per-pack bundleId/bundleName across multiple packs', async () => {
-  const tmpRoot = await mkdtemp(path.join(os.tmpdir(), 'webasset-vfx-bundles-'));
-  const vfxPacksDir = path.join(tmpRoot, 'assets', 'vfx', 'packs');
-  await mkdir(path.join(tmpRoot, 'public'), { recursive: true });
-  await writeFile(path.join(tmpRoot, 'public', 'index.html'), '<!doctype html><html></html>');
-  await mkdir(path.join(tmpRoot, 'assets', 'vfx', 'meshes'), { recursive: true });
-  await writeFile(path.join(tmpRoot, 'assets', 'vfx', 'meshes', 'mesh_index.json'), '{}');
-
-  await mkdir(path.join(vfxPacksDir, 'piloto_fire'), { recursive: true });
-  await writeFile(path.join(vfxPacksDir, 'piloto_fire', 'pack_index.json'), JSON.stringify({
-    id: 'piloto_fire',
-    name: 'Piloto Fire',
-    atlasImage: 'packs/piloto_fire/atlas.png',
-    atlasMeta: 'packs/piloto_fire/atlas.json',
-    effects: [{ id: 'fire_slash', name: 'Fire Slash', file: 'packs/piloto_fire/recipes/fire_slash.vfx.json', duration: 1, loop: false, layerCount: 2 }],
-    meshAliases: {},
-  }));
-
-  await mkdir(path.join(vfxPacksDir, 'epic_toon_fx__combat'), { recursive: true });
-  await writeFile(path.join(vfxPacksDir, 'epic_toon_fx__combat', 'pack_index.json'), JSON.stringify({
-    id: 'epic_toon_fx__combat',
-    name: 'Combat',
-    bundleId: 'epic_toon_fx',
-    bundleName: 'Epic Toon FX',
-    atlasImage: 'packs/epic_toon_fx__combat/atlas.png',
-    atlasMeta: 'packs/epic_toon_fx__combat/atlas.json',
-    effects: [
-      { id: 'nova_blue', name: 'NovaBlue', relSource: 'Combat/Explosions/NovaExplosion/NovaBlue.prefab', categoryPath: ['Combat', 'Explosions', 'NovaExplosion'], file: 'packs/epic_toon_fx__combat/recipes/nova_blue.vfx.json', duration: 1, loop: false, layerCount: 3 },
-      { id: 'nova_red', name: 'NovaRed', relSource: 'Combat/Explosions/NovaExplosion/NovaRed.prefab', categoryPath: ['Combat', 'Explosions', 'NovaExplosion'], file: 'packs/epic_toon_fx__combat/recipes/nova_red.vfx.json', duration: 1, loop: false, layerCount: 3 },
-    ],
-    meshAliases: {},
-  }));
-
-  await writeFile(path.join(vfxPacksDir, 'packs_index.json'), JSON.stringify({
-    schemaVersion: 1,
-    packs: [
-      { id: 'piloto_fire', name: 'Piloto Fire', effectCount: 1, manifestFile: 'packs/piloto_fire/pack_index.json' },
-      { id: 'epic_toon_fx__combat', name: 'Combat', bundleId: 'epic_toon_fx', bundleName: 'Epic Toon FX', effectCount: 2, manifestFile: 'packs/epic_toon_fx__combat/pack_index.json' },
-    ],
-  }));
-
-  const server = createWebAssetServer({
-    siteRoot: tmpRoot,
-    gamesRoot: path.join(tmpRoot, 'games'),
-    htmlGamesRoot: path.join(tmpRoot, 'html-games'),
-    hgameAssetRoot: path.join(tmpRoot, 'hgame-assets'),
-    dbPath: path.join(tmpRoot, 'assets.db'),
-    materialLibraryRoot: path.join(tmpRoot, 'curated-materials'),
-    unrealExportRoot: path.join(tmpRoot, 'unreal-export'),
-    anim23Root: path.join(tmpRoot, 'anim23'),
-  });
-
-  try {
-    await new Promise((resolve, reject) => {
-      server.once('error', reject);
-      server.listen(0, '127.0.0.1', resolve);
-    });
-    const base = `http://127.0.0.1:${server.address().port}`;
-    const res = await fetch(`${base}/api/hgame/vfx/catalog`);
-    assert.equal(res.status, 200);
-    const body = await res.json();
-    assert.equal(body.available, true);
-    assert.deepEqual(body.bundles, [
-      { id: 'piloto_studio', name: 'Piloto Studio', packCount: 1, effectCount: 1 },
-      { id: 'epic_toon_fx', name: 'Epic Toon FX', packCount: 1, effectCount: 2 },
-    ]);
-    assert.equal(body.packs.length, 2);
-    assert.equal(body.packs[0].bundleId, 'piloto_studio');
-    assert.equal(body.packs[1].bundleId, 'epic_toon_fx');
-    assert.equal(body.packs[1].bundleName, 'Epic Toon FX');
-  } finally {
-    await new Promise(resolve => server.close(resolve));
-    await rm(tmpRoot, { recursive: true, force: true });
-  }
-});

@@ -4,21 +4,14 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#10130f">
-  <title>角色资产 · WebAsset</title>
+  <title>音效 · WebAsset</title>
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./css/site.css">
   <script type="importmap">{"imports":{"three":"/vendor/three/build/three.module.js","three/addons/":"/vendor/three/examples/jsm/","three/examples/jsm/":"/vendor/three/examples/jsm/"}}</script>
   <script type="module" src="./js/hgame-ui-shell.js"></script>
-  <script type="module" src="./js/site.js"></script>
   <script type="module" src="./js/games.js"></script>
-  <script type="module" src="./js/hgame-models.js"></script>
-  <script type="module" src="./js/hgame-animations.js"></script>
-  <script type="module" src="./js/hgame-vfx.js"></script>
-  <script type="module" src="./js/hgame-materials.js"></script>
-  <script type="module" src="./js/hgame-decals.js"></script>
   <script type="module" src="./js/hgame-audio.js"></script>
   <script type="module" src="./js/hgame-music.js"></script>
-  <script type="module" src="./js/hgame-tests.js"></script>
   <script type="module" src="./js/hgame-studio.js"></script>
   <script type="module" src="./js/hgame-drama.js"></script>
 </head>
@@ -29,22 +22,15 @@
       <span>WEB ASSET</span>
     </a>
     <nav class="main-nav" aria-label="工作区" role="tablist">
-      <button type="button" class="nav-tab" id="nav-characters" data-workspace="characters" role="tab" aria-controls="assets-view" aria-selected="true" tabindex="0">角色</button>
       <button type="button" class="nav-tab" id="nav-games" data-workspace="games" role="tab" aria-controls="games-view" aria-selected="false" tabindex="-1">游戏</button>
-      <button type="button" class="nav-tab" id="nav-models" data-workspace="models" role="tab" aria-controls="models-view" aria-selected="false" tabindex="-1">模型</button>
-      <button type="button" class="nav-tab" id="nav-animations" data-workspace="animations" role="tab" aria-controls="animations-view" aria-selected="false" tabindex="-1">动画</button>
-      <button type="button" class="nav-tab" id="nav-vfx" data-workspace="vfx" role="tab" aria-controls="vfx-view" aria-selected="false" tabindex="-1">特效</button>
-      <button type="button" class="nav-tab" id="nav-materials" data-workspace="materials" role="tab" aria-controls="materials-view" aria-selected="false" tabindex="-1">材质</button>
-      <button type="button" class="nav-tab" id="nav-decals" data-workspace="decals" role="tab" aria-controls="decals-view" aria-selected="false" tabindex="-1">贴花</button>
-      <button type="button" class="nav-tab" id="nav-audio" data-workspace="audio" role="tab" aria-controls="audio-view" aria-selected="false" tabindex="-1">音效</button>
+      <button type="button" class="nav-tab" id="nav-audio" data-workspace="audio" role="tab" aria-controls="audio-view" aria-selected="true" tabindex="0">音效</button>
       <button type="button" class="nav-tab" id="nav-music" data-workspace="music" role="tab" aria-controls="music-view" aria-selected="false" tabindex="-1">音乐</button>
-      <button type="button" class="nav-tab" id="nav-tests" data-workspace="tests" role="tab" aria-controls="tests-view" aria-selected="false" tabindex="-1">测试</button>
       <button type="button" class="nav-tab" id="nav-studio" data-workspace="studio" role="tab" aria-controls="studio-view" aria-selected="false" tabindex="-1">生成</button>
       <button type="button" class="nav-tab" id="nav-drama" data-workspace="drama" role="tab" aria-controls="drama-view" aria-selected="false" tabindex="-1">漫剧</button>
     </nav>
   </header>
 
-  <main id="assets-view" class="workspace-layout assets-layout">
+  <main id="assets-view" class="workspace-layout assets-layout" hidden>
     <aside class="workspace-sidebar asset-sidebar" aria-label="角色列表">
       <div class="asset-sidebar-tools">
         <label class="character-search" for="character-search">
@@ -178,329 +164,7 @@
     </section>
   </main>
 
-  <main id="models-view" class="workspace-layout hgame-layout" aria-label="HGame 模型库" hidden>
-    <aside class="workspace-sidebar hgame-sidebar" aria-label="模型列表">
-      <div class="asset-sidebar-tools">
-        <label class="character-search" for="hgame-model-search">
-          <span aria-hidden="true">⌕</span>
-          <input id="hgame-model-search" type="search" placeholder="搜索模型" autocomplete="off">
-        </label>
-        <button id="hgame-model-upload-button" class="character-create-button" type="button" aria-label="上传模型" hidden>
-          <span aria-hidden="true">＋</span>
-        </button>
-        <input id="hgame-model-upload" type="file" accept=".glb" hidden>
-      </div>
-      <div class="hgame-filter-row">
-        <label class="hgame-field hgame-field-full"><span>分类</span>
-          <select id="hgame-model-pack-filter">
-            <option value="all">全部</option>
-          </select>
-        </label>
-      </div>
-      <nav id="hgame-model-list" class="hgame-asset-list" aria-label="选择模型"></nav>
-    </aside>
-    <section class="hgame-stage-panel" aria-label="模型预览">
-      <div class="hgame-stage-header">
-        <div class="hgame-stage-title-group">
-          <h2 id="hgame-model-title">模型</h2>
-          <a id="hgame-model-download" class="asset-model-filename" hidden download></a>
-        </div>
-        <div class="hgame-stage-actions">
-          <div class="character-mode-tabs" role="tablist" aria-label="模型视图">
-            <button type="button" class="character-mode-tab hgame-model-tab" role="tab" data-hgame-model-view="3d" aria-selected="true" tabindex="0">3D</button>
-            <button type="button" class="character-mode-tab hgame-model-tab" role="tab" data-hgame-model-view="uv" aria-selected="false" tabindex="-1">UV</button>
-          </div>
-          <button id="hgame-model-delete-button" type="button" class="hgame-danger-button" hidden>删除</button>
-        </div>
-      </div>
-      <div class="hgame-viewport">
-        <div id="hgame-model-empty" class="hgame-empty" hidden>暂无模型</div>
-        <div id="hgame-model-stage" class="hgame-stage-canvas"></div>
-        <canvas id="hgame-model-uv-canvas" class="hgame-uv-canvas" width="960" height="600" hidden></canvas>
-      </div>
-      <div class="hgame-controls">
-        <div class="hgame-control-group">
-          <div class="hgame-control-group" id="hgame-model-param-controls" hidden></div>
-          <div class="hgame-control-group" id="hgame-model-uv-controls" hidden>
-            <label class="hgame-field"><span>网格</span><select id="hgame-model-uv-mesh"></select></label>
-          </div>
-          <label class="hgame-check"><input id="hgame-model-wireframe" type="checkbox"><span>线框</span></label>
-          <label class="hgame-check"><input id="hgame-model-grid" type="checkbox" checked><span>网格</span></label>
-          <label class="hgame-check"><input id="hgame-model-bloom" type="checkbox" checked><span>辉光</span></label>
-        </div>
-        <span id="hgame-model-status" class="hgame-status-text" role="status" aria-live="polite"></span>
-      </div>
-    </section>
-  </main>
-
-  <main id="animations-view" class="workspace-layout hgame-layout" aria-label="HGame 3D 动画库" hidden>
-    <aside class="workspace-sidebar hgame-sidebar" aria-label="动画列表">
-      <div class="asset-sidebar-tools">
-        <label class="character-search" for="hgame-anim-search">
-          <span aria-hidden="true">⌕</span>
-          <input id="hgame-anim-search" type="search" placeholder="搜索动作" autocomplete="off">
-        </label>
-        <button id="hgame-anim-add-button" class="character-create-button" type="button" aria-label="上传动画 GLB" title="上传动画 GLB">
-          <span aria-hidden="true">＋</span>
-        </button>
-        <input id="hgame-anim-glb-upload" type="file" accept=".glb,model/gltf-binary" hidden>
-      </div>
-      <div class="hgame-filter-row">
-        <label class="hgame-field hgame-field-full"><span>筛选</span>
-          <select id="hgame-anim-pack-filter">
-            <option value="all">全部</option>
-          </select>
-        </label>
-      </div>
-      <nav id="hgame-anim-list" class="hgame-asset-list" aria-label="选择动作"></nav>
-    </aside>
-    <section class="hgame-stage-panel" aria-label="动画预览">
-      <div class="hgame-stage-header">
-        <div class="hgame-stage-title-group">
-          <h2 id="hgame-anim-title">动画</h2>
-        </div>
-        <div class="hgame-stage-actions">
-          <button id="hgame-anim-character-dialog-button" type="button" class="asset-model-action">角色</button>
-          <button id="hgame-anim-delete-button" type="button" class="hgame-danger-button" hidden>删除</button>
-        </div>
-      </div>
-      <div id="hgame-anim-3d-pane" class="hgame-subpane">
-        <div class="hgame-viewport">
-          <div id="hgame-anim-3d-empty" class="hgame-empty">暂无动画</div>
-          <div id="hgame-anim-3d-stage" class="hgame-stage-canvas" hidden></div>
-        </div>
-        <div class="hgame-controls">
-          <div class="hgame-control-group">
-            <button id="hgame-anim-play-button" type="button" class="asset-model-action">暂停</button>
-            <label class="hgame-field"><span>倍速</span>
-              <select id="hgame-anim-speed">
-                <option value="0.25">0.25x</option>
-                <option value="0.5">0.5x</option>
-                <option value="1" selected>1.0x</option>
-                <option value="1.5">1.5x</option>
-                <option value="2">2.0x</option>
-              </select>
-            </label>
-          </div>
-          <div class="hgame-audio-seek-row">
-            <input id="hgame-anim-scrub" type="range" min="0" max="1" step="0.005" value="0" aria-label="动画进度">
-          </div>
-          <span id="hgame-anim-3d-status" class="hgame-status-text" role="status" aria-live="polite"></span>
-        </div>
-      </div>
-    </section>
-    <dialog id="hgame-character-picker-dialog" class="character-create-dialog hgame-picker-dialog" aria-labelledby="hgame-character-dialog-title">
-      <div class="hgame-picker-shell">
-        <div class="hgame-picker-header">
-          <h2 id="hgame-character-dialog-title">选择角色</h2>
-          <button id="hgame-char-dialog-close" type="button" class="hgame-picker-close" aria-label="关闭">×</button>
-        </div>
-        <div class="hgame-picker-filters">
-          <label class="character-search" for="hgame-char-dialog-search">
-            <span aria-hidden="true">⌕</span>
-            <input id="hgame-char-dialog-search" type="search" placeholder="搜索角色" autocomplete="off">
-          </label>
-          <label class="hgame-field"><span>资源包</span>
-            <select id="hgame-char-dialog-pack">
-              <option value="all">全部</option>
-            </select>
-          </label>
-        </div>
-        <div id="hgame-char-dialog-list" class="hgame-picker-grid" role="listbox" aria-label="选择角色"></div>
-      </div>
-    </dialog>
-  </main>
-
-  <main id="vfx-view" class="workspace-layout hgame-layout" aria-label="特效资源库" hidden>
-    <aside class="workspace-sidebar hgame-sidebar" aria-label="特效列表">
-      <div class="asset-sidebar-tools">
-        <label class="character-search" for="hgame-vfx-search">
-          <span aria-hidden="true">⌕</span>
-          <input id="hgame-vfx-search" type="search" placeholder="搜索特效" autocomplete="off">
-        </label>
-      </div>
-      <div class="hgame-filter-row hgame-filter-stack">
-        <label class="hgame-field hgame-field-full"><span>特效包</span>
-          <select id="hgame-vfx-bundle-filter" data-keep-single="true"></select>
-        </label>
-        <label class="hgame-field hgame-field-full"><span>分类</span>
-          <select id="hgame-vfx-type-filter" data-keep-single="true">
-            <option value="all">全部</option>
-          </select>
-        </label>
-      </div>
-      <nav id="hgame-vfx-list" class="hgame-asset-list" aria-label="选择特效"></nav>
-    </aside>
-    <section class="hgame-stage-panel" aria-label="特效预览">
-      <div class="hgame-stage-header">
-        <div class="hgame-stage-title-group">
-          <label class="hgame-switch" id="hgame-vfx-review-wrap" for="hgame-vfx-review-toggle" hidden>
-            <input id="hgame-vfx-review-toggle" type="checkbox" role="switch">
-            <span class="hgame-switch-track" aria-hidden="true"></span>
-            <span>审核通过</span>
-          </label>
-          <h2 id="hgame-vfx-title">特效</h2>
-          <a id="hgame-vfx-download" class="asset-model-filename" hidden download></a>
-        </div>
-        <div class="hgame-stage-actions">
-          <div id="hgame-vfx-mode-tabs" class="character-mode-tabs" role="tablist" aria-label="渲染模式" hidden>
-            <button type="button" class="character-mode-tab hgame-vfx-mode-tab" role="tab" data-hgame-vfx-mode="source" aria-selected="true" tabindex="0">源效果</button>
-            <button type="button" class="character-mode-tab hgame-vfx-mode-tab" role="tab" data-hgame-vfx-mode="hgame" aria-selected="false" tabindex="-1">运行时</button>
-          </div>
-          <button id="hgame-vfx-copy-code" type="button" class="asset-model-action" hidden>复制代码</button>
-        </div>
-      </div>
-      <div class="hgame-viewport">
-        <div id="hgame-vfx-empty" class="hgame-empty" hidden>暂无特效</div>
-        <div id="hgame-vfx-stage" class="hgame-stage-canvas"></div>
-      </div>
-      <div class="hgame-controls">
-        <div class="hgame-control-group">
-          <button id="hgame-vfx-play-button" type="button" class="asset-model-action">暂停</button>
-          <button id="hgame-vfx-replay-button" type="button" class="asset-model-action">重播</button>
-          <label class="hgame-field" id="hgame-vfx-speed-wrap"><span>倍速</span>
-            <select id="hgame-vfx-speed">
-              <option value="0.25">0.25x</option>
-              <option value="0.5">0.5x</option>
-              <option value="1" selected>1.0x</option>
-            </select>
-          </label>
-          <label class="hgame-field" id="hgame-vfx-variant-wrap" for="hgame-vfx-variant-select" hidden>
-            <span>变种</span>
-            <select id="hgame-vfx-variant-select" aria-label="切换变种"></select>
-          </label>
-        </div>
-        <span id="hgame-vfx-status" class="hgame-status-text" role="status" aria-live="polite"></span>
-        <div class="stage-popover-wrap">
-          <button type="button" class="asset-model-action stage-params-toggle" aria-expanded="false" aria-controls="hgame-vfx-params-popover" aria-label="特效参数">⚙</button>
-          <div id="hgame-vfx-params-popover" class="stage-params-popover" hidden>
-            <div class="stage-popover-group">
-              <span class="stage-popover-title">渲染</span>
-              <div class="stage-popover-grid">
-                <label class="hgame-field" id="hgame-vfx-quality-wrap"><span>画质</span>
-                  <select id="hgame-vfx-quality">
-                    <option value="high" selected>High</option>
-                    <option value="med">Med</option>
-                    <option value="low">Low</option>
-                  </select>
-                </label>
-                <label class="hgame-check" id="hgame-vfx-bloom-toggle-wrap"><input id="hgame-vfx-bloom-toggle" type="checkbox" checked><span>Bloom</span></label>
-                <label class="hgame-check" id="hgame-vfx-grid-toggle-wrap"><input id="hgame-vfx-grid-toggle" type="checkbox" checked><span>网格</span></label>
-                <label class="hgame-check"><input id="hgame-vfx-spin" type="checkbox"><span>旋转</span></label>
-              </div>
-            </div>
-            <div class="stage-popover-group" id="hgame-vfx-seq-group">
-              <span class="stage-popover-title">序列帧</span>
-              <div class="stage-popover-grid">
-                <label class="hgame-field" id="hgame-vfx-plane-mode-wrap" hidden><span>形态</span>
-                  <select id="hgame-vfx-plane-mode">
-                    <option value="auto">自动</option>
-                    <option value="billboard">相机</option>
-                    <option value="ground">地面</option>
-                    <option value="emitter">喷射</option>
-                  </select>
-                </label>
-                <label class="hgame-field" id="hgame-vfx-grid-wrap"><span>切分</span>
-                  <select id="hgame-vfx-grid">
-                    <option value="auto">自动</option>
-                    <option value="1x1">1×1</option>
-                    <option value="2x2">2×2</option>
-                    <option value="3x3">3×3</option>
-                    <option value="4x1">4×1</option>
-                    <option value="4x4">4×4</option>
-                    <option value="5x5">5×5</option>
-                    <option value="8x4">8×4</option>
-                    <option value="8x8">8×8</option>
-                  </select>
-                </label>
-                <label class="hgame-field" id="hgame-vfx-fps-wrap"><span>帧率</span><input id="hgame-vfx-fps" type="number" min="1" max="60" value="12"></label>
-                <label class="hgame-field" id="hgame-vfx-blend-wrap"><span>混合</span>
-                  <select id="hgame-vfx-blend">
-                    <option value="additive">发光</option>
-                    <option value="normal">透明</option>
-                  </select>
-                </label>
-                <label class="hgame-field"><span>色调</span><input id="hgame-vfx-color" type="color" value="#ffffff"></label>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-  </main>
-
-  <main id="materials-view" class="workspace-layout hgame-layout" aria-label="HGame PBR 材质库" hidden>
-    <aside class="workspace-sidebar hgame-sidebar" aria-label="材质列表">
-      <div class="asset-sidebar-tools">
-        <label class="character-search" for="hgame-material-search">
-          <span aria-hidden="true">⌕</span>
-          <input id="hgame-material-search" type="search" placeholder="搜索材质" autocomplete="off">
-        </label>
-      </div>
-      <div class="hgame-filter-row">
-        <label class="hgame-field hgame-field-full"><span>筛选</span>
-          <select id="hgame-material-source-filter">
-            <option value="all">全部</option>
-          </select>
-        </label>
-      </div>
-      <nav id="hgame-material-list" class="hgame-asset-list" aria-label="选择材质"></nav>
-    </aside>
-    <section class="hgame-stage-panel" aria-label="材质预览">
-      <div class="hgame-stage-header">
-        <div class="hgame-stage-title-group">
-          <h2 id="hgame-material-title">材质</h2>
-        </div>
-      </div>
-      <div class="hgame-viewport">
-        <div id="hgame-material-empty" class="hgame-empty" hidden>暂无材质</div>
-        <div id="hgame-material-stage" class="hgame-stage-canvas"></div>
-      </div>
-    </section>
-  </main>
-
-  <main id="decals-view" class="workspace-layout hgame-layout" aria-label="HGame PBR 贴花库" hidden>
-    <aside class="workspace-sidebar hgame-sidebar" aria-label="贴花列表">
-      <div class="asset-sidebar-tools">
-        <label class="character-search" for="hgame-decal-search">
-          <span aria-hidden="true">⌕</span>
-          <input id="hgame-decal-search" type="search" placeholder="搜索贴花" autocomplete="off">
-        </label>
-      </div>
-      <div class="hgame-filter-row">
-        <label class="hgame-field hgame-field-full"><span>筛选</span>
-          <select id="hgame-decal-pack-filter">
-            <option value="all">全部贴花</option>
-          </select>
-        </label>
-      </div>
-      <nav id="hgame-decal-list" class="hgame-asset-list" aria-label="选择贴花"></nav>
-    </aside>
-    <section class="hgame-stage-panel" aria-label="贴花预览">
-      <div class="hgame-stage-header">
-        <div class="hgame-stage-title-group">
-          <h2 id="hgame-decal-title">贴花</h2>
-        </div>
-        <div class="hgame-stage-actions">
-          <div class="character-mode-tabs" role="tablist" aria-label="显示模式">
-            <button type="button" class="character-mode-tab hgame-decal-mode-tab" role="tab" data-decal-mode="surface" aria-selected="true" tabindex="0">3D</button>
-            <button type="button" class="character-mode-tab hgame-decal-mode-tab" role="tab" data-decal-mode="flat" aria-selected="false" tabindex="-1">平面</button>
-          </div>
-        </div>
-      </div>
-      <div class="hgame-viewport">
-        <div id="hgame-decal-empty" class="hgame-empty" hidden>暂无贴花</div>
-        <div id="hgame-decal-stage" class="hgame-stage-canvas"></div>
-      </div>
-      <div class="hgame-controls" id="hgame-decal-controls">
-        <div class="hgame-control-group">
-          <label class="hgame-field" id="hgame-decal-tint-wrap"><span>染色</span><input id="hgame-decal-tint-amount" type="range" min="0" max="1" step="0.05" value="0.75"><output id="hgame-decal-tint-val">75%</output></label>
-        </div>
-      </div>
-    </section>
-  </main>
-
-  <main id="audio-view" class="workspace-layout hgame-layout" aria-label="HGame 音效" hidden>
+  <main id="audio-view" class="workspace-layout hgame-layout" aria-label="HGame 音效">
     <aside class="workspace-sidebar hgame-sidebar" aria-label="音效列表">
       <div class="asset-sidebar-tools">
         <label class="character-search" for="hgame-audio-search">

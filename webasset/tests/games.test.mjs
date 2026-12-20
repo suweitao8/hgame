@@ -33,12 +33,12 @@ async function runWithGames(callback) {
   }
 }
 
-test('games workspace is accessible beside the original character workspace', async () => {
+test('games workspace is accessible beside the audio workspace', async () => {
   await runWithGames(async base => {
     const page = await (await fetch(base)).text();
     assert.match(page, /id="assets-view"/);
     assert.match(page, /id="games-view"/);
-    assert.match(page, /data-workspace="characters"/);
+    assert.match(page, /data-workspace="audio"/);
     assert.match(page, /data-workspace="games"/);
     assert.match(page, /id="game-preview"[^>]*sandbox="[^"]*allow-scripts/);
     assert.doesNotMatch(page.match(/id="game-preview"[^>]*>/)?.[0] || '', /allow-same-origin/);

@@ -34,7 +34,7 @@ test('standalone website preserves the full character UI and its catalogued refe
   }] }));
   await withServer({ siteRoot: root, imageRoot, characterCatalog, gamesRoot: path.join(dir, 'games') }, async base => {
     const html = await (await fetch(base)).text();
-    assert.match(html, /角色资产/);
+    assert.match(html, /音效 · WebAsset/);
     assert.match(html, /id="character-list"/);
     assert.match(html, /data-mode="default"/);
     assert.match(html, /data-mode="humanoid"/);

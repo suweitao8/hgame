@@ -115,7 +115,7 @@ async function buildFixtureWebAsset(baseDir) {
   return wa;
 }
 
-test('lib-assets indexes, searches, and dependency-imports all 7 WebAsset types cleanly', async () => {
+test('lib-assets indexes, searches, and dependency-imports only audio types cleanly', async () => {
   const tmp = await mkdtemp(path.join(os.tmpdir(), 'hgame-lib-assets-'));
   try {
     const wa = await buildFixtureWebAsset(tmp);
@@ -130,22 +130,14 @@ test('lib-assets indexes, searches, and dependency-imports all 7 WebAsset types 
       sfx: 1,
       music: 1,
       stream: 1,
-      vfx: 1,
-      vfxPacks: 1,
-      model: 1,
-      modelGroups: 1,
-      material: 1,
-      character: 1,
-      characterRiggedLow: 1,
     });
 
     // Search works across English, Chinese, and type filters.
     assert.equal(searchLibrary(lib, 'sword', { type: 'sfx' }).results[0].id, 'sword_hit');
-    assert.equal(searchLibrary(lib, 'fire burst', { type: 'vfx' }).results[0].id, 'fire_pack/fire_burst');
-    assert.equal(searchLibrary(lib, '木箱', { type: 'model' }).results[0].id, 'prop_wooden_crate');
-    assert.equal(searchLibrary(lib, '猫骑士', { type: 'character' }).results[0].id, 'knight');
-
-    // Import each of the 7 asset types and verify all runtime dependencies are copied.
+    for (const type of ['model','material','vfx','character','animation','decal']) {
+      assert.equal(searchLibrary(lib, '', { type }).results.length, 0);
+      await assert.rejects(importAssetToGame(lib, type, 'test', { gameDir }), /Unsupported asset type/);
+    }
     const sfxRes = await importAssetToGame(lib, 'sfx', 'sword_hit', { gameDir, maxVariants: 2 });
     assert.equal(sfxRes.files.length, 2);
     assert.match(sfxRes.snippet, /audio\.registerCue\('sword_hit'/);
@@ -157,34 +149,14 @@ test('lib-assets indexes, searches, and dependency-imports all 7 WebAsset types 
     const streamRes = await importAssetToGame(lib, 'stream', 'env_rain_loop', { gameDir });
     assert.equal(streamRes.files.length, 1);
 
-    const vfxRes = await importAssetToGame(lib, 'vfx', 'fire_burst', { gameDir });
-    assert.equal(vfxRes.files.length, 4); // recipe + atlas.png + atlas.json + custom mesh ring_wave.glb
-    assert.equal(existsSync(path.join(gameDir, 'assets', 'vfx', 'fire_pack', 'fire_burst.vfx.json')), true);
-    assert.equal(existsSync(path.join(gameDir, 'assets', 'vfx', 'fire_pack', 'atlas.png')), true);
-    assert.equal(existsSync(path.join(gameDir, 'assets', 'vfx', 'fire_pack', 'atlas.json')), true);
-    assert.equal(existsSync(path.join(gameDir, 'assets', 'vfx', 'fire_pack', 'meshes', 'ring_wave.glb')), true);
-
-    const modelRes = await importAssetToGame(lib, 'model', 'prop_wooden_crate', { gameDir });
-    assert.equal(existsSync(path.join(gameDir, 'assets', 'models', 'prop_wooden_crate.glb')), true);
-    assert.equal(modelRes.files.length, 1);
-
-    const matRes = await importAssetToGame(lib, 'material', 'stone_moss', { gameDir });
-    assert.equal(matRes.files.length, 2);
-    assert.ok(matRes.maps.color && matRes.maps.normal_rm);
-
-    const charRes = await importAssetToGame(lib, 'character', 'knight', { gameDir });
-    assert.equal(charRes.files.length, 2); // low + sibling lod1
-    assert.equal(existsSync(path.join(gameDir, 'assets', 'characters', 'knight', 'knight_low.glb')), true);
-    assert.equal(existsSync(path.join(gameDir, 'assets', 'characters', 'knight', 'low-knight_lod1.glb')), true);
-
     // CLI invocation supports --webasset-dir, stats, search, and dry-run use --json.
     const cliStats = spawnSync(process.execPath, [cliScript, 'stats', '--webasset-dir', wa, '--json'], { encoding: 'utf8' });
     assert.equal(cliStats.status, 0, cliStats.stderr);
-    assert.equal(JSON.parse(cliStats.stdout).counts.vfx, 1);
+    assert.equal(JSON.parse(cliStats.stdout).counts.vfx, undefined);
 
     const cliDry = spawnSync(
       process.execPath,
-      [cliScript, 'use', 'vfx', 'fire_pack/fire_burst', '--webasset-dir', wa, '--game', path.join(tmp, 'dry-target'), '--dry-run', '--json'],
+      [cliScript, 'use', 'sfx', 'sword_hit', '--webasset-dir', wa, '--game', path.join(tmp, 'dry-target'), '--dry-run', '--json'],
       { encoding: 'utf8' },
     );
     assert.equal(cliDry.status, 0, cliDry.stderr);

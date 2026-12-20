@@ -1,12 +1,8 @@
-# WebAsset · 独立角色资产库
+# WebAsset · 音频库
 
-原 GameHub 的「角色」Tab 已迁移到独立项目 `<WEBASSET_DIR>`。
+在 HGame 根目录运行 `npm run webasset`，打开 [音效](http://127.0.0.1:4174/) 或 [音乐](http://127.0.0.1:4174/#music)。游戏预览独立保留。
 
-## 运行
-
-直接双击 `start.bat`（首次启动自动安装依赖），或者在本目录先运行 `npm install`，再运行 `npm start`（Node.js 22.12+）。
-
-访问 **http://127.0.0.1:4174/**。仅监听本机 `127.0.0.1`，不依赖 GameHub 的 4173 服务，也不需要 Vite。
+共享库命令 `npm run lib -- stats`、`search` 和 `use` 仅处理 sfx、music 和 stream。示例为 `npm run lib -- search sword --type sfx`。模型、动画、特效、材质和贴花统一在 UnityAsset 与 Anim58 查找。常规数据库同步和查询只处理音频目录，完整备份继续保留历史文件。已导入项目的素材不受影响。
 
 ### 游戏工作区
 

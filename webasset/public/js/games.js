@@ -5,11 +5,6 @@ import { createSidebarSquareCard } from './hgame-shared.js';
 const WORKSPACE_VIEWS = {
   characters: document.querySelector('#assets-view'),
   games: document.querySelector('#games-view'),
-  models: document.querySelector('#models-view'),
-  animations: document.querySelector('#animations-view'),
-  vfx: document.querySelector('#vfx-view'),
-  materials: document.querySelector('#materials-view'),
-  decals: document.querySelector('#decals-view'),
   audio: document.querySelector('#audio-view'),
   music: document.querySelector('#music-view'),
   tests: document.querySelector('#tests-view'),
@@ -43,11 +38,14 @@ function activeGame() {
 
 function workspaceFromHash() {
   const slug = location.hash.replace(/^#/, '');
-  return Object.hasOwn(WORKSPACE_VIEWS, slug) ? slug : 'characters';
+  return Object.hasOwn(WORKSPACE_VIEWS, slug) ? slug : 'audio';
 }
 
 function setWorkspace(name) {
-  const resolved = Object.hasOwn(WORKSPACE_VIEWS, name) ? name : 'characters';
+  const resolved = Object.hasOwn(WORKSPACE_VIEWS, name) ? name : 'audio';
+  // Existing bookmarks for standalone tools remain usable without loading them in the audio library.
+  if (resolved === 'characters') void import('./site.js');
+  if (resolved === 'tests') void import('./hgame-tests.js');
   const showGames = resolved === 'games';
   for (const [key, element] of Object.entries(WORKSPACE_VIEWS)) {
     if (element) element.hidden = key !== resolved;
@@ -70,7 +68,7 @@ function setWorkspace(name) {
 navButtons.forEach((button, index) => {
   button.addEventListener('click', () => {
     const workspace = button.dataset.workspace;
-    history.replaceState(null, '', workspace === 'characters' ? location.pathname + location.search : '#' + workspace);
+    history.replaceState(null, '', workspace === 'audio' ? location.pathname + location.search : '#' + workspace);
     setWorkspace(workspace);
   });
   button.addEventListener('keydown', event => {
