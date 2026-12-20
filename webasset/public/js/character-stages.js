@@ -30,6 +30,15 @@ export async function mergeLibrary(records) {
   return [...byId.values()].sort((a,b) => Number(!!b.packFiles) - Number(!!a.packFiles));
 }
 
+const fileLabel = f => f.caption || f.version + ' · ' + f.name;
+
+export function frontImage(character) {
+  const images = (character.packFiles || []).filter(f => f.stage === 'design' && !f.continuation &&
+    designStage(f) === 'selected' && ['webp','png','jpg','jpeg'].includes(f.ext));
+  const saved = recall('version.' + character.id + '.design.selected');
+  return (images.find(f => fileLabel(f) === saved) || images.find(f => f.primary) || images[0])?.url;
+}
+
 export function clearStage() {
   stopSequence?.();
   stopSequence = null;
@@ -59,9 +68,7 @@ export function showStep(character, step, showPane, showModel, requestedDesign) 
   let design;
   if (step === 'design') {
     const available = new Set(staged.map(designStage));
-    if (!character.readonly) {
-      available.add('settings');
-    }
+    available.add('settings');
     const key = 'design.' + character.id;
     design = defaultDesign(available, requestedDesign || recall(key));
     remember(key, design);
@@ -69,7 +76,6 @@ export function showStep(character, step, showPane, showModel, requestedDesign) 
     staged = staged.filter(f => designStage(f) === design);
     for (const tab of tabs.querySelectorAll('[data-asset-stage]')) {
       const id = tab.dataset.assetStage;
-      tab.hidden = id === 'settings' && !available.has(id);
       tab.classList.toggle('populated', available.has(id));
       tab.setAttribute('aria-selected', String(id === design));
       tab.tabIndex = id === design ? 0 : -1;
@@ -92,7 +98,7 @@ export function showStep(character, step, showPane, showModel, requestedDesign) 
   };
   staged.sort((a,b) => priority(a) - priority(b));
   for (const f of staged) {
-    const label = f.caption || f.version + ' · ' + f.name;
+    const label = fileLabel(f);
     options.push([label, () => {
       if (f.ext === 'glb') return showModel('low', f);
       showPane('files');

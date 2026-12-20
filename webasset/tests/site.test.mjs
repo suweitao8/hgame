@@ -48,6 +48,9 @@ test('standalone website shows streamlined character production stages without g
     assert.match(html, /data-asset-stage="selected"[^>]*>正面全身</);
     assert.match(html, /data-asset-stage="settings"/);
     assert.match(html, /id="asset-settings"/);
+    assert.deepEqual([...html.matchAll(/data-asset-stage="(.*?)"/g)].map(m => m[1]), ['settings','casting','selected','views']);
+    assert.ok(html.indexOf('id="asset-character-title"') > html.indexOf('id="asset-settings-pane"'));
+    assert.match(html, /id="profile-front"/);
     const styles = await (await fetch(base + '/css/site.css')).text();
     assert.match(styles, /\.assets-stage-shell\s*\{[^}]*display:\s*flex;/);
     for (const mode of ['high','low','uv']) assert.match(html, new RegExp('class="asset-model-tab character-mode-tab"[^>]*data-model-view="'+mode+'"'));

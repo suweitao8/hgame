@@ -1,7 +1,7 @@
 import { addProjects, categoriesReady, projectReady, projectKey, setProject } from './projects.js';
 import { recall, remember } from './library-state.mjs';
 import { classify, counts, matching } from './character-filter.mjs';
-import { clearStage, mergeLibrary, showStep } from './character-stages.js';
+import { clearStage, mergeLibrary, showStep, frontImage } from './character-stages.js';
 import { CharacterModelViewer } from './model-viewer.js';
 import { createSidebarSquareCard } from './hgame-shared.js';
 
@@ -236,6 +236,34 @@ async function loadCharacters() {
   }
 }
 
+function renderProfileFront(character) {
+  const panel = document.querySelector('#profile-front');
+  const picture = panel.querySelector('img');
+  const caption = panel.querySelector('figcaption');
+  const url = frontImage(character);
+  picture.hidden = !url;
+  caption.hidden = !!url;
+  picture.onerror = () => {
+    picture.hidden = true;
+    caption.hidden = false;
+  };
+  if (url) picture.src = url;
+  else picture.removeAttribute('src');
+}
+
+document.querySelector('#stage-version').addEventListener('change', () => {
+  if (!document.querySelector('[data-asset-stage="selected"][aria-selected="true"]') ||
+      document.querySelector('#design-tabs').hidden) return;
+  queueMicrotask(() => {
+    const character = characters.find(item => item.id === activeCharacterId);
+    if (!character) return;
+    renderProfileFront(character);
+    const scroll = characterList.scrollTop;
+    renderCharacterList();
+    characterList.scrollTop = scroll;
+  });
+});
+
 function renderCharacterList() {
   remember(projectKey('character.search'), characterSearchInput.value);
   characterList.replaceChildren();
@@ -251,8 +279,9 @@ function renderCharacterList() {
   }
 
   for (const character of filteredCharacters) {
-    const thumbUrl = character.avatarUrl || character.assets?.[0]?.url || character.generatedAssets?.[0]?.url || '';
-    const { button } = createSidebarSquareCard({
+    const front = frontImage(character);
+    const thumbUrl = front || character.avatarUrl || character.assets?.[0]?.url || character.generatedAssets?.[0]?.url || '';
+    const { button, imgEl } = createSidebarSquareCard({
       name: character.name,
       thumbUrl,
       badge: character.name.slice(0, 2),
@@ -260,6 +289,13 @@ function renderCharacterList() {
       className: 'asset-character-item',
       onClick: () => selectCharacter(character.id),
     });
+    if (front && imgEl) {
+      imgEl.classList.add('upper-body');
+      imgEl.addEventListener('load', () => {
+        // Fit the top half of the full-length image into the square portrait.
+        imgEl.style.transform = 'scale(' + Math.max(1, 2 * imgEl.naturalWidth / imgEl.naturalHeight) + ')';
+      });
+    }
     button.dataset.character = character.id;
     characterList.append(button);
   }
@@ -362,7 +398,7 @@ function closeCharacterRename() {
 
 function openCharacterRename() {
   const character = characters.find(item => item.id === activeCharacterId);
-  if (!character || !characterRenameForm || !characterRenameInput) return;
+  if (!character || character.readonly || !characterRenameForm || !characterRenameInput) return;
   if (assetCharacterTitle) assetCharacterTitle.hidden = true;
   if (characterRenameButton) characterRenameButton.hidden = true;
   characterRenameForm.hidden = false;
@@ -471,7 +507,9 @@ function selectCharacter(characterId) {
     button.setAttribute('aria-current', String(button.dataset.character === character.id));
   }
 
+  renderProfileFront(character);
   if (character.readonly) {
+    assetSettings.replaceChildren();
     openStep(step || (character.packFiles.some(f => f.stage === 'design') ? 'design' : 'bake'));
     return;
   }

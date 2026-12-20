@@ -19,3 +19,9 @@ test('keep the selected design tab, otherwise open the first documented step', (
   assert.equal(defaultDesign(new Set(['gallery']), ''), 'casting');
   assert.equal(defaultDesign(new Set(), ''), 'casting');
 });
+
+test('profile opens first while deliberate stage choices survive reload', () => {
+  const available = new Set(['casting','selected','views','settings']);
+  assert.equal(defaultDesign(available), 'settings');
+  assert.equal(defaultDesign(available, 'selected'), 'selected');
+});

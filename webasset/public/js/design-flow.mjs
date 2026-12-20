@@ -7,5 +7,5 @@ export function designStage(file) {
 
 export function defaultDesign(available, saved) {
   if (['casting','selected','views'].includes(saved) || (saved === 'settings' && available.has(saved))) return saved;
-  return ['casting','selected','views'].find(key => available.has(key)) || 'casting';
+  return ['settings','casting','selected','views'].find(key => available.has(key)) || 'casting';
 }

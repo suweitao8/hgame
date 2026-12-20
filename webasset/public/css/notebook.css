@@ -236,3 +236,50 @@ body button:active:not(:disabled) { translate:0 1px; box-shadow:none }
 @container (max-width:650px) {
   #asset-settings .asset-setting-card { grid-template-columns:minmax(0,1fr); gap:12px; padding:14px }
 }
+
+.production-bar {
+  display:flex; align-items:center; flex-wrap:wrap; gap:6px 12px;
+  padding-bottom:8px; border-bottom:1px solid var(--line);
+}
+.production-bar .character-steps { min-width:0; max-width:100%; border:none; padding:2px 4px 5px 2px; margin-right:auto }
+.production-bar .character-steps button { padding-inline:12px }
+.production-bar #asset-model-status { margin:0 0 0 auto }
+.production-bar #stage-version { flex:1 1 150px; max-width:265px; min-width:0 }
+.production-bar #design-note { overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
+#asset-settings-pane {
+  display:grid; grid-template-columns:minmax(210px,32%) minmax(0,1fr);
+  gap:22px; align-items:start; max-width:none; height:100%; container-type:normal;
+}
+#profile-front {
+  display:grid; place-items:center; margin:0; height:100%; min-height:260px;
+  grid-template:minmax(0,1fr) / minmax(0,1fr); overflow:hidden;
+  border:var(--stroke); border-radius:14px; color:var(--muted); font-size:14px;
+  background:radial-gradient(#bbc9ce 1px,transparent 1.25px) 0 0/16px 16px,#eaf0f2;
+}
+#profile-front img { width:100%; height:100%; object-fit:contain }
+.sidebar-card-thumb img.upper-body { object-position:50% 0; transform-origin:50% 0 }
+.asset-settings-section { container-type:inline-size }
+.profile-identity { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin:6px 0 17px }
+.profile-identity h2 { margin:0; color:var(--ink); font-size:23px; overflow-wrap:anywhere }
+.profile-identity #character-category-label { font-size:14px; color:var(--muted) }
+.profile-identity #character-rename-input, .profile-identity .character-rename-form button {
+  background:white; color:var(--ink); border:var(--stroke); padding:6px; font-size:14px; min-width:0;
+}
+.profile-identity .character-rename-form .character-rename-save { background:var(--mint) }
+@media(max-width:760px) {
+  .production-bar .character-steps button { padding-inline:6px }
+  #asset-settings-pane { grid-template-columns:1fr; gap:12px; height:auto }
+  #profile-front { height:320px; min-height:0 }
+  #profile-front:has(img[hidden]) { height:56px }
+  .profile-identity { margin:0 0 10px }
+}
+@media(max-width:760px) {
+  #asset-settings-pane { grid-template-columns: minmax(92px,33%) minmax(0,1fr); align-items:center }
+  #asset-settings-pane .asset-settings-section { display:contents }
+  #asset-settings-pane #asset-settings { grid-column:1/-1 }
+  #asset-settings-pane #profile-front { height:auto; aspect-ratio:1/2; width:100%; max-height:240px }
+  #asset-settings-pane #profile-front:has(img[hidden]) { aspect-ratio:auto; height:96px; text-align:center }
+  #asset-settings-pane #asset-settings .asset-setting-card { grid-template-columns:minmax(0,1fr); padding:12px; gap:10px }
+  .profile-identity { margin:0; min-width:0 }
+  .profile-identity .asset-voice-badge { max-width:100%; white-space:normal }
+}

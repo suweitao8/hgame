@@ -59,22 +59,7 @@
     </aside>
 
     <section class="assets-stage-shell" aria-label="角色工作台">
-      <div class="hgame-stage-header">
-        <div class="hgame-stage-title-group">
-          <h2 id="asset-character-title">角色</h2>
-          <span id="character-category-label"></span>
-          <button id="character-rename-button" class="character-rename-button" type="button" aria-label="改名" title="改名" hidden>✎</button>
-          <button id="asset-character-voice-badge" class="asset-voice-badge" type="button" title="Google Flow 音色（点击配置）" hidden></button>
-          <form id="character-rename-form" class="character-rename-form" hidden>
-            <input id="character-rename-input" name="name" type="text" maxlength="64" required autocomplete="off" aria-label="角色名称">
-            <button type="submit" class="character-rename-save" aria-label="保存名称" title="保存">✓</button>
-            <button type="button" class="character-rename-cancel" aria-label="取消改名" title="取消">✕</button>
-          </form>
-        </div>
-        <span id="asset-model-status" role="status" aria-live="polite"></span>
-        <span id="design-note" hidden></span>
-        <select id="stage-version" aria-label="阶段文件与版本" hidden></select>
-      </div>
+      <div class="production-bar">
       <nav class="character-steps" aria-label="角色制作阶段">
         <button type="button" data-step="design">设定</button>
         <button type="button" data-step="high">高模</button>
@@ -83,11 +68,15 @@
         <button type="button" data-step="bake">序列帧</button>
         <button type="button" data-step="delivery">交付</button>
       </nav>
+        <span id="asset-model-status" role="status" aria-live="polite"></span>
+        <span id="design-note" hidden></span>
+        <select id="stage-version" aria-label="阶段文件与版本" hidden></select>
+      </div>
       <div id="design-tabs" class="character-steps" role="tablist" aria-label="设定阶段" hidden>
+        <button class="asset-stage-tab" data-asset-stage="settings" role="tab">资料</button>
         <button class="asset-stage-tab" data-asset-stage="casting" role="tab">四列正面全身稿</button>
         <button class="asset-stage-tab" data-asset-stage="selected" role="tab">正面全身</button>
         <button class="asset-stage-tab" data-asset-stage="views" role="tab">三视图</button>
-        <button class="asset-stage-tab" data-asset-stage="settings" role="tab">资料</button>
       </div>
       <div id="asset-stage-body" class="assets-stage-body" data-asset-tab="models">
         <section id="stage-files" hidden></section>
@@ -120,7 +109,22 @@
         </section>
 
         <div id="asset-settings-pane" hidden>
+          <figure id="profile-front">
+            <img hidden alt="正面全身">
+            <figcaption>暂无正面全身图</figcaption>
+          </figure>
           <section class="asset-settings-section" aria-label="角色资料">
+        <div class="profile-identity">
+          <h2 id="asset-character-title">角色</h2>
+          <span id="character-category-label"></span>
+          <button id="character-rename-button" class="character-rename-button" type="button" aria-label="改名" title="改名" hidden>✎</button>
+          <button id="asset-character-voice-badge" class="asset-voice-badge" type="button" title="Google Flow 音色（点击配置）" hidden></button>
+          <form id="character-rename-form" class="character-rename-form" hidden>
+            <input id="character-rename-input" name="name" type="text" maxlength="64" required autocomplete="off" aria-label="角色名称">
+            <button type="submit" class="character-rename-save" aria-label="保存名称" title="保存">✓</button>
+            <button type="button" class="character-rename-cancel" aria-label="取消改名" title="取消">✕</button>
+          </form>
+        </div>
             <div id="asset-settings" class="asset-settings-grid"></div>
           </section>
         </div>
