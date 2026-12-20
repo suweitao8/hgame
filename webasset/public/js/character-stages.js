@@ -2,7 +2,7 @@ import { sharedReady, projectKey } from './projects.js';
 import { previewFiles, stageModels, embeddedMotion } from './character-filter.mjs';
 import { createPlayback } from './action-playback.mjs';
 import { showSequence } from './sequence-player.js';
-import { designStage, defaultDesign } from './design-flow.mjs';
+import { designStage, defaultDesign, displayFiles } from './design-flow.mjs';
 import { recall, remember } from './library-state.mjs';
 let stopSequence;
 const base = '/api/hgame/shared/';
@@ -22,7 +22,8 @@ export async function mergeLibrary(records) {
     const key = 'action.' + id;
     const playback = row.actions?.length ? createPlayback(row.actions, recall(key), v => remember(key,v)) : null;
     if (playback) playback.camera = row.actionCamera;
-    for (const f of [...row.files, ...(row.production || [])]) {
+    if (row.display?.avatar) character.headshotUrl = pathFor(row, row.display.avatar);
+    for (const f of displayFiles(row)) {
       const ext = f.name.split('.').pop().toLowerCase();
       const url = pathFor(row,f);
       const stage = f.stage || stageByFormat[ext];

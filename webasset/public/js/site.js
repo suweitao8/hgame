@@ -280,7 +280,7 @@ function renderCharacterList() {
 
   for (const character of filteredCharacters) {
     const front = frontImage(character);
-    const thumbUrl = front || character.avatarUrl || character.assets?.[0]?.url || character.generatedAssets?.[0]?.url || '';
+    const thumbUrl = character.headshotUrl || front || character.avatarUrl || character.assets?.[0]?.url || character.generatedAssets?.[0]?.url || '';
     const { button, imgEl } = createSidebarSquareCard({
       name: character.name,
       thumbUrl,
@@ -289,7 +289,7 @@ function renderCharacterList() {
       className: 'asset-character-item',
       onClick: () => selectCharacter(character.id),
     });
-    if (front && imgEl) {
+    if (!character.headshotUrl && front && imgEl) {
       imgEl.classList.add('upper-body');
       imgEl.addEventListener('load', () => {
         // Fit the top half of the full-length image into the square portrait.

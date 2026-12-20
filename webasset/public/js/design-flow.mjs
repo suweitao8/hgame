@@ -10,3 +10,10 @@ export function defaultDesign(available, saved) {
   if (['casting','selected','views'].includes(saved) || (saved === 'settings' && available.has(saved))) return saved;
   return ['settings','casting','selected','views'].find(key => available.has(key)) || 'casting';
 }
+
+// Presentation art never replaces production inputs in the asset manifest.
+export function displayFiles(row) {
+  const files = [...row.files, ...(row.production || [])];
+  const front = row.display?.front;
+  return front ? [front, ...files.filter(f => designStage(f) !== 'selected')] : files;
+}

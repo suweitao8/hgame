@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { designStage, defaultDesign } from '../public/js/design-flow.mjs';
+import { designStage, defaultDesign, displayFiles } from '../public/js/design-flow.mjs';
 
 test('only explicitly identified designs count as candidates, selection or views', () => {
   assert.equal(designStage({name:'sheet.png'}), 'gallery');
@@ -28,4 +28,15 @@ test('profile opens first while deliberate stage choices survive reload', () => 
 
 test('standalone approved front views need no invented casting column', () => {
   assert.equal(designStage({designStage:'front'}), 'selected');
+});
+
+test('display art replaces only the public front while production inputs stay intact', () => {
+  const old = {name:'old.png', designStage:'front'};
+  const views = {name:'sheet.png',designStage:'views'};
+  const model = {name:'raw.glb', stage:'high'};
+  const row = {files:[model],production:[old,views]};
+  assert.deepEqual(displayFiles(row),[model,old,views]);
+  row.display = {front:{name:'full.png',designStage:'front'},avatar:{name:'avatar.png'}};
+  assert.deepEqual(displayFiles(row),[row.display.front,model,views]);
+  assert.equal(row.production[0],old);
 });
