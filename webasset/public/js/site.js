@@ -31,7 +31,6 @@ const characterRenameCancelButton = characterRenameForm?.querySelector('.charact
 const assetModelSection = document.querySelector('#asset-model-section');
 const assetSettingsPane = document.querySelector('#asset-settings-pane');
 const assetModelTabs = [...document.querySelectorAll('.asset-model-tab')];
-const assetModelFilename = document.querySelector('#asset-model-filename');
 const assetModelEmpty = document.querySelector('#asset-model-empty');
 const assetModelUvSource = document.querySelector('#asset-model-uv-source');
 const assetModelUvSourceControls = document.querySelector('#asset-model-uv-source-controls');
@@ -147,14 +146,6 @@ function renderCharacterModels(character) {
   assetModelUvSource.value = selectedUvSource;
   assetModelUvSourceControls.hidden = mode !== 'uv' || availableUvSources.length < 2;
   const model = mode === 'uv' ? models[selectedUvSource] : models[mode];
-  assetModelFilename.textContent = model?.name || '';
-  assetModelFilename.hidden = !model;
-  if (model) {
-    assetModelFilename.href = model.url;
-    assetModelFilename.download = model.name;
-  } else {
-    assetModelFilename.removeAttribute('href');
-  }
   modelViewer.clear();
   assetModelEmpty.hidden = Boolean(model);
   if (!model) {

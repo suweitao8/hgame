@@ -19,7 +19,6 @@
 .character-steps button.populated {color:#edf2dd;background:#222b22}
 .character-steps button:hover {background:#344237}
 .character-steps button[aria-pressed=true] {background:var(--accent);color:#10170f;font-weight:bold}
-#stage-version {max-width:50%;padding:7px;border:1px solid var(--line);border-radius:7px;background:#182219;color:var(--text)}
 #stage-files:not([hidden]),.stage-media {display:grid;place-items:center;height:100%;min-height:0;min-width:0;color:#aab8a5;overflow:auto;grid-template: minmax(0,1fr) / minmax(0,1fr)}
 .stage-media {width:100%;background:#101410;border-radius:12px}
 .stage-media img,.stage-media video {max-width:100%;max-height:100%;object-fit:contain}
@@ -60,10 +59,8 @@
 .asset-model-heading .asset-model-meta,.sequence-tools {display:flex;align-items:center;gap:6px;pointer-events:auto;padding:5px;border-radius:9px;background:#101710ed;color:#ecf1e9;font-size:12px}
 .asset-model-heading .asset-model-meta:has(> :not([hidden])) {flex:0 1 auto}
 .asset-model-heading .asset-model-meta:not(:has(> :not([hidden]))) {display:none}
-#asset-model-section .asset-model-toolbar {pointer-events:auto;margin-left:auto}
 .asset-model-meta button,.asset-model-meta select,.sequence-tools button {border:1px solid #445344;background:#202c24;color:#e1ebd9;font:13px system-ui;padding:5px 10px;border-radius:6px;cursor:pointer}
 .asset-model-meta button[aria-pressed=true] {color:#162419;background:var(--accent)}
-#model-clip {max-width:210px}
 #model-time,.sequence-tools input {accent-color:var(--accent);width:124px;cursor:pointer}
 .stage-media.sequence {position:relative}
 .stage-media.sequence canvas {image-rendering:pixelated;cursor:zoom-in}

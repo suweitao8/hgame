@@ -38,7 +38,7 @@ body :is(button,a,input,select):focus-visible { outline:3px solid #1675bc; outli
 }
 .nav-tab:hover { color:var(--ink); background:#d6f4e8 }
 .nav-tab[aria-selected=true] { color:var(--ink); background:var(--yellow); border:var(--stroke); box-shadow:var(--lift); transform:rotate(-2deg) }
-.site-header #character-category, .hgame-field select, #stage-version, #prompt-list {
+.site-header #character-category, .hgame-field select, #stage-version, #model-clip, #prompt-list {
   color-scheme:light; color:var(--ink); background:white; border:1.5px solid var(--ink);
   padding:6px 9px; border-radius:8px; font-size:13px; cursor:pointer;
 }
@@ -239,13 +239,17 @@ body button:active:not(:disabled) { translate:0 1px; box-shadow:none }
 }
 
 .production-bar {
+  container-type:inline-size;
   display:flex; align-items:center; flex-wrap:wrap; gap:6px 12px;
   padding-bottom:8px; border-bottom:1px solid var(--line);
 }
 .production-bar .character-steps { min-width:0; max-width:100%; border:none; padding:2px 4px 5px 2px; margin-right:auto }
 .production-bar .character-steps button { padding-inline:12px }
 .production-bar #asset-model-status { margin:0 0 0 auto }
-.production-bar #stage-version { flex:1 1 150px; max-width:265px; min-width:0 }
+.production-bar :is(#stage-version, #model-clip) { order:6; margin-left:auto; flex:0 1 265px; min-width:0 }
+@container (max-width:840px) {
+  .production-bar:has(#model-clip:not([hidden])) #asset-model-status[title]:not([title=""]) { display:none }
+}
 .production-bar #design-note { overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
 #asset-settings-pane {
   display:grid; grid-template-columns:minmax(210px,32%) minmax(0,1fr);
