@@ -1,5 +1,5 @@
 import { sharedReady } from './projects.js';
-import { previewFiles } from './character-filter.mjs';
+import { previewFiles, stageModels, embeddedMotion } from './character-filter.mjs';
 import { createPlayback } from './action-playback.mjs';
 import { showSequence } from './sequence-player.js';
 import { designStage, defaultDesign } from './design-flow.mjs';
@@ -34,6 +34,9 @@ export async function mergeLibrary(records) {
       if (f.avatar || (!character.avatarUrl && character.readonly && f.size)) character.avatarUrl = url;
     }
   }
+  for (const character of byId.values()) {
+    if (character.packFiles) character.models = stageModels(character.models, character.packFiles);
+  }
   return [...byId.values()].sort((a,b) => Number(!!b.packFiles) - Number(!!a.packFiles));
 }
 
@@ -49,7 +52,6 @@ export function frontImage(character) {
 export function clearStage() {
   stopSequence?.();
   stopSequence = null;
-  panel.querySelector('video')?.pause();
   panel.replaceChildren();
 }
 
@@ -61,6 +63,8 @@ export function showStep(character, step, showPane, showModel, requestedDesign) 
   const files = previewFiles(character.packFiles || []);
   const hasDesign = character.assets?.length || character.generatedAssets?.length;
   const present = new Set(files.map(f => f.stage));
+  const embedded = embeddedMotion(character.models, files);
+  if (embedded) present.add('motion');
   if (hasDesign || !character.readonly) present.add('design');
   if (character.models?.high) present.add('high');
   if (character.models?.low) present.add('refine');
@@ -71,10 +75,16 @@ export function showStep(character, step, showPane, showModel, requestedDesign) 
   const tabs = document.querySelector('#design-tabs');
   tabs.hidden = step !== 'design';
   const options = [];
-  let staged = files.filter(f => f.stage === step && !f.continuation);
-  if (step === 'bake' && staged.some(f => f.sequenceUrl)) staged = staged.filter(f => f.sequenceUrl);
+  const picker = document.querySelector('#stage-version');
+  const note = document.querySelector('#design-note');
+  note.hidden = true;
+  picker.hidden = true;
+  picker.replaceChildren();
+  picker.onchange = null;
+  if (step === 'high') return showModel('high');
+  if (step === 'motion' && embedded) return showModel('motion', embedded);
+  let staged = files.filter(f => f.stage === step);
   const shared = staged.find(f => f.playback)?.playback;
-  if (shared && step === 'motion') staged = staged.filter(f => f.actionModel);
   if (shared && step === 'bake') staged = shared.actions.map(a => staged.find(f => f.actionId === a.id)).filter(Boolean);
   let design;
   if (step === 'design') {
@@ -93,57 +103,37 @@ export function showStep(character, step, showPane, showModel, requestedDesign) 
     }
     if (design === 'settings') options.push(['资料', () => showPane('settings')]);
   }
-  if (step === 'high' && character.models?.high) options.push(['原始高模', () => showModel('high')]);
   if (step === 'refine' && character.models?.low) options.push(['低模', () => showModel('low')], ['UV', () => showModel('uv')]);
   const priority = f => {
     if (f.primary || (f.sequenceUrl && !f.version.startsWith('旧版'))) return -2;
     if (f.sequenceUrl) return 0;
     if (step === 'bake' && f.version.startsWith('旧版')) return 3;
-    if (f.ext === 'zip') return 2;
     return 1;
   };
   if (!shared) staged.sort((a,b) => priority(a) - priority(b));
   for (const f of staged) {
     const label = shared?.actions.find(a => a.id === f.actionId)?.label || fileLabel(f);
     options.push([label, () => {
-      if (f.ext === 'glb') return showModel('low', f);
+      if (f.ext === 'glb') return showModel('motion', f);
       showPane('files');
       const content = document.createElement('div');
       content.className = 'stage-media';
       if (f.sequenceUrl) {
         f.playback?.select(f.actionId);
-        stopSequence = showSequence(content, f, files);
-      } else if (['png','webp','jpg','jpeg'].includes(f.ext)) {
+        stopSequence = showSequence(content, f, character.packFiles);
+      } else {
         const img = new Image();
         img.alt = label;
         img.src = f.url;
         img.onclick = () => content.classList.toggle('native-size');
         content.append(img);
-      } else if (f.ext === 'mp4') {
-        const video = document.createElement('video');
-        video.src = f.url;
-        video.controls = true;
-        video.loop = true;
-        video.playsInline = true;
-        video.preload = 'metadata';
-        const poster = staged.find(x => x.name === f.name.replace(/\.mp4$/i, '.png'));
-        if (poster) video.poster = poster.url;
-        content.append(video);
-      } else {
-        const link = document.createElement('a');
-        link.textContent = f.name;
-        link.download = f.name;
-        link.href = f.url;
-        content.append(link);
       }
       panel.append(content);
     }]);
   }
-  const picker = document.querySelector('#stage-version');
+  picker.setAttribute('aria-label', step === 'refine' ? '精修视图' : step === 'bake' ? '序列帧动作' : '版本');
   picker.replaceChildren(...options.map(([name],i) => new Option(name,String(i))));
   picker.hidden = options.length < 2;
-  const note = document.querySelector('#design-note');
-  note.hidden = true;
   const saved = recall(versionKey);
   const index = shared && step === 'bake' ? staged.findIndex(f => f.actionId === shared.current.id)
     : options.findIndex(([name]) => name === saved);
@@ -160,7 +150,7 @@ export function showStep(character, step, showPane, showModel, requestedDesign) 
   if (options.length) picker.onchange();
   else {
     showPane('files');
-    const empty = {casting:'暂无四列正面全身稿', selected:'暂无正面全身图', views:'暂无三视图'};
-    panel.textContent = step === 'motion' ? '暂无骨骼动画' : empty[design] || '暂无阶段产物';
+    const empty = {refine:'暂无精修模型', bake:'暂无序列帧', casting:'暂无四列正面全身稿', selected:'暂无正面全身图', views:'暂无三视图'};
+    panel.textContent = step === 'motion' ? '暂无骨骼动画' : empty[design || step] || '暂无阶段产物';
   }
 }

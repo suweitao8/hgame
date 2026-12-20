@@ -87,7 +87,7 @@ function openStep(step, design) {
   showStep(actor, step, selectAssetStage, (view, override) => {
     selectAssetStage('models');
     selectedModelView = view;
-    renderCharacterModels(override ? {models:{low: override}} : actor);
+    renderCharacterModels(override ? {models:{[view]: override}} : actor);
   }, design);
 }
 document.querySelectorAll('[data-step]').forEach(btn => btn.onclick = () => openStep(btn.dataset.step));

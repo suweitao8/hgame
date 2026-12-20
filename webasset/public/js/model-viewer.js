@@ -222,7 +222,7 @@ export class CharacterModelViewer {
     }
 
     const shared = this.shared;
-    const clips = shared ? matchedClips(shared.actions, this.gltf.parser.json.animations || [], this.gltf.animations)
+    const clips = mode !== 'motion' ? [] : shared ? matchedClips(shared.actions, this.gltf.parser.json.animations || [], this.gltf.animations)
       : this.gltf.animations;
     if (clips.length) {
       this.mixer = new THREE.AnimationMixer(this.gltf.scene);
@@ -315,7 +315,7 @@ export class CharacterModelViewer {
       this.status.textContent = '该模型没有 UV 坐标，无法显示展开图。';
       return;
     }
-    this.uvControls.hidden = false;
+    this.uvControls.hidden = this.uvMeshes.length < 2;
     this.uvMeshes.forEach((mesh, index) => {
       const option = document.createElement('option');
       option.value = String(index);

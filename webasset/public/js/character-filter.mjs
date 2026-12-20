@@ -1,6 +1,29 @@
-// Keep review media archived, but never offer it in the skeletal viewer.
+// Resolve production models once. Catalog entries are fallbacks, not extra versions.
+export function stageModels(catalog, files) {
+  const models = {...catalog};
+  for (const [stage, slot] of [['high','high'], ['refine','low']]) {
+    const candidates = files.filter(f => f.stage === stage && f.ext === 'glb' && !f.continuation);
+    const model = candidates.find(f => f.primary) || candidates[0];
+    if (model) models[slot] = model;
+  }
+  return models;
+}
+
+// Older catalog characters store the clip inside the low model.
+export function embeddedMotion(models, files) {
+  if (files.some(f => f.stage === 'motion') || models?.low?.stage === 'refine') return null;
+  return models?.low || null;
+}
+
 export function previewFiles(files) {
-  return files.filter(f => !['rig', 'motion'].includes(f.stage) || f.ext === 'glb');
+  const action = files.find(f => f.stage === 'motion' && f.ext === 'glb' && f.actionModel && f.playback);
+  const sequences = files.some(f => f.stage === 'bake' && f.sequenceUrl && !f.continuation);
+  return files.filter(f => {
+    if (f.continuation) return false;
+    if (f.stage === 'motion' || f.stage === 'rig') return action ? f === action : f.ext === 'glb';
+    if (f.stage === 'bake' && sequences) return !!f.sequenceUrl;
+    return ['design','bake'].includes(f.stage) && ['webp','png','jpg','jpeg'].includes(f.ext);
+  });
 }
 
 export function classify(rows, categories) {
