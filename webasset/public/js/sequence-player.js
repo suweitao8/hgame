@@ -25,6 +25,10 @@ export function showSequence(container, file, sources) {
     if (abort.signal.aborted) return;
     const {width,height,frames} = frameLayout(meta,pages,file.previewBounds);
     const timing = frameTiming(frames.length, meta.times);
+    const shared = file.playback;
+    if (shared && (shared.current.id !== file.actionId || shared.current.fps !== meta.fps ||
+      shared.current.times.length !== frames.length ||
+      shared.current.times.some((v,i) => v !== (meta.times?.[i] ?? 1)))) throw Error('动作与帧表不一致');
     const canvas = document.createElement('canvas');
     canvas.width = width;
     canvas.height = height;
@@ -46,7 +50,8 @@ export function showSequence(container, file, sources) {
     image.onclick = () => container.classList.toggle('native-size');
     tools.append(play,seek,counter,sheet);
     container.replaceChildren(canvas,image,tools);
-    let playing = true, elapsed = 0, last = performance.now(), current = -1, zoom = Infinity;
+    let playing = shared?.playing ?? true, elapsed = 0, last = performance.now(), current = -1, zoom = Infinity;
+    play.textContent = playing ? '暂停' : '播放';
     const fit = () => {
       const scale = Math.min((container.clientWidth-12)/width,(container.clientHeight-12)/height);
       canvas.style.cursor = zoom === 1 ? 'zoom-in' : 'zoom-out';
@@ -68,16 +73,23 @@ export function showSequence(container, file, sources) {
     };
     const tick = now => {
       if (playing && !document.hidden && container.clientHeight && image.hidden) {
-        elapsed += Math.max(0,now-last)*meta.fps/1000;
-        draw(timing.indexAt(elapsed));
+        const dt = Math.max(0,now-last)/1000;
+        if (shared) shared.advance(dt);
+        else elapsed += dt*meta.fps;
+        draw(shared?.frame ?? timing.indexAt(elapsed));
       }
       last = now;
       raf = requestAnimationFrame(tick);
     };
-    play.onclick = () => { playing = !playing; play.textContent = playing ? '暂停' : '播放'; };
+    play.onclick = () => {
+      playing = !playing;
+      if (shared) shared.playing = playing;
+      play.textContent = playing ? '暂停' : '播放';
+    };
     seek.oninput = () => {
       if (playing) play.click();
       elapsed = timing.starts[seek.valueAsNumber];
+      shared?.seek(seek.valueAsNumber);
       draw(seek.valueAsNumber);
     };
     sheet.onclick = () => {
@@ -88,7 +100,7 @@ export function showSequence(container, file, sources) {
       sheet.textContent = image.hidden ? '图集' : '动画';
     };
     fit();
-    draw(0);
+    draw(shared?.frame ?? 0);
     raf = requestAnimationFrame(tick);
   }
   container.classList.add('sequence');

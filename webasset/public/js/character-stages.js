@@ -1,5 +1,6 @@
 import { sharedReady } from './projects.js';
 import { previewFiles } from './character-filter.mjs';
+import { createPlayback } from './action-playback.mjs';
 import { showSequence } from './sequence-player.js';
 import { designStage, defaultDesign } from './design-flow.mjs';
 import { recall, remember } from './library-state.mjs';
@@ -18,6 +19,9 @@ export async function mergeLibrary(records) {
     const character = byId.get(id) || { id, name:row.name, readonly:true, assets:[], generatedAssets:[], models:{} };
     byId.set(id, character);
     character.packFiles ??= [];
+    const key = 'action.' + id;
+    const playback = row.actions?.length ? createPlayback(row.actions, recall(key), v => remember(key,v)) : null;
+    if (playback) playback.camera = row.actionCamera;
     for (const f of [...row.files, ...(row.production || [])]) {
       const ext = f.name.split('.').pop().toLowerCase();
       const url = pathFor(row,f);
@@ -25,6 +29,7 @@ export async function mergeLibrary(records) {
       if (!stage || stage === 'delivery') continue;
       const sequenceUrl = f.sequence ? pathFor(row, {path:f.sequence}) : null;
       character.packFiles.push({ ...f, url, ext, packId:row.id, sequenceUrl, previewBounds:row.previewBounds,
+        playback: f.actionId || f.actionModel ? playback : null,
         stage:stage === 'rig' ? 'motion' : stage, version:f.version || row.id });
       if (f.avatar || (!character.avatarUrl && character.readonly && f.size)) character.avatarUrl = url;
     }
@@ -68,6 +73,9 @@ export function showStep(character, step, showPane, showModel, requestedDesign) 
   const options = [];
   let staged = files.filter(f => f.stage === step && !f.continuation);
   if (step === 'bake' && staged.some(f => f.sequenceUrl)) staged = staged.filter(f => f.sequenceUrl);
+  const shared = staged.find(f => f.playback)?.playback;
+  if (shared && step === 'motion') staged = staged.filter(f => f.actionModel);
+  if (shared && step === 'bake') staged = shared.actions.map(a => staged.find(f => f.actionId === a.id)).filter(Boolean);
   let design;
   if (step === 'design') {
     const available = new Set(staged.map(designStage));
@@ -94,15 +102,16 @@ export function showStep(character, step, showPane, showModel, requestedDesign) 
     if (f.ext === 'zip') return 2;
     return 1;
   };
-  staged.sort((a,b) => priority(a) - priority(b));
+  if (!shared) staged.sort((a,b) => priority(a) - priority(b));
   for (const f of staged) {
-    const label = fileLabel(f);
+    const label = shared?.actions.find(a => a.id === f.actionId)?.label || fileLabel(f);
     options.push([label, () => {
       if (f.ext === 'glb') return showModel('low', f);
       showPane('files');
       const content = document.createElement('div');
       content.className = 'stage-media';
       if (f.sequenceUrl) {
+        f.playback?.select(f.actionId);
         stopSequence = showSequence(content, f, files);
       } else if (['png','webp','jpg','jpeg'].includes(f.ext)) {
         const img = new Image();
@@ -136,7 +145,8 @@ export function showStep(character, step, showPane, showModel, requestedDesign) 
   const note = document.querySelector('#design-note');
   note.hidden = true;
   const saved = recall(versionKey);
-  const index = options.findIndex(([name]) => name === saved);
+  const index = shared && step === 'bake' ? staged.findIndex(f => f.actionId === shared.current.id)
+    : options.findIndex(([name]) => name === saved);
   if (index >= 0) picker.selectedIndex = index;
   picker.onchange = () => {
     remember(versionKey, options[picker.selectedIndex]?.[0]);

@@ -1,4 +1,5 @@
 import { meshStats, previewIndex } from './preview-data.mjs';
+import { matchedClips } from './action-playback.mjs';
 import { remember, recall } from './library-state.mjs';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -21,6 +22,10 @@ export class CharacterModelViewer {
   }
 
   clear() {
+    this.shared = null;
+    this.counter?.remove();
+    this.counter = null;
+    this.seek.max = 1000;
     this.version += 1;
     for (const control of [this.clip, this.seek, this.bones, this.wire]) {
       control.hidden = true;
@@ -75,7 +80,7 @@ export class CharacterModelViewer {
     this.status.title = '';
   }
 
-  async open(url, mode) {
+  async open(url, mode, playback) {
     this.clear();
     if (!url) return;
     const currentVersion = this.version;
@@ -95,6 +100,7 @@ export class CharacterModelViewer {
       return;
     }
     this.gltf = gltf;
+    this.shared = playback;
     this.clipKey = 'clip.' + url;
     if (mode === 'uv') {
       this.showUV();
@@ -103,7 +109,7 @@ export class CharacterModelViewer {
     try {
       this.show3D(mode);
     } catch (error) {
-      this.status.textContent = '无法显示 3D 模型：当前浏览器可能未启用 WebGL。';
+      this.status.textContent = error.message?.startsWith('骨骼动作') ? error.message : '无法显示 3D 模型：当前浏览器可能未启用 WebGL。';
       console.error('3D renderer unavailable:', error);
     }
   }
@@ -131,11 +137,22 @@ export class CharacterModelViewer {
     gridHelper.position.set(center.x, groundY, center.z);
     scene.add(gridHelper);
     this.gridHelper = gridHelper;
-    const camera = new THREE.PerspectiveCamera(40, 1, Math.max(size / 10000, 0.001), size * 100);
+    const framing = this.shared?.camera;
+    const camera = framing ? new THREE.OrthographicCamera(-1,1,1,-1,.001,size*100)
+      : new THREE.PerspectiveCamera(40, 1, Math.max(size / 10000, 0.001), size * 100);
     const span = bounds.getSize(new THREE.Vector3());
     const aspect = this.stage.clientWidth / Math.max(1,this.stage.clientHeight);
     const distance = 1.85 * Math.max(span.y, Math.hypot(span.x,span.z)/Math.max(.5,aspect), size*.55);
-    camera.position.copy(center).addScaledVector(new THREE.Vector3(.66,.22,1).normalize(), distance);
+    const direction = new THREE.Vector3(.66,.22,1).normalize();
+    if (framing) {
+      const {yaw,pixelsPerUnit,bounds:[l,t,r,b]} = framing;
+      direction.set(-Math.sin(yaw),0,Math.cos(yaw));
+      this.right = new THREE.Vector3(Math.cos(yaw),0,Math.sin(yaw)).divideScalar(pixelsPerUnit);
+      center.copy(this.right).multiplyScalar((l+r)/2);
+      center.y = -(t+b)/(2*pixelsPerUnit);
+      gridHelper.position.y = 0;
+    }
+    camera.position.copy(center).addScaledVector(direction, distance);
     const renderer = new THREE.WebGLRenderer({ alpha: false, antialias: true, powerPreference: 'default' });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -156,6 +173,14 @@ export class CharacterModelViewer {
       const height = Math.max(1, this.stage.clientHeight);
       renderer.setSize(width, height, false);
       camera.aspect = width / height;
+      if (framing) {
+        const [l,t,r,b] = framing.bounds;
+        const half = Math.max(b-t,(r-l)/camera.aspect)*.53/framing.pixelsPerUnit;
+        camera.top = half;
+        camera.bottom = -half;
+        camera.right = half*camera.aspect;
+        camera.left = -camera.right;
+      }
       camera.updateProjectionMatrix();
     };
     resize();
@@ -196,25 +221,40 @@ export class CharacterModelViewer {
       toggle(this.bones, on => { this.helper.visible = on; });
     }
 
-    const clips = this.gltf.animations;
+    const shared = this.shared;
+    const clips = shared ? matchedClips(shared.actions, this.gltf.parser.json.animations || [], this.gltf.animations)
+      : this.gltf.animations;
     if (clips.length) {
       this.mixer = new THREE.AnimationMixer(this.gltf.scene);
-      this.clip.replaceChildren(...clips.map((clip,i) => new Option(clip.name || '动作 ' + (i+1), String(i))));
+      this.clip.replaceChildren(...clips.map((clip,i) => new Option(shared?.actions[i].label || clip.name || '动作 ' + (i+1), String(i))));
       this.clip.hidden = clips.length < 2;
       this.seek.hidden = this.runButton.hidden = this.runButton.disabled = false;
-      this.clip.selectedIndex = previewIndex(clips, recall(this.clipKey));
+      this.clip.selectedIndex = shared ? shared.actions.findIndex(a => a.id === shared.current.id) : previewIndex(clips, recall(this.clipKey));
+      if (shared) {
+        this.counter = document.createElement('output');
+        this.seek.after(this.counter);
+      }
       this.clip.onchange = () => {
         const clip = clips[this.clip.selectedIndex];
-        remember(this.clipKey, clip.name);
+        if (shared) shared.select(shared.actions[this.clip.selectedIndex].id);
+        else remember(this.clipKey, clip.name);
         this.mixer.stopAllAction();
         this.runAction = this.mixer.clipAction(clip).reset().play();
-        this.playing = true;
-        this.runButton.textContent = '暂停';
+        this.playing = shared?.playing ?? true;
+        this.runButton.textContent = this.playing ? '暂停' : '播放';
+        if (shared) {
+          this.seek.max = shared.current.times.length - 1;
+          return this.displayFrame();
+        }
         this.seek.value = 0;
         this.mixer.update(0);
       };
       this.seek.oninput = () => {
         if (this.playing) this.toggleRun();
+        if (shared) {
+          shared.seek(this.seek.valueAsNumber);
+          return this.displayFrame();
+        }
         this.runAction.time = this.runAction.getClip().duration * this.seek.valueAsNumber / 1000;
         this.mixer.update(0);
       };
@@ -223,10 +263,13 @@ export class CharacterModelViewer {
     const clock = new THREE.Clock();
     const tick = () => {
       this.animationFrame = requestAnimationFrame(tick);
-      const dt = Math.min(clock.getDelta(), 0.1);
+      const dt = clock.getDelta();
       if (!document.hidden && this.inView) {
-        if (this.playing) {
-          this.mixer.update(dt);
+        if (this.playing && shared) {
+          shared.advance(dt);
+          if (this.seek.valueAsNumber !== shared.frame) this.displayFrame();
+        } else if (this.playing) {
+          this.mixer.update(Math.min(dt,.1));
           this.seek.value = 1000 * this.runAction.time / (this.runAction.getClip().duration || 1);
         }
         controls.update();
@@ -234,6 +277,16 @@ export class CharacterModelViewer {
       }
     };
     tick();
+  }
+
+  displayFrame() {
+    const { current, frame } = this.shared;
+    if (this.shared.camera) this.gltf.scene.position.copy(this.right).multiplyScalar(current.travel?.[frame] || 0);
+    this.seek.value = frame;
+    this.counter.textContent = (frame+1) + ' / ' + current.times.length;
+    // Sample inside the hold to avoid float32 rounding at key boundaries.
+    this.runAction.time = (current.starts[frame] + current.times[frame]/2)/current.fps;
+    this.mixer.update(0);
   }
 
   updateStats(meshes) {
@@ -245,6 +298,7 @@ export class CharacterModelViewer {
   toggleRun() {
     if (!this.runAction) return;
     this.playing = !this.playing;
+    if (this.shared) this.shared.playing = this.playing;
     this.runAction.paused = !this.playing;
     this.runButton.textContent = this.playing ? '暂停' : '播放';
   }

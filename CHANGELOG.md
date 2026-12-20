@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- WebAsset pairs skeletal and sprite previews by action ID and frame timing, preserving the action and paused frame across tabs.
+
 - WebAsset character animation previews now open only rig and motion GLBs. Archived review videos and stills no longer appear in the picker or reopen on refresh.
 
 - Added Studio scoring, local per-gate regression history, and a reusable iteration guide for generated projects. Engine size checks now include Three and the combined 3D payload.

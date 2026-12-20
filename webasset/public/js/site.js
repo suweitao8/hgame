@@ -163,7 +163,7 @@ function renderCharacterModels(character) {
       : `暂无${mode === 'high' ? '高模' : '低模'}`;
     return;
   }
-  void modelViewer.open(model.url, mode);
+  void modelViewer.open(model.url, mode, model.playback);
 }
 
 function sortCharactersForDisplay(list) {
