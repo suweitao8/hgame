@@ -479,7 +479,8 @@ function selectCharacter(characterId) {
 
   activeCharacterId = character.id;
   remember('character.id', character.id);
-  const saved = recall('step.' + character.id);
+  const last = recall('step.' + character.id);
+  const saved = last === 'rig' ? 'motion' : last;
   const step = [...document.querySelectorAll('[data-step]')].find(btn => btn.dataset.step === saved)?.dataset.step;
   categoryLabel.textContent = character.category;
   closeCharacterRename();

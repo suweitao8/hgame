@@ -1,0 +1,99 @@
+import { frameLayout } from './preview-data.mjs';
+
+function button(text) {
+  const el = document.createElement('button');
+  el.type = 'button';
+  el.textContent = text;
+  return el;
+}
+
+export function showSequence(container, file, sources) {
+  const abort = new AbortController();
+  let raf = 0;
+  async function load() {
+    const response = await fetch(file.sequenceUrl, {signal:abort.signal});
+    if (!response.ok) throw Error('帧表读取失败');
+    const meta = await response.json();
+    const pages = await Promise.all((meta.pages || [file.name]).map(async name => {
+      const asset = sources.find(f => f.packId === file.packId && f.name === name);
+      if (!asset) throw Error('缺少图集 ' + name);
+      const img = new Image();
+      img.src = asset.url;
+      await img.decode();
+      return img;
+    }));
+    if (abort.signal.aborted) return;
+    const {width,height,frames} = frameLayout(meta,pages,file.previewBounds);
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    canvas.setAttribute('aria-label',file.version);
+    const ctx = canvas.getContext('2d');
+    ctx.imageSmoothingEnabled = false;
+    const tools = document.createElement('div');
+    tools.className = 'sequence-tools';
+    const play = button('暂停'), sheet = button('图集');
+    const seek = document.createElement('input');
+    seek.type = 'range';
+    seek.min = 0;
+    seek.max = frames.length-1;
+    seek.setAttribute('aria-label','序列帧进度');
+    const counter = document.createElement('output');
+    const image = new Image();
+    image.hidden = true;
+    image.alt = file.name;
+    image.onclick = () => container.classList.toggle('native-size');
+    tools.append(play,seek,counter,sheet);
+    container.replaceChildren(canvas,image,tools);
+    let playing = true, elapsed = 0, last = performance.now(), current = -1, zoom = Infinity;
+    const fit = () => {
+      const scale = Math.min((container.clientWidth-12)/width,(container.clientHeight-48)/height);
+      canvas.style.cursor = zoom === 1 ? 'zoom-in' : 'zoom-out';
+      canvas.style.width = width * Math.max(.1,Math.min(zoom,scale)) + 'px';
+    };
+    const observer = new ResizeObserver(fit);
+    observer.observe(container);
+    abort.signal.addEventListener('abort', () => observer.disconnect());
+    canvas.onclick = () => { zoom = zoom === 1 ? Infinity : 1; fit(); };
+    const draw = i => {
+      if (current === i) return;
+      current = i;
+      const {page,rect:[u,v,w,h],x,y} = frames[i];
+      ctx.clearRect(0,0,width,height);
+      ctx.drawImage(pages[page],u,v,w,h,x,y,w,h);
+      if (image.src !== pages[page].src) image.src = pages[page].src;
+      seek.value = i;
+      counter.textContent = (i+1) + ' / ' + frames.length;
+    };
+    const tick = now => {
+      if (playing && !document.hidden && container.clientHeight && image.hidden) {
+        elapsed += Math.max(0,now-last)*meta.fps/1000;
+        draw(Math.floor(elapsed)%frames.length);
+      }
+      last = now;
+      raf = requestAnimationFrame(tick);
+    };
+    play.onclick = () => { playing = !playing; play.textContent = playing ? '暂停' : '播放'; };
+    seek.oninput = () => {
+      if (playing) play.click();
+      elapsed = seek.valueAsNumber;
+      draw(elapsed);
+    };
+    sheet.onclick = () => {
+      image.hidden = !image.hidden;
+      canvas.hidden = !image.hidden;
+      play.hidden = !image.hidden;
+      container.classList.remove('native-size');
+      sheet.textContent = image.hidden ? '图集' : '动画';
+    };
+    fit();
+    draw(0);
+    raf = requestAnimationFrame(tick);
+  }
+  container.classList.add('sequence');
+  container.textContent = '正在读取帧表…';
+  load().catch(error => {
+    if (!abort.signal.aborted) container.textContent = '无法播放序列帧 · ' + error.message;
+  });
+  return () => { abort.abort(); cancelAnimationFrame(raf); };
+}

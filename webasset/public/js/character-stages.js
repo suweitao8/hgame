@@ -1,5 +1,7 @@
+import { showSequence } from './sequence-player.js';
 import { designStage, defaultDesign } from './design-flow.mjs';
 import { recall, remember } from './library-state.mjs';
+let stopSequence;
 const base = '/api/hgame/shared/';
 const panel = document.querySelector('#stage-files');
 const steps = [...document.querySelectorAll('[data-step]')];
@@ -18,7 +20,10 @@ export async function mergeLibrary(records) {
     for (const f of [...row.files, ...(row.production || [])]) {
       const ext = f.name.split('.').pop().toLowerCase();
       const url = pathFor(row,f);
-      character.packFiles.push({ ...f, url, ext, stage:f.stage || stageByFormat[ext] || 'delivery', version:f.version || row.id });
+      const stage = f.stage || stageByFormat[ext] || 'delivery';
+      const sequenceUrl = f.sequence ? pathFor(row, {path:f.sequence}) : null;
+      character.packFiles.push({ ...f, url, ext, packId:row.id, sequenceUrl, previewBounds:row.previewBounds,
+        stage:stage === 'rig' ? 'motion' : stage, version:f.version || row.id });
       if (f.avatar || (!character.avatarUrl && character.readonly && f.size)) character.avatarUrl = url;
     }
   }
@@ -26,10 +31,13 @@ export async function mergeLibrary(records) {
 }
 
 export function showStep(character, step, showPane, showModel, requestedDesign) {
+  stopSequence?.();
+  stopSequence = null;
   panel.querySelector('video')?.pause();
   panel.replaceChildren();
   remember('step.' + character.id, step);
-  let versionKey = 'version.' + character.id + '.' + step;
+  const prefix = ['motion','bake'].includes(step) ? 'playback.' : 'version.';
+  let versionKey = prefix + character.id + '.' + step;
   const files = character.packFiles || [];
   const hasDesign = character.assets?.length || character.generatedAssets?.length;
   const present = new Set(files.map(f => f.stage));
@@ -43,7 +51,7 @@ export function showStep(character, step, showPane, showModel, requestedDesign) 
   const tabs = document.querySelector('#design-tabs');
   tabs.hidden = step !== 'design';
   const options = [];
-  let staged = files.filter(f => f.stage === step);
+  let staged = files.filter(f => f.stage === step && !f.continuation);
   let design;
   if (step === 'design') {
     const available = new Set(staged.map(designStage));
@@ -68,7 +76,13 @@ export function showStep(character, step, showPane, showModel, requestedDesign) 
   }
   if (step === 'high' && character.models?.high) options.push(['原始高模', () => showModel('high')]);
   if (step === 'refine' && character.models?.low) options.push(['低模', () => showModel('low')], ['UV', () => showModel('uv')]);
+  if (step === 'motion' && character.models?.low && !staged.some(f => f.ext === 'glb')) {
+    options.push(['模型动作', () => showModel('low')]);
+  }
   const priority = f => {
+    if (f.primary || (f.sequenceUrl && !f.version.startsWith('旧版'))) return -2;
+    if (step === 'motion' && f.ext === 'glb') return -1;
+    if (f.sequenceUrl) return 0;
     if (step === 'motion' && f.ext === 'mp4') return 0;
     if (step === 'bake' && f.version.startsWith('旧版')) return 3;
     if (f.ext === 'zip') return 2;
@@ -82,7 +96,9 @@ export function showStep(character, step, showPane, showModel, requestedDesign) 
       showPane('files');
       const content = document.createElement('div');
       content.className = 'stage-media';
-      if (['png','webp','jpg','jpeg'].includes(f.ext)) {
+      if (f.sequenceUrl) {
+        stopSequence = showSequence(content, f, files);
+      } else if (['png','webp','jpg','jpeg'].includes(f.ext)) {
         const img = new Image();
         img.alt = label;
         img.src = f.url;
@@ -118,6 +134,8 @@ export function showStep(character, step, showPane, showModel, requestedDesign) 
   if (index >= 0) picker.selectedIndex = index;
   picker.onchange = () => {
     remember(versionKey, options[picker.selectedIndex]?.[0]);
+    stopSequence?.();
+    stopSequence = null;
     panel.querySelector('video')?.pause();
     panel.replaceChildren();
     if (design && picker.hidden && staged[0]?.caption) {

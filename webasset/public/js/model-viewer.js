@@ -1,3 +1,5 @@
+import { meshStats, previewIndex } from './preview-data.mjs';
+import { remember, recall } from './library-state.mjs';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -8,6 +10,10 @@ import { hideSecondaryLodNodes } from './hgame-shared.js';
 export class CharacterModelViewer {
   constructor({ stage, uvCanvas, uvSelect, uvControls, runButton, status }) {
     Object.assign(this, { stage, uvCanvas, uvSelect, uvControls, runButton, status });
+    this.clip = document.querySelector('#model-clip');
+    this.seek = document.querySelector('#model-time');
+    this.bones = document.querySelector('#model-bones');
+    this.wire = document.querySelector('#model-wire');
     this.version = 0;
     this.animationFrame = 0;
     this.uvSelect.addEventListener('change', () => this.drawUV());
@@ -16,6 +22,14 @@ export class CharacterModelViewer {
 
   clear() {
     this.version += 1;
+    for (const control of [this.clip, this.seek, this.bones, this.wire]) {
+      control.hidden = true;
+      control.onchange = control.oninput = control.onclick = null;
+    }
+    this.clip.replaceChildren();
+    this.helper?.dispose();
+    this.helper = null;
+    this.mixer?.stopAllAction();
     if (this.animationFrame) cancelAnimationFrame(this.animationFrame);
     this.animationFrame = 0;
     this.resizeObserver?.disconnect();
@@ -58,6 +72,7 @@ export class CharacterModelViewer {
     this.gltf = null;
     this.uvMeshes = [];
     this.status.textContent = '';
+    this.status.title = '';
   }
 
   async open(url, mode) {
@@ -80,6 +95,7 @@ export class CharacterModelViewer {
       return;
     }
     this.gltf = gltf;
+    this.clipKey = 'clip.' + url;
     if (mode === 'uv') {
       this.showUV();
       return;
@@ -116,7 +132,10 @@ export class CharacterModelViewer {
     scene.add(gridHelper);
     this.gridHelper = gridHelper;
     const camera = new THREE.PerspectiveCamera(40, 1, Math.max(size / 10000, 0.001), size * 100);
-    camera.position.copy(center).add(new THREE.Vector3(size * 0.9, size * 0.4, size * 1.25));
+    const span = bounds.getSize(new THREE.Vector3());
+    const aspect = this.stage.clientWidth / Math.max(1,this.stage.clientHeight);
+    const distance = 1.85 * Math.max(span.y, Math.hypot(span.x,span.z)/Math.max(.5,aspect), size*.55);
+    camera.position.copy(center).addScaledVector(new THREE.Vector3(.66,.22,1).normalize(), distance);
     const renderer = new THREE.WebGLRenderer({ alpha: false, antialias: true, powerPreference: 'default' });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -151,41 +170,76 @@ export class CharacterModelViewer {
     }
 
     const meshes = [];
-    this.gltf.scene.traverse(node => { if (node.isMesh) meshes.push(node); });
-    const triangles = meshes.reduce((total, mesh) => {
-      const geometry = mesh.geometry;
-      return total + Math.floor((geometry.index?.count || geometry.attributes.position?.count || 0) / 3);
-    }, 0);
-    this.status.textContent = `${triangles.toLocaleString()} 三角面`;
+    this.gltf.scene.traverseVisible(node => { if (node.isMesh) meshes.push(node); });
+    this.updateStats(meshes);
+    const toggle = (button, apply) => {
+      button.hidden = false;
+      button.setAttribute('aria-pressed', 'false');
+      button.onclick = () => {
+        const on = button.getAttribute('aria-pressed') !== 'true';
+        button.setAttribute('aria-pressed', String(on));
+        apply(on);
+      };
+    };
+    toggle(this.wire, on => {
+      for (const mesh of meshes) {
+        for (const material of [mesh.material].flat()) material.wireframe = on;
+      }
+    });
+    if (meshes.some(mesh => mesh.skeleton?.bones.length)) {
+      this.helper = new THREE.SkeletonHelper(this.gltf.scene);
+      this.helper.visible = false;
+      this.helper.renderOrder = 1000;
+      this.helper.material.depthTest = false;
+      this.helper.material.depthWrite = false;
+      scene.add(this.helper);
+      toggle(this.bones, on => { this.helper.visible = on; });
+    }
 
-    if (mode === 'low') {
-      const clips = this.gltf.animations;
-      const preview = clips.find(clip => /run|跑步|奔跑/i.test(clip.name))
-        || clips.find(clip => /walk|行走|步行/i.test(clip.name))
-        || clips.find(clip => /idle|待机/i.test(clip.name))
-        || clips[0];
-      if (preview) {
-        this.mixer = new THREE.AnimationMixer(this.gltf.scene);
-        this.runAction = this.mixer.clipAction(preview);
-        this.runButton.hidden = false;
-        this.runButton.disabled = false;
-        this.runAction.play();
+    const clips = this.gltf.animations;
+    if (clips.length) {
+      this.mixer = new THREE.AnimationMixer(this.gltf.scene);
+      this.clip.replaceChildren(...clips.map((clip,i) => new Option(clip.name || '动作 ' + (i+1), String(i))));
+      this.clip.hidden = clips.length < 2;
+      this.seek.hidden = this.runButton.hidden = this.runButton.disabled = false;
+      this.clip.selectedIndex = previewIndex(clips, recall(this.clipKey));
+      this.clip.onchange = () => {
+        const clip = clips[this.clip.selectedIndex];
+        remember(this.clipKey, clip.name);
+        this.mixer.stopAllAction();
+        this.runAction = this.mixer.clipAction(clip).reset().play();
         this.playing = true;
         this.runButton.textContent = '暂停';
-        if (preview.name) this.status.textContent += ` · ${preview.name}`;
-      }
+        this.seek.value = 0;
+        this.mixer.update(0);
+      };
+      this.seek.oninput = () => {
+        if (this.playing) this.toggleRun();
+        this.runAction.time = this.runAction.getClip().duration * this.seek.valueAsNumber / 1000;
+        this.mixer.update(0);
+      };
+      this.clip.onchange();
     }
     const clock = new THREE.Clock();
     const tick = () => {
       this.animationFrame = requestAnimationFrame(tick);
       const dt = Math.min(clock.getDelta(), 0.1);
       if (!document.hidden && this.inView) {
-        if (this.playing) this.mixer?.update(dt);
+        if (this.playing) {
+          this.mixer.update(dt);
+          this.seek.value = 1000 * this.runAction.time / (this.runAction.getClip().duration || 1);
+        }
         controls.update();
         renderer.render(scene, camera);
       }
     };
     tick();
+  }
+
+  updateStats(meshes) {
+    const {vertices, triangles} = meshStats(meshes);
+    this.status.textContent = vertices.toLocaleString() + ' 顶点 · ' + triangles.toLocaleString() + ' 三角面';
+    this.status.title = 'GLB 顶点数包含 UV 和法线拆点';
   }
 
   toggleRun() {
@@ -271,8 +325,6 @@ export class CharacterModelViewer {
     context.strokeStyle = '#9eb794';
     context.lineWidth = 2;
     context.strokeRect(x, y, boxSize, boxSize);
-    this.status.textContent = this.uvMeshes.length > 1 && mesh.name
-      ? `${mesh.name} · ${Math.floor(max / 3).toLocaleString()} 三角面`
-      : `${Math.floor(max / 3).toLocaleString()} 三角面`;
+    this.updateStats([mesh]);
   }
 }
