@@ -1,4 +1,4 @@
-import { frameLayout } from './preview-data.mjs';
+import { frameLayout, frameTiming } from './preview-data.mjs';
 
 function button(text) {
   const el = document.createElement('button');
@@ -24,6 +24,7 @@ export function showSequence(container, file, sources) {
     }));
     if (abort.signal.aborted) return;
     const {width,height,frames} = frameLayout(meta,pages,file.previewBounds);
+    const timing = frameTiming(frames.length, meta.times);
     const canvas = document.createElement('canvas');
     canvas.width = width;
     canvas.height = height;
@@ -68,7 +69,7 @@ export function showSequence(container, file, sources) {
     const tick = now => {
       if (playing && !document.hidden && container.clientHeight && image.hidden) {
         elapsed += Math.max(0,now-last)*meta.fps/1000;
-        draw(Math.floor(elapsed)%frames.length);
+        draw(timing.indexAt(elapsed));
       }
       last = now;
       raf = requestAnimationFrame(tick);
@@ -76,8 +77,8 @@ export function showSequence(container, file, sources) {
     play.onclick = () => { playing = !playing; play.textContent = playing ? '暂停' : '播放'; };
     seek.oninput = () => {
       if (playing) play.click();
-      elapsed = seek.valueAsNumber;
-      draw(elapsed);
+      elapsed = timing.starts[seek.valueAsNumber];
+      draw(seek.valueAsNumber);
     };
     sheet.onclick = () => {
       image.hidden = !image.hidden;

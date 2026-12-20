@@ -16,7 +16,7 @@
 
 共享包在本机 hgame-assets-cn/raw/shared/ 下。index.json 为数组，单条含 type（character 或 scene）、id、name、project 和 files。目录按 type/id/文件名放置。每个文件记 name、sha256，预览图另记 size 为宽高数组，左右片依次排列。新版本用新 ID，文件名限英文数字、下划线、点、连字符。保留授权说明、原稿、配套数据和未验证项。共享目录不入 Git。Universal Sound FX 的独立 WAV、Unity 元数据与 manifest.json 位于 raw/universal-sound-fx/，不依赖原 Unity 工程。音乐、长音轨和短音效通过 music、stream 和 sfx 检索。
 
-角色包使用 characterId 关联稳定档案 ID。没有源档的角色也可只登记包，后续按 ID 归并。files 内用 stage 指明 design、high、refine、rig、motion、bake 或 delivery。production 数组可记录仅供查阅的文件，path 为 shared 内相对路径，version 为显示版本。场景左右片按 files 顺序横拼。
+角色包使用 characterId 关联稳定档案 ID。没有源档的角色也可只登记包，后续按 ID 归并。files 内用 stage 指明 design、high、refine、rig、motion、bake 或 delivery。production 数组可记录仅供查阅的文件，path 为 shared 内相对路径，version 为显示版本。场景左右片按 files 顺序横拼。已有独立正面全身稿标 designStage=front，四列选稿才用 selected + column。序列帧表可用 times 数组按帧记录持续 tick 数，fps 此时为每秒 tick 数。
 
 ## 功能
 

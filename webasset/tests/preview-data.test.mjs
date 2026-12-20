@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { frameLayout, meshStats, previewIndex } from '../public/js/preview-data.mjs';
+import { frameTiming, frameLayout, meshStats, previewIndex } from '../public/js/preview-data.mjs';
 
 test('frame layout keeps negative and fractional pivots, including root travel', () => {
   const data = {fps:12, frames:[
@@ -26,4 +26,12 @@ test('prefer a remembered clip then run and walk, handle static models', () => {
   assert.equal(previewIndex(clips,''),2);
   assert.equal(previewIndex(clips.slice(0,2),'removed'),1);
   assert.equal(previewIndex([],''),-1);
+});
+
+test('variable frame holds preserve scrubbing and loop boundaries', () => {
+  const t = frameTiming(3,[2,4,1]);
+  assert.deepEqual([0,1.9,2,5,6,7].map(t.indexAt), [0,0,1,1,2,0]);
+  assert.equal(t.starts[2],6);
+  assert.equal(frameTiming(3).indexAt(4),1);
+  assert.throws(() => frameTiming(3,[1,0,1]));
 });

@@ -25,3 +25,7 @@ test('profile opens first while deliberate stage choices survive reload', () => 
   assert.equal(defaultDesign(available), 'settings');
   assert.equal(defaultDesign(available, 'selected'), 'selected');
 });
+
+test('standalone approved front views need no invented casting column', () => {
+  assert.equal(designStage({designStage:'front'}), 'selected');
+});

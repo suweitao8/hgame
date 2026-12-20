@@ -1,4 +1,5 @@
 export function designStage(file) {
+  if (file.designStage === 'front') return 'selected';
   if (file.designStage === 'selected' && Number.isInteger(file.column)
       && file.column >= 1 && file.column <= 4) return 'selected';
   if (['casting', 'views'].includes(file.designStage)) return file.designStage;

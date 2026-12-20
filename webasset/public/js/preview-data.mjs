@@ -43,3 +43,20 @@ export function frameLayout(data, pages, bounds) {
   for (const f of frames) { f.x -= left; f.y -= top; }
   return {width:right-left, height:bottom-top, frames};
 }
+
+// Legacy atlases store holds in simulation ticks. Uniform clips keep one tick per frame.
+export function frameTiming(count, times = Array(count).fill(1)) {
+  if (!Array.isArray(times) || times.length !== count || !count ||
+      !times.every(t => Number.isFinite(t) && t > 0)) throw Error('帧时长无效');
+  let total = 0;
+  const starts = times.map(duration => {
+    const start = total;
+    total += duration;
+    return start;
+  });
+  const indexAt = elapsed => {
+    const tick = elapsed % total;
+    return starts.findLastIndex(start => start <= tick);
+  };
+  return { starts, indexAt };
+}
