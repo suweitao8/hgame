@@ -30,16 +30,6 @@ function select(row) {
     };
     preview.append(img);
   }
-  const movie = row.files.find(f => f.name.endsWith('.mp4'));
-  if (movie) {
-    const video = document.createElement('video');
-    video.controls = true;
-    video.preload = 'none';
-    video.poster = preview.firstChild.src;
-    video.src = root + [row.type, row.id, movie.name].map(encodeURIComponent).join('/');
-    video.style.cssText = 'width:100%;height:100%;object-fit:contain';
-    preview.replaceChildren(video);
-  }
   details.textContent = [row.project, row.id, images.map(f => f.size.join('×')).join(' + '),
     row.files.map(f => f.name.split('.').pop()).filter((v,i,a) => a.indexOf(v) === i).join(' · ')].join('   /   ');
 }
@@ -50,7 +40,11 @@ function render() {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'hgame-list-item';
-    button.textContent = row.name;
+    const thumbnail = new Image();
+    thumbnail.alt = '';
+    thumbnail.loading = 'lazy';
+    thumbnail.src = root + [row.type,row.id,row.files[0].name].map(encodeURIComponent).join('/');
+    button.append(thumbnail, row.name);
     button.dataset.id = row.id;
     button.onclick = () => select(row);
     list.append(button);
@@ -59,8 +53,8 @@ function render() {
 }
 async function open(workspace) {
   preview.querySelector('video')?.pause();
-  if (!['scenes','bundles'].includes(workspace)) return;
-  type = workspace === 'scenes' ? 'scene' : 'character';
+  if (workspace !== 'scenes') return;
+  type = 'scene';
   search.value = '';
   try {
     request ??= fetch(root + 'index.json', {cache:'no-cache'}).then(r => r.ok ? r.json() : []);
@@ -74,4 +68,4 @@ async function open(workspace) {
 }
 search.oninput = render;
 window.addEventListener('webasset:workspace-change', e => open(e.detail.workspace));
-open(location.hash === '#game' ? 'bundles' : location.hash.slice(1));
+open(location.hash.slice(1));

@@ -378,9 +378,7 @@ async function runWithHGameServer(callback, { cnFixture = false } = {}) {
 test('WebAsset routes shared media and omits raw engine libraries', async () => {
   await runWithHGameServer(async base => {
     const html = await (await fetch(base)).text();
-    for (const tab of ['characters', 'scenes', 'bundles', 'games', 'music']) assert.ok(html.includes('data-workspace="' + tab + '"'));
-    for (const mode of ['film', 'game']) assert.ok(html.includes('data-purpose="' + mode + '"'));
-    assert.match(html, /data-workspace="audio"[^>]*aria-selected="true"/);
+    assert.match(html, /data-workspace="characters"[^>]*aria-selected="true"/);
     assert.doesNotMatch(html, /(?:data-workspace="|hgame-)(animations|vfx|materials|decals|models)(?:"|\.js)/);
     for (const route of ['anim23/catalog','vfx/catalog','materials/curated','decals/catalog']) {
       assert.equal((await fetch(base + '/api/hgame/' + route)).status, 404);
@@ -524,11 +522,6 @@ test('HGame asset API disables static models/materials and serves procedural .hm
     assert.match(html, /hgame-ui-shell\.js/);
     assert.match(html, /class="stage-params-popover stage-volume-popover"/);
     assert.match(html, /class="[^"]*\basset-stage-tab\b/);
-    assert.match(html, /id="hgame-test-quality"/);
-    assert.match(html, /id="hgame-test-lod"/);
-    assert.match(html, /id="hgame-test-lut-cat"/);
-    assert.match(html, /id="hgame-test-lut"/);
-    assert.match(html, /id="hgame-test-lut-intensity"/);
     assert.doesNotMatch(html, /id="hgame-test-lock-cam"/);
     assert.doesNotMatch(html, /id="hgame-test-fly-hud"/);
     assert.doesNotMatch(html, /id="hgame-model-proc-controls"/);

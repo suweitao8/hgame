@@ -34,17 +34,17 @@ test('standalone website preserves the full character UI and its catalogued refe
   }] }));
   await withServer({ siteRoot: root, imageRoot, characterCatalog, gamesRoot: path.join(dir, 'games') }, async base => {
     const html = await (await fetch(base)).text();
-    assert.match(html, /音效 · WebAsset/);
+    assert.match(html, /角色 · WebAsset/);
     assert.match(html, /id="character-list"/);
     assert.match(html, /data-mode="default"/);
     assert.match(html, /data-mode="humanoid"/);
     assert.match(html, /data-mode="default"[^>]*>影视<\/button>/);
     assert.match(html, /data-mode="humanoid"[^>]*>模型<\/button>/);
     assert.doesNotMatch(html, /默认形态 · 六视图|人形态 · 双视图|>人形<\/button>/);
-    assert.match(html, /id="games-view"/);
+    assert.doesNotMatch(html, /id="games-view"/);
     assert.match(html, /id="asset-model-section"/);
     assert.match(html, /id="asset-stage-body"/);
-    assert.match(html, /data-asset-stage="models"/);
+    assert.match(html, /data-step="high"/);
     assert.match(html, /data-asset-stage="gallery"/);
     assert.match(html, /data-asset-stage="settings"/);
     assert.match(html, /id="asset-settings"/);
@@ -378,13 +378,7 @@ test('generation mode survives storage and does not replace the other form', asy
 test('tests workspace exposes Unreal flycam HUD, inspector, and showcase scene modules', async () => {
   await withServer({ siteRoot: root }, async base => {
     const html = await (await fetch(base)).text();
-    assert.match(html, /id="tests-view"/);
-    assert.match(html, /data-test-cam="fly"[^>]*aria-selected="true"/);
-    assert.doesNotMatch(html, /id="hgame-test-lock-cam"/);
-    assert.doesNotMatch(html, /id="hgame-test-fly-hud"/);
-    assert.match(html, /id="hgame-test-fly-speed"/);
-    assert.match(html, /id="hgame-test-help-button"/);
-    assert.match(html, /id="hgame-test-inspector"/);
+    assert.doesNotMatch(html, /id="tests-view"/);
     for (const rel of [
       '/js/unreal-fly-controls.js',
       '/js/hgame-tests.js',
@@ -488,7 +482,7 @@ test('character avatar crops a square from the top-left of the film sheet and si
 
 test('tests workspace exposes global LOD0-LOD3 switcher with manual overrides and distance auto-switch', async () => {
   const html = await readFile(path.join(root, 'public', 'index.html'), 'utf8');
-  assert.match(html, /<select id="hgame-test-lod">[\s\S]*?<option value="3">LOD3<\/option>/);
+  assert.doesNotMatch(html, /<select id="hgame-test-lod">[\s\S]*?<option value="3">LOD3<\/option>/);
 
   const [testsJs, charShowcaseJs, modelShowcaseJs] = await Promise.all([
     readFile(path.join(root, 'public', 'js', 'hgame-tests.js'), 'utf8'),

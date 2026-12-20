@@ -1,34 +1,18 @@
 # WebAsset · 影视解说与游戏开发
 
-在 HGame 根目录运行 `npm run webasset`。两个用途共用角色、场景、音效和音乐，切换只改变入口和角色默认视图。
+在 HGame 根目录运行 `npm run webasset`。统一使用[角色](http://127.0.0.1:4174/#characters)、[场景](http://127.0.0.1:4174/#scenes)、[音效](http://127.0.0.1:4174/#audio)和[音乐](http://127.0.0.1:4174/#music)。游戏在各自项目工作台预览。
 
-- [影视解说](http://127.0.0.1:4174/#film) 默认打开角色图库，可看设定、音色、场景和听音。外部制作的音乐与音效分别通过音乐管线和音效库管理。
-- [游戏开发](http://127.0.0.1:4174/#game) 默认打开角色包，另有角色模型、场景分片与游戏预览。点击场景切换原尺寸与适配。保持明亮卡通三渲二、128 px/m、点采样。历史试片与素材先查实际尺寸和缺失的配套数据。
+角色按设定、高模、精修、绑定、动画、序列帧、交付组织。设定可查看图片与资料。精修可核对低模、UV 和已归档的纹理。文件下拉可切换版本，点击图像查看原尺寸。没有交付证据的试片保留在动画阶段。
+
 - 引擎库 UnityAsset、Anim58 维护原动作、模型素材、特效、贴花与材质。独立游戏运行不连接 WebAsset。
 
 ### 复用
 
-通过 `npm run lib -- stats` 清点音频和共享包，`npm run lib -- search campus --type scene` 查场景，`npm run lib -- use character brass-v1 --game <项目> --dry-run` 预查，移除预演参数复制。角色档案和可导出的版本包分别管理。未配帧表的图集仅供参考。确认授权后再跨项目使用。
+通过 `npm run lib -- stats` 清点音频和共享包，`npm run lib -- search campus --type scene` 查场景，`npm run lib -- use character brass-v1 --game <项目> --dry-run` 预查，移除预演参数复制。从同一角色档案查看各版本，导出时按版本 ID 选择。未配帧表的图集仅供参考。确认授权后再跨项目使用。
 
 共享包在本机 hgame-assets-cn/raw/shared/ 下。index.json 为数组，单条含 type（character 或 scene）、id、name、project 和 files。目录按 type/id/文件名放置。每个文件记 name、sha256，预览图另记 size 为宽高数组，左右片依次排列。新版本用新 ID，文件名限英文数字、下划线、点、连字符。保留授权说明、原稿、配套数据和未验证项。共享目录不入 Git。Universal Sound FX 的独立 WAV、Unity 元数据与 manifest.json 位于 raw/universal-sound-fx/，不依赖原 Unity 工程。音乐、长音轨和短音效通过 music、stream 和 sfx 检索。
 
-### 游戏工作区
-
-顶部「游戏」入口：`http://127.0.0.1:4174/#games`。左侧只有搜索框和游戏列表，右侧直接显示选中的网页游戏。
-
-WebAsset 自动扫描相邻的 `<HTML_GAMES_ROOT>` 目录（可用 `WEBASSET_HTML_GAMES_ROOT` 覆盖），优先读取项目的 `game.config.json`；没有配置的旧工程继续按原有入口规则发现。游戏使用 **4175 端口**提供运行所需的 HTML/JS/CSS/图像/音频/模型文件，**无需启动各项目自己的服务器**，也不复制、移动游戏源码。
-
-所有新游戏共用 HGame 1.0：`platform/` 提供生命周期、输入、资源、存档、音频、诊断和 Host 通信；`core/` 提供 Scene/Entity/Component/Prefab、单一固定 Tick 与按需服务。平台层不接管游戏规则或 Renderer。新项目使用 `game.config.json` 声明入口和渲染类型，`engine.config.json` 声明 HGame profile 与模块；现有游戏保持各自的运行时，不强制迁移。
-
-**HGame 物理**：运行时位于 `public/runtime/hgame/`。2D/3D 物理统一使用官方 `@dimforge/rapier2d-deterministic@0.21.0` / `@dimforge/rapier3d-deterministic@0.21.0`，不因单机/联网切换物理后端；物理模块按项目维度加载，本地 WASM，不使用 CDN。物理固定 Tick 与唯一游戏循环一致。V2 arcade 只为旧项目保留，不作为新项目选项；UI profile 不加载物理。完整规范见 [`docs/architecture/HGAME-DETERMINISTIC-PHYSICS.md`](docs/architecture/HGAME-DETERMINISTIC-PHYSICS.md)。
-
-逆向与引擎的职责边界、目录分层和标准交付链见 [`docs/architecture/HGAME-OVERVIEW.md`](docs/architecture/HGAME-OVERVIEW.md)。
-
-**多人确定性逻辑（按需）**：新增独立 `public/runtime/hgame/lockstep/confirmed-frames.js` 已确认封帧调度原型，借鉴 KingOfNinja 的 10Hz/20Hz 封帧、缺帧冻结与逐 Tick 验证经验。普通单机游戏不会加载；该模块不包含 WebSocket、权威整数世界、状态哈希、Rollback 或生产反作弊。详见全局 Skill `hgame/references/LOCKSTEP-OPTIONAL.md` 和 `game-reverse-engineering/references/KINGOFNINJA-LOCKSTEP-CASE.md`。
-
-**HGame Network v1（独立前后端）**：`hgame-network/` 使用 Node.js 22、TypeScript、Colyseus 0.18、WebSocket 与 Vite，提供权威状态同步、原生客户端预测和严格确认帧三种网络底座。服务端和客户端包独立于 WebAsset 站点依赖；本机双标签验收页可运行 `npm run dev:server` 与 `npm run dev:lab` 启动。当前为内存型单进程基础设施，不包含 Toy SDK 正式接入、持久化、Redis 或生产部署。架构与协议见 `docs/architecture/HGAME-NETWORK-V1.md`。
-
-已安装的独立 HTML 项目在此统一浏览；新增或移除 HTML 子目录后刷新游戏页面即可更新列表。WebAsset 仍保留原有 `assets/games/` 导入数据接口作为兼容能力，但**游戏工作区不提供导入、重载、移除、新窗口打开等多余按钮**。安全起见，4175 不开放原项目的 `.git/`、`analysis/`、`tools/`、本地私有配置和其他非运行时文件；游戏预览与角色资产 API 使用不同来源。
+角色包使用 characterId 关联稳定档案 ID。没有源档的角色也可只登记包，后续按 ID 归并。files 内用 stage 指明 design、high、refine、rig、motion、bake 或 delivery。production 数组可记录仅供查阅的文件，path 为 shared 内相对路径，version 为显示版本。场景左右片按 files 顺序横拼。
 
 ## 功能
 

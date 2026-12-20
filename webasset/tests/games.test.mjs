@@ -33,34 +33,13 @@ async function runWithGames(callback) {
   }
 }
 
-test('games workspace is accessible beside the audio workspace', async () => {
+test('library exposes just four workspaces without a game iframe', async () => {
   await runWithGames(async base => {
-    const page = await (await fetch(base)).text();
-    assert.match(page, /id="assets-view"/);
-    assert.match(page, /id="games-view"/);
-    assert.match(page, /data-workspace="audio"/);
-    assert.match(page, /data-workspace="games"/);
-    assert.match(page, /id="game-preview"[^>]*sandbox="[^"]*allow-scripts/);
-    assert.doesNotMatch(page.match(/id="game-preview"[^>]*>/)?.[0] || '', /allow-same-origin/);
-    const sidebar = page.match(/<aside class="workspace-sidebar game-sidebar"[\s\S]*?<\/aside>/)?.[0] || '';
-    const preview = page.match(/<section class="preview-panel game-preview-panel"[\s\S]*?<\/section>/)?.[0] || '';
-    assert.match(sidebar, /id="game-search"/, 'game list has a search box');
-    assert.match(sidebar, /id="game-list"/, 'game library remains visible');
-    assert.doesNotMatch(page, /导入 HTML、游戏文件夹或网页地址/, 'no obsolete import instructions');
-    const styles = await (await fetch(base + '/css/site.css')).text();
-    assert.match(styles, /\.game-search\s*\{[^}]*flex:\s*0\s+0\s+38px\s*;/,
-      'search must not grow vertically in the sidebar flex layout');
-    assert.doesNotMatch(sidebar, /<h1>网页游戏<\/h1>|导入 HTML|导入文件夹|添加网址/, 'no extra title or import controls');
-    assert.doesNotMatch(page, /id="game-html-upload"|id="game-folder-upload"|id="game-url-dialog"/, 'no unused import interface');
-    assert.doesNotMatch(sidebar, /id="game-reload"|id="game-open"|id="game-delete"|game-sidebar-actions/,
-      'game list has no reload, open, or delete controls');
-    assert.match(preview, /id="game-preview"/);
-    assert.doesNotMatch(preview, /preview-toolbar|game-title|game-reload|game-delete|game-open|<h[1-6]/,
-      'game viewport contains no title or toolbar');
-    assert.equal((await fetch(base + '/js/games.js')).status, 200);
-    const script = await (await fetch(base + '/js/games.js')).text();
-    assert.doesNotMatch(script, /gameReload|gameOpen|gameDelete|\.removeAttribute\('href'\)|window\.confirm/,
-      'remove unreachable controls and destructive action handlers');
+    const html = await (await fetch(base)).text();
+    assert.deepEqual([...html.matchAll(/data-workspace="([^"]+)"/g)].map(m => m[1]), ['characters','scenes','audio','music']);
+    assert.doesNotMatch(html, /game-preview|<iframe|data-purpose|nav-bundles|games-view|tests-view/);
+    assert.deepEqual([...html.matchAll(/data-step="([^"]+)"/g)].map(m => m[1]), ['design','high','refine','rig','motion','bake','delivery']);
+    assert.equal((await fetch(base + '/js/library.js')).status, 200);
   });
 });
 

@@ -1,3 +1,4 @@
+import { mergeLibrary, showStep } from './character-stages.js';
 import { CharacterModelViewer } from './model-viewer.js';
 import { createSidebarSquareCard } from './hgame-shared.js';
 
@@ -60,8 +61,10 @@ let selectedUvSource = 'low';
 let selectedAssetStage = 'models';
 
 function selectAssetStage(tabName) {
-  if (!['models', 'gallery', 'settings'].includes(tabName)) return;
+  if (!['models', 'gallery', 'settings', 'files'].includes(tabName)) return;
   selectedAssetStage = tabName;
+  document.querySelector('#stage-files').hidden = tabName !== 'files';
+  if (tabName !== 'models') modelViewer.clear();
   for (const tab of assetStageTabs) {
     const active = tab.dataset.assetStage === tabName;
     tab.setAttribute('aria-selected', String(active));
@@ -79,7 +82,20 @@ function selectAssetStage(tabName) {
 assetStageTabs.forEach((tab) => {
   tab.addEventListener('click', () => selectAssetStage(tab.dataset.assetStage));
 });
-selectAssetStage('models');
+function openStep(step) {
+  const actor = characters.find(item => item.id === activeCharacterId);
+  if (!actor) return;
+  showStep(actor, step, selectAssetStage, (view, override) => {
+    selectAssetStage('models');
+    selectedModelView = view;
+    renderCharacterModels(override ? {models:{low: override}} : actor);
+  });
+}
+document.querySelectorAll('[data-step]').forEach(btn => btn.onclick = () => openStep(btn.dataset.step));
+window.addEventListener('webasset:workspace-change', e => {
+  if (e.detail.workspace !== 'characters') document.querySelector('#stage-files video')?.pause();
+  else if (selectedAssetStage === 'models') modelViewer.resize?.();
+});
 
 assetModelUvSource.addEventListener('change', () => {
   selectedUvSource = assetModelUvSource.value;
@@ -221,7 +237,10 @@ async function loadCharacters() {
     }
     if (requestVersion !== characterRequestVersion) return;
 
-    characters = sortCharactersForDisplay(data.items || []);
+    const sorted = sortCharactersForDisplay(data.items || []);
+    const merged = await mergeLibrary(sorted).catch(() => sorted);
+    if (requestVersion !== characterRequestVersion) return;
+    characters = merged;
     renderCharacterList();
     const initialCharacter = characters.find(character => character.id === activeCharacterId)
       || characters[0];
@@ -457,6 +476,9 @@ function updateCharacterVoiceBadge(character) {
 }
 
 assetCharacterVoiceBadge?.addEventListener('click', () => {
+  openStep('design');
+  const picker = document.querySelector('#stage-version');
+  picker.selectedIndex = 1;
   selectAssetStage('settings');
 });
 
@@ -468,11 +490,15 @@ function selectCharacter(characterId) {
   closeCharacterRename();
   if (assetCharacterTitle) assetCharacterTitle.textContent = character.name || character.id;
   updateCharacterVoiceBadge(character);
-  if (characterRenameButton) characterRenameButton.hidden = false;
+  if (characterRenameButton) characterRenameButton.hidden = !!character.readonly;
   for (const button of characterList.querySelectorAll('.asset-character-item')) {
     button.setAttribute('aria-current', String(button.dataset.character === character.id));
   }
 
+  if (character.readonly) {
+    openStep(character.packFiles.some(f => f.stage === 'design') ? 'design' : 'bake');
+    return;
+  }
   const assets = (Array.isArray(character.assets) ? character.assets : []).slice(0, 4);
   assetReferenceCount.textContent = `${assets.length}/4 张`;
   assetResults.replaceChildren();
@@ -533,7 +559,7 @@ function selectCharacter(characterId) {
   }
 
   renderCharacterSettings(character);
-  renderCharacterModels(character);
+  openStep('design');
   renderCharacterGeneratedAssets(character);
   renderCharacterGenerationControls();
   void syncCharacterImageGenerationJob();

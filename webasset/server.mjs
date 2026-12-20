@@ -72,6 +72,7 @@ function sendJson(response, status, data) {
 const DEFAULT_HTML_GAMES_ROOT = resolveDefaultHtmlGamesRoot();
 
 export function createWebAssetServer({
+  preview = true,
   siteRoot = PROJECT_ROOT,
   imageRoot = path.join(siteRoot, 'assets'),
   characterCatalog = path.join(imageRoot, 'characters', 'index.json'),
@@ -137,6 +138,10 @@ export function createWebAssetServer({
   const server = createServer(async (request, response) => {
     const reqUrl = new URL(request.url || '/', 'http://127.0.0.1');
     const pathname = reqUrl.pathname;
+    if (!preview && /^\/api\/games(?:\/|$)/.test(pathname)) {
+      response.writeHead(404).end();
+      return;
+    }
 
     if (pathname === '/api/assets/db/summary' && request.method === 'GET') {
       try {
@@ -351,25 +356,17 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     if (!values['lan-game'] || !values['lan-host']) throw new Error('--lan-game and --lan-host are both required');
     await startLanPreview({ localGame: values['lan-game'], host: values['lan-host'], port: gamePort });
   } else {
-    startLoopback(port, gamePort);
+    startLoopback(port);
   }
 }
 
-function startLoopback(port, gamePort) {
-  const server = createWebAssetServer();
+function startLoopback(port) {
+  const server = createWebAssetServer({ preview: false });
   server.listen(port, '127.0.0.1', () => {
-    console.log(`WebAsset 角色资产库： http://127.0.0.1:${port}/`);
+    console.log(`WebAsset 素材库： http://127.0.0.1:${port}/`);
   });
   server.on('error', error => {
     console.error('WebAsset 启动失败：', error.message);
-    process.exitCode = 1;
-  });
-  const gamePreview = createGamePreviewServer();
-  gamePreview.listen(gamePort, '127.0.0.1', () => {
-    console.log(`HTML 游戏预览： http://127.0.0.1:${gamePort}/`);
-  });
-  gamePreview.on('error', error => {
-    console.error('HTML 游戏预览启动失败：', error.message);
     process.exitCode = 1;
   });
 }
