@@ -2,7 +2,7 @@
 
 在 HGame 根目录运行 `npm run webasset`。统一使用[角色](http://127.0.0.1:4174/#characters)、[场景](http://127.0.0.1:4174/#scenes)、[音效](http://127.0.0.1:4174/#audio)和[音乐](http://127.0.0.1:4174/#music)。游戏在各自项目工作台预览。
 
-角色按设定、高模、精修、动画、序列帧、交付组织。设定可查看图片与资料。精修可核对低模、UV 和已归档的纹理。文件下拉可切换版本，点击图像查看原尺寸。没有交付证据的试片保留在动画阶段。
+角色按设定、高模、精修、动画、序列帧组织。设定可查看图片与资料。精修可核对低模、UV 和已归档的纹理。文件下拉可切换版本，点击图像查看原尺寸。审片视频放在动画阶段。序列帧下拉框只列动作。
 
 - 引擎库 UnityAsset、Anim58 维护原动作、模型素材、特效、贴花与材质。独立游戏运行不连接 WebAsset。
 
@@ -16,7 +16,7 @@
 
 共享包在本机 hgame-assets-cn/raw/shared/ 下。index.json 为数组，单条含 type（character 或 scene）、id、name、project 和 files。目录按 type/id/文件名放置。每个文件记 name、sha256，预览图另记 size 为宽高数组，左右片依次排列。新版本用新 ID，文件名限英文数字、下划线、点、连字符。保留授权说明、原稿、配套数据和未验证项。共享目录不入 Git。Universal Sound FX 的独立 WAV、Unity 元数据与 manifest.json 位于 raw/universal-sound-fx/，不依赖原 Unity 工程。音乐、长音轨和短音效通过 music、stream 和 sfx 检索。
 
-角色包使用 characterId 关联稳定档案 ID。没有源档的角色也可只登记包，后续按 ID 归并。files 内用 stage 指明 design、high、refine、rig、motion、bake 或 delivery。production 数组可记录仅供查阅的文件，path 为 shared 内相对路径，version 为显示版本。场景左右片按 files 顺序横拼。已有独立正面全身稿标 designStage=front，四列选稿才用 selected + column。序列帧表可用 times 数组按帧记录持续 tick 数，fps 此时为每秒 tick 数。
+角色包使用 characterId 关联稳定档案 ID。没有源档的角色也可只登记包，后续按 ID 归并。files 内用 stage 指明 design、high、refine、motion 或 bake（历史 rig 归动画），序列帧按动作分图，每帧保留最小透明边界、脚底锚点、双脚和位移。production 数组可记录仅供查阅的文件，path 为 shared 内相对路径，version 为显示版本。场景左右片按 files 顺序横拼。已有独立正面全身稿标 designStage=front，四列选稿才用 selected + column。序列帧表可用 times 数组按帧记录持续 tick 数，fps 此时为每秒 tick 数。
 
 ## 功能
 

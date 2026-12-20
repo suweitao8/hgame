@@ -20,7 +20,8 @@ export async function mergeLibrary(records) {
     for (const f of [...row.files, ...(row.production || [])]) {
       const ext = f.name.split('.').pop().toLowerCase();
       const url = pathFor(row,f);
-      const stage = f.stage || stageByFormat[ext] || 'delivery';
+      const stage = f.stage || stageByFormat[ext];
+      if (!stage || stage === 'delivery') continue;
       const sequenceUrl = f.sequence ? pathFor(row, {path:f.sequence}) : null;
       character.packFiles.push({ ...f, url, ext, packId:row.id, sequenceUrl, previewBounds:row.previewBounds,
         stage:stage === 'rig' ? 'motion' : stage, version:f.version || row.id });
@@ -65,6 +66,7 @@ export function showStep(character, step, showPane, showModel, requestedDesign) 
   tabs.hidden = step !== 'design';
   const options = [];
   let staged = files.filter(f => f.stage === step && !f.continuation);
+  if (step === 'bake' && staged.some(f => f.sequenceUrl)) staged = staged.filter(f => f.sequenceUrl);
   let design;
   if (step === 'design') {
     const available = new Set(staged.map(designStage));
@@ -153,6 +155,6 @@ export function showStep(character, step, showPane, showModel, requestedDesign) 
   else {
     showPane('files');
     const empty = {casting:'暂无四列正面全身稿', selected:'暂无正面全身图', views:'暂无三视图'};
-    panel.textContent = empty[design] || (step === 'delivery' ? '暂无实机交付记录' : '暂无阶段产物');
+    panel.textContent = empty[design] || '暂无阶段产物';
   }
 }

@@ -38,7 +38,7 @@ test('library exposes just four workspaces without a game iframe', async () => {
     const html = await (await fetch(base)).text();
     assert.deepEqual([...html.matchAll(/data-workspace="([^"]+)"/g)].map(m => m[1]), ['characters','scenes','audio','music']);
     assert.doesNotMatch(html, /game-preview|<iframe|data-purpose|nav-bundles|games-view|tests-view/);
-    assert.deepEqual([...html.matchAll(/data-step="([^"]+)"/g)].map(m => m[1]), ['design','high','refine','motion','bake','delivery']);
+    assert.deepEqual([...html.matchAll(/data-step="([^"]+)"/g)].map(m => m[1]), ['design','high','refine','motion','bake']);
     for (const id of ['asset-model-status','model-clip','model-time','model-bones','model-wire']) {
       assert.ok(html.includes('id="' + id + '"'));
     }

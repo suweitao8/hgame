@@ -283,3 +283,7 @@ body button:active:not(:disabled) { translate:0 1px; box-shadow:none }
   .profile-identity { margin:0; min-width:0 }
   .profile-identity .asset-voice-badge { max-width:100%; white-space:normal }
 }
+
+/* Reserve the transport row outside the sprite and atlas viewport. */
+#stage-files:has(.sequence) { padding-bottom:58px }
+#stage-files .sequence-tools { bottom:9px }

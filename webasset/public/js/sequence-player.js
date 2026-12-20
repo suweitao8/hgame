@@ -48,7 +48,7 @@ export function showSequence(container, file, sources) {
     container.replaceChildren(canvas,image,tools);
     let playing = true, elapsed = 0, last = performance.now(), current = -1, zoom = Infinity;
     const fit = () => {
-      const scale = Math.min((container.clientWidth-12)/width,(container.clientHeight-48)/height);
+      const scale = Math.min((container.clientWidth-12)/width,(container.clientHeight-12)/height);
       canvas.style.cursor = zoom === 1 ? 'zoom-in' : 'zoom-out';
       canvas.style.width = width * Math.max(.1,Math.min(zoom,scale)) + 'px';
     };
