@@ -10,3 +10,18 @@ test('animation and sequence pickers share the end of the stage bar', () => {
 test('character viewer has no file download', () => {
   assert.doesNotMatch(html.split('id="asset-model-section"')[1].split('</section>')[0], /download|asset-model-filename/);
 });
+
+test('the project remembers the current stage and design tab across characters', () => {
+  const site = readFileSync(new URL('../public/js/site.js', import.meta.url), 'utf8');
+  for (const key of ['character.step', 'character.design']) {
+    assert.ok(site.includes(`remember(projectKey('${key}')`));
+    assert.ok(site.includes(`recall(projectKey('${key}')`));
+  }
+});
+
+test('preview tools include camera reset and the sequence toolbar stays outside zoomed media', () => {
+  assert.match(html, /id="model-wire"[^]*id="model-reset"/);
+  const player = readFileSync(new URL('../public/js/sequence-player.js', import.meta.url), 'utf8');
+  assert.match(player, /container\.after\(tools\)/);
+  assert.match(player, /abort\.signal\.addEventListener\('abort', \(\) => tools\.remove\(\)\)/);
+});

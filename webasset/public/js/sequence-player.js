@@ -47,20 +47,30 @@ export function showSequence(container, file, sources) {
     const image = new Image();
     image.hidden = true;
     image.alt = file.name;
-    image.onclick = () => container.classList.toggle('native-size');
-    tools.append(play,seek,counter,sheet);
-    container.replaceChildren(canvas,image,tools);
+    const zoomButton = button('原寸');
+    zoomButton.setAttribute('aria-pressed','false');
+    sheet.setAttribute('aria-pressed','false');
+    tools.append(play,seek,counter,zoomButton,sheet);
+    container.replaceChildren(canvas,image);
+    container.after(tools);
+    abort.signal.addEventListener('abort', () => tools.remove());
     let playing = shared?.playing ?? true, elapsed = 0, last = performance.now(), current = -1, zoom = Infinity;
     play.textContent = playing ? '暂停' : '播放';
     const fit = () => {
       const scale = Math.min((container.clientWidth-12)/width,(container.clientHeight-12)/height);
-      canvas.style.cursor = zoom === 1 ? 'zoom-in' : 'zoom-out';
-      canvas.style.width = width * Math.max(.1,Math.min(zoom,scale)) + 'px';
+      canvas.style.cursor = (zoom === 1) === (scale > 1) ? 'zoom-in' : 'zoom-out';
+      canvas.style.width = width * (zoom === 1 ? 1 : Math.max(.1,scale)) + 'px';
     };
     const observer = new ResizeObserver(fit);
     observer.observe(container);
     abort.signal.addEventListener('abort', () => observer.disconnect());
-    canvas.onclick = () => { zoom = zoom === 1 ? Infinity : 1; fit(); };
+    canvas.onclick = image.onclick = zoomButton.onclick = () => {
+      zoom = zoom === 1 ? Infinity : 1;
+      zoomButton.setAttribute('aria-pressed',String(zoom === 1));
+      container.classList.toggle('native-size',zoom === 1);
+      container.scrollTo(0,0);
+      fit();
+    };
     const draw = i => {
       if (current === i) return;
       current = i;
@@ -95,9 +105,10 @@ export function showSequence(container, file, sources) {
     sheet.onclick = () => {
       image.hidden = !image.hidden;
       canvas.hidden = !image.hidden;
-      play.hidden = !image.hidden;
-      container.classList.remove('native-size');
-      sheet.textContent = image.hidden ? '图集' : '动画';
+      if (playing && !image.hidden) play.click();
+      play.disabled = seek.disabled = !image.hidden;
+      sheet.setAttribute('aria-pressed',String(!image.hidden));
+      container.scrollTo(0,0);
     };
     fit();
     draw(shared?.frame ?? 0);

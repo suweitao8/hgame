@@ -84,6 +84,11 @@ assetStageTabs.forEach(tab => {
 function openStep(step, design) {
   const actor = characters.find(item => item.id === activeCharacterId);
   if (!actor) return;
+  remember(projectKey('character.step'), step);
+  if (step === 'design') {
+    design ||= recall(projectKey('character.design'), recall('design.' + actor.id, 'settings'));
+    remember(projectKey('character.design'), design);
+  }
   showStep(actor, step, selectAssetStage, (view, override) => {
     selectAssetStage('models');
     selectedModelView = view;
@@ -486,7 +491,7 @@ function selectCharacter(characterId) {
 
   activeCharacterId = character.id;
   remember(projectKey('character.id'), character.id);
-  const last = recall('step.' + character.id);
+  const last = recall(projectKey('character.step'), recall('step.' + character.id));
   const saved = last === 'delivery' ? 'bake' : last === 'rig' ? 'motion' : last;
   const step = [...document.querySelectorAll('[data-step]')].find(btn => btn.dataset.step === saved)?.dataset.step;
   categoryLabel.textContent = character.category;

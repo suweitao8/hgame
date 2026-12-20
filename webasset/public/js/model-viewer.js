@@ -15,6 +15,7 @@ export class CharacterModelViewer {
     this.seek = document.querySelector('#model-time');
     this.bones = document.querySelector('#model-bones');
     this.wire = document.querySelector('#model-wire');
+    this.resetView = document.querySelector('#model-reset');
     this.version = 0;
     this.animationFrame = 0;
     this.uvSelect.addEventListener('change', () => this.drawUV());
@@ -27,7 +28,7 @@ export class CharacterModelViewer {
     this.counter = null;
     this.seek.max = 1000;
     this.version += 1;
-    for (const control of [this.clip, this.seek, this.bones, this.wire]) {
+    for (const control of [this.clip, this.seek, this.bones, this.wire, this.resetView]) {
       control.hidden = true;
       control.onchange = control.oninput = control.onclick = null;
     }
@@ -117,7 +118,6 @@ export class CharacterModelViewer {
   show3D(mode) {
     this.stage.hidden = false;
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x202721);
     scene.add(new THREE.HemisphereLight(0xf6faff, 0x53614e, 2.2));
     const keyLight = new THREE.DirectionalLight(0xfff8e8, 2.7);
     keyLight.position.set(4, 8, 6);
@@ -153,7 +153,7 @@ export class CharacterModelViewer {
       gridHelper.position.y = 0;
     }
     camera.position.copy(center).addScaledVector(direction, distance);
-    const renderer = new THREE.WebGLRenderer({ alpha: false, antialias: true, powerPreference: 'default' });
+    const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'default' });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer = renderer;
@@ -165,6 +165,9 @@ export class CharacterModelViewer {
     controls.minDistance = size * 0.25;
     controls.maxDistance = size * 12;
     controls.update();
+    controls.saveState();
+    this.resetView.hidden = false;
+    this.resetView.onclick = () => controls.reset();
     this.controls = controls;
 
     const resize = () => {
