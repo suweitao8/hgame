@@ -17,3 +17,7 @@ export function matching(rows, category, input) {
     (!query || [row.id, row.name, row.category, ...row.keywords || [], ...row.aliases || []]
       .some(text => String(text).toLocaleLowerCase().includes(query))));
 }
+
+export function sceneProject(row, categories) {
+  return categories['scene:' + row.id] || categories['project:' + row.project] || row.project || '未分类';
+}

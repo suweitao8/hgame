@@ -1,3 +1,4 @@
+import { prompts, promptCSV } from './music-prompts.mjs';
 import { recall, remember } from './library-state.mjs';
 import { createAudioManager } from '../runtime/hgame/platform/audio.js';
 
@@ -44,8 +45,58 @@ function isBgmTrack(track) {
   return track?.kind === 'bgm' || String(track?.cueName || '').startsWith('bgm.');
 }
 
+const byCue = new Map(prompts.map(row => [row.id, row]));
+const toggle = document.querySelector('#prompt-toggle');
+const panel = document.querySelector('#music-brief');
+const picker = document.querySelector('#prompt-list');
+const copy = document.querySelector('#prompt-copy');
+const text = document.querySelector('#prompt-text');
+for (const proposed of [false,true]) {
+  const group = document.createElement('optgroup');
+  group.label = proposed ? '补缺方案 · 尚未生成' : '现有曲目 · 重制稿';
+  for (const row of prompts.filter(row => row.proposed === proposed)) {
+    group.append(new Option(row.genre + ' · ' + row.title, row.id));
+  }
+  picker.append(group);
+}
+function showPrompt(id) {
+  const row = byCue.get(id);
+  picker.value = id || '';
+  text.textContent = row?.prompt || '请选择提示词';
+  copy.disabled = !row;
+  copy.textContent = '复制提示词';
+  document.querySelector('#prompt-meta').textContent = row
+    ? [row.proposed ? '待补充' : '重制稿', row.id, row.bpm+' BPM', row.key,
+      row.bars ? row.bars + ' 小节' : '一次性短句', '目标 '+row.seconds+' 秒'].join(' · ') : '';
+}
+picker.onchange = () => showPrompt(picker.value);
+function setPanel(open) {
+  panel.hidden = !open;
+  toggle.setAttribute('aria-expanded',String(open));
+  remember('music.prompts', open ? '1' : '');
+}
+toggle.onclick = () => setPanel(panel.hidden);
+setPanel(recall('music.prompts') === '1');
+copy.onclick = async () => {
+  try {
+    await navigator.clipboard.writeText(text.textContent);
+    copy.textContent = '已复制';
+  } catch {
+    window.getSelection().selectAllChildren(text);
+    copy.textContent = '已选中，请复制';
+  }
+};
+document.querySelector('#prompt-export').onclick = () => {
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([promptCSV()], {type:'text/csv;charset=utf-8'}));
+  link.download = 'WebAsset-Lyria4.csv';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+};
+
 function shortTrackTitle(track) {
   const cue = String(track?.cueName || '');
+  if (byCue.has(cue)) return byCue.get(cue).title;
   const short = cue.replace(/^(?:bgm|stinger)\.(?:universal\.)?/, '');
   return track?.scope && track.scope !== 'universal'
     ? `${track.scope.replace(/^game:/, '')} · ${short.replace(/^[^.]+\./, '')}`
@@ -104,7 +155,7 @@ function getFilteredTracks() {
     if (fval.startsWith('cat:') && (track.category || 'music') !== fval.slice(4)) return false;
     if (fval.startsWith('scope:') && (track.scope || 'universal') !== fval.slice(6)) return false;
     if (!query) return true;
-    return String(track.cueName || '').toLowerCase().includes(query)
+    return [track.cueName, shortTrackTitle(track), byCue.get(track.cueName)?.genre].join(' ').toLowerCase().includes(query)
       || String(track.category || '').toLowerCase().includes(query);
   });
 }
@@ -346,6 +397,7 @@ async function ensureTrackWaveform(track, token) {
 
 async function selectCurrentTrack() {
   const track = getSelectedTrack();
+  showPrompt(track?.cueName);
   if (!track) {
     if (emptyEl) emptyEl.hidden = false;
     if (waveCanvas) waveCanvas.hidden = true;
@@ -520,7 +572,10 @@ async function initMusicView() {
   if (!initialized) {
     initialized = true;
     searchInput.value = recall('music.search');
-    searchInput?.addEventListener('input', renderList);
+    searchInput?.addEventListener('input', () => {
+      renderList();
+      void selectCurrentTrack();
+    });
     filterSelect?.addEventListener('change', () => {
       renderList();
       void selectCurrentTrack();

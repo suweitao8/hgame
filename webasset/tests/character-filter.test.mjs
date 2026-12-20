@@ -11,3 +11,12 @@ test('categories follow stable IDs and counts include archive-only characters', 
   assert.equal(matching(rows,'','').length,3);
   assert.equal(matching(rows,'未分类','')[0].id,'b');
 });
+
+test('scene project uses the same label as characters, explicit overrides win', async () => {
+  const { sceneProject } = await import('../public/js/character-filter.mjs');
+  const data = { 'project:demo':'作品甲', 'scene:custom':'作品乙' };
+  assert.equal(sceneProject({id:'s',project:'demo'}, data), '作品甲');
+  assert.equal(sceneProject({id:'custom',project:'demo'}, data), '作品乙');
+  assert.equal(sceneProject({project:'Other'}, data), 'Other');
+  assert.equal(sceneProject({}, data), '未分类');
+});

@@ -6,7 +6,9 @@
 
 - 引擎库 UnityAsset、Anim58 维护原动作、模型素材、特效、贴花与材质。独立游戏运行不连接 WebAsset。
 
-角色列表上方可按类别筛选，搜索同时匹配姓名、别名、关键词、类别和 ID。分类保存在本机 hgame-assets-cn/raw/shared/categories.json，按角色稳定 ID 映射至分类名。改名后保留归属，未登记的角色归入「未分类」。
+右上角选择项目后，角色和场景共用筛选，按项目分别记住搜索和已选条目。音效与音乐保持跨项目可用。分类映射保存在本机 `hgame-assets-cn/raw/shared/categories.json`。角色使用稳定 ID，场景按 `scene:<场景ID>`、`project:<工程名>`、原工程名依次匹配。
+
+音乐页提供[纯音乐提示词与曲库评估](docs/MUSIC-LYRIA4.md)，可复制单条或导出完整 CSV。补缺方案独立于已入库音频。
 
 ### 复用
 

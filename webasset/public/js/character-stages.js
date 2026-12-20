@@ -1,3 +1,4 @@
+import { sharedReady } from './projects.js';
 import { showSequence } from './sequence-player.js';
 import { designStage, defaultDesign } from './design-flow.mjs';
 import { recall, remember } from './library-state.mjs';
@@ -9,9 +10,8 @@ const pathFor = (row, file) => base + (file.path || [row.type,row.id,file.name].
 const stageByFormat = {mp4:'motion', webp:'bake', zip:'bake', glb:'rig', png:'design'};
 export async function mergeLibrary(records) {
   const byId = new Map(records.map(r => [r.id, r]));
-  const res = await fetch(base + 'index.json', {cache: 'no-cache'});
-  if (!res.ok) return records;
-  for (const row of await res.json()) {
+  const shared = await sharedReady;
+  for (const row of shared || []) {
     if (row.type !== 'character') continue;
     const id = row.characterId || row.id;
     const character = byId.get(id) || { id, name:row.name, readonly:true, assets:[], generatedAssets:[], models:{} };
@@ -30,11 +30,15 @@ export async function mergeLibrary(records) {
   return [...byId.values()].sort((a,b) => Number(!!b.packFiles) - Number(!!a.packFiles));
 }
 
-export function showStep(character, step, showPane, showModel, requestedDesign) {
+export function clearStage() {
   stopSequence?.();
   stopSequence = null;
   panel.querySelector('video')?.pause();
   panel.replaceChildren();
+}
+
+export function showStep(character, step, showPane, showModel, requestedDesign) {
+  clearStage();
   remember('step.' + character.id, step);
   const prefix = ['motion','bake'].includes(step) ? 'playback.' : 'version.';
   let versionKey = prefix + character.id + '.' + step;
@@ -134,10 +138,7 @@ export function showStep(character, step, showPane, showModel, requestedDesign) 
   if (index >= 0) picker.selectedIndex = index;
   picker.onchange = () => {
     remember(versionKey, options[picker.selectedIndex]?.[0]);
-    stopSequence?.();
-    stopSequence = null;
-    panel.querySelector('video')?.pause();
-    panel.replaceChildren();
+    clearStage();
     if (design && picker.hidden && staged[0]?.caption) {
       note.textContent = staged[0].caption;
       note.hidden = false;

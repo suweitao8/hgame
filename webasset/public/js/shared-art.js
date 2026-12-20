@@ -1,3 +1,6 @@
+import { projectReady, projectKey, sharedReady, categoriesReady } from './projects.js';
+import { sceneProject } from './character-filter.mjs';
+const project = document.querySelector('#character-category');
 import { recall, remember } from './library-state.mjs';
 const list = document.querySelector('#shared-list');
 const search = document.querySelector('#shared-search');
@@ -5,7 +8,7 @@ const title = document.querySelector('#shared-title');
 const details = document.querySelector('#shared-details');
 const preview = document.querySelector('#shared-preview');
 const root = '/api/hgame/shared/';
-let records = [], type, request;
+let records = [], type;
 
 function select(row) {
   preview.querySelector('video')?.pause();
@@ -14,7 +17,7 @@ function select(row) {
   title.textContent = row?.name || '暂无匹配资源';
   details.textContent = '';
   if (!row) return;
-  remember('scene.id', row.id);
+  remember(projectKey('scene.id'), row.id);
   for (const button of list.children) button.setAttribute('aria-current', String(button.dataset.id === row.id));
   const images = row.files.filter(f => f.size);
   for (const f of images) {
@@ -32,12 +35,12 @@ function select(row) {
     };
     preview.append(img);
   }
-  details.textContent = [row.project, row.id, images.map(f => f.size.join('×')).join(' + '),
+  details.textContent = [row.category, row.id, images.map(f => f.size.join('×')).join(' + '),
     row.files.map(f => f.name.split('.').pop()).filter((v,i,a) => a.indexOf(v) === i).join(' · ')].join('   /   ');
 }
 function render() {
   list.replaceChildren();
-  const rows = records.filter(r => r.type === type && [r.name,r.id,r.project].join(' ').toLowerCase().includes(search.value.trim().toLowerCase()));
+  const rows = records.filter(r => r.type === type && (!project.value || project.value === r.category) && [r.name,r.id,r.project,r.category].join(' ').toLowerCase().includes(search.value.trim().toLowerCase()));
   for (const row of rows) {
     const button = document.createElement('button');
     button.type = 'button';
@@ -51,27 +54,30 @@ function render() {
     button.onclick = () => select(row);
     list.append(button);
   }
-  const id = recall('scene.id');
+  const id = recall(projectKey('scene.id'));
   select(rows.find(row => row.id === id) || rows[0]);
 }
 async function open(workspace) {
   preview.querySelector('video')?.pause();
   if (workspace !== 'scenes') return;
   type = 'scene';
-  search.value = recall('scene.search', search.value);
   try {
-    request ??= fetch(root + 'index.json', {cache:'no-cache'}).then(r => r.ok ? r.json() : []);
-    records = await request;
+    await projectReady;
+    const categories = await categoriesReady;
+    search.value = recall(projectKey('scene.search'));
+    const rows = await sharedReady || await fetch(root + 'index.json').then(r => r.json());
+    records = rows.map(row => ({...row, category:sceneProject(row,categories)}));
     render();
   } catch {
-    request = null;
     select(null);
     title.textContent = '资源目录读取失败';
   }
 }
 search.oninput = () => {
-  remember('scene.search', search.value);
+  remember(projectKey('scene.search'), search.value);
   render();
 };
 window.addEventListener('webasset:workspace-change', e => open(e.detail.workspace));
 open(location.hash.slice(1));
+
+window.addEventListener('webasset:project-change', () => open(location.hash.slice(1)));

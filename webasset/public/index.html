@@ -26,6 +26,9 @@
       <button class="nav-tab" type="button" role="tab" id="nav-audio" data-workspace="audio" aria-controls="audio-view" aria-selected="false" tabindex="-1">音效</button>
       <button class="nav-tab" type="button" role="tab" id="nav-music" data-workspace="music" aria-controls="music-view" aria-selected="false" tabindex="-1">音乐</button>
     </nav>
+    <label class="library-project">项目
+      <select id="character-category" aria-label="选择项目" disabled><option value="">全部项目</option></select>
+    </label>
   </header>
 
   <main id="shared-view" class="workspace-layout hgame-layout" hidden>
@@ -42,7 +45,6 @@
   <script type="module" src="./js/shared-art.js"></script>
   <main id="assets-view" class="workspace-layout assets-layout">
     <aside class="workspace-sidebar asset-sidebar" aria-label="角色列表">
-      <select id="character-category" aria-label="角色分类" hidden></select>
       <div class="asset-sidebar-tools">
         <label class="character-search" for="character-search">
           <span aria-hidden="true">⌕</span>
@@ -240,7 +242,17 @@
           <h2 id="hgame-music-title">音乐</h2>
           <a id="hgame-music-download" class="asset-model-filename" hidden download></a>
         </div>
+        <button id="prompt-toggle" class="asset-model-action" type="button" aria-controls="music-brief" aria-expanded="false">Lyria 4 提示词</button>
       </div>
+      <section id="music-brief" hidden aria-label="纯音乐提示词">
+        <div class="prompt-options">
+          <select id="prompt-list" aria-label="曲目提示词"></select>
+          <button type="button" id="prompt-copy" class="asset-model-action">复制提示词</button>
+          <button type="button" id="prompt-export" class="asset-model-action">导出 CSV</button>
+        </div>
+        <div id="prompt-meta"></div>
+        <p id="prompt-text" lang="en"></p>
+      </section>
       <div class="hgame-viewport hgame-audio-viewport">
         <div id="hgame-music-empty" class="hgame-empty" hidden>暂无音乐</div>
         <canvas id="hgame-music-wave-canvas" width="960" height="320" class="hgame-wave-canvas"></canvas>

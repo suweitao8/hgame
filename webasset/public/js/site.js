@@ -1,6 +1,7 @@
+import { addProjects, categoriesReady, projectReady, projectKey, setProject } from './projects.js';
 import { recall, remember } from './library-state.mjs';
 import { classify, counts, matching } from './character-filter.mjs';
-import { mergeLibrary, showStep } from './character-stages.js';
+import { clearStage, mergeLibrary, showStep } from './character-stages.js';
 import { CharacterModelViewer } from './model-viewer.js';
 import { createSidebarSquareCard } from './hgame-shared.js';
 
@@ -193,8 +194,7 @@ async function loadCharacters() {
   try {
     const params = new URLSearchParams({ category: 'characters:all', limit: '120' });
     const [categories, response, voicesResponse] = await Promise.all([
-      fetch('/api/hgame/shared/categories.json', {cache: 'no-cache'})
-        .then(r => r.ok ? r.json() : {}).catch(() => ({})),
+      categoriesReady,
       fetch(ASSET_API + '/api/assets?' + params),
       flowVoices.length ? Promise.resolve(null) : fetch(ASSET_API + '/api/flow-voices').catch(() => null),
     ]);
@@ -220,27 +220,17 @@ async function loadCharacters() {
     const merged = await mergeLibrary(sorted).catch(() => sorted);
     if (requestVersion !== characterRequestVersion) return;
     characters = classify(merged, categories);
-    const previous = characterLibraryLoaded ? categoryFilter.value : recall('character.category');
-    const groups = [...counts(characters)].sort(([a,n], [b,m]) =>
-      Number(a === '未分类') - Number(b === '未分类') || m - n || a.localeCompare(b, 'zh-CN'));
-    categoryFilter.replaceChildren(new Option(`全部角色（${characters.length}）`, ''),
-      ...groups.map(([name, total]) => new Option(`${name}（${total}）`, name)));
-    categoryFilter.hidden = groups.length < 2;
-    if (!categoryFilter.hidden && groups.some(([key]) => key === previous)) categoryFilter.value = previous;
+    await projectReady;
+    addProjects(counts(characters).keys());
+    if (!characterLibraryLoaded) restoreProject();
     const visible = renderCharacterList();
     const initialCharacter = visible.find(character => character.id === activeCharacterId)
-      || visible[0] || characters[0];
+      || visible[0];
     if (initialCharacter) {
       selectCharacter(initialCharacter.id);
       characterList.querySelector('[aria-current="true"]')?.scrollIntoView({block: 'nearest'});
     } else {
-      activeCharacterId = null;
-      closeCharacterRename();
-      if (assetCharacterTitle) assetCharacterTitle.textContent = '角色';
-      if (assetCharacterVoiceBadge) assetCharacterVoiceBadge.hidden = true;
-      if (characterRenameButton) characterRenameButton.hidden = true;
-      assetEmpty.textContent = '角色库中暂时没有可展示的图片。';
-      assetEmpty.hidden = false;
+      clearSelection();
     }
     characterLibraryLoaded = true;
   } catch (error) {
@@ -253,8 +243,7 @@ async function loadCharacters() {
 }
 
 function renderCharacterList() {
-  remember('character.category', categoryFilter.value);
-  remember('character.search', characterSearchInput.value);
+  remember(projectKey('character.search'), characterSearchInput.value);
   characterList.replaceChildren();
   const query = characterSearchInput.value.trim();
   const filteredCharacters = matching(characters, categoryFilter.value, query);
@@ -283,12 +272,43 @@ function renderCharacterList() {
   return filteredCharacters;
 }
 
+function clearSelection() {
+  activeCharacterId = null;
+  closeCharacterRename();
+  assetCharacterTitle.textContent = '角色';
+  categoryLabel.textContent = '';
+  characterRenameButton.hidden = true;
+  assetCharacterVoiceBadge.hidden = true;
+  document.querySelector('#design-tabs').hidden = true;
+  document.querySelector('#design-note').hidden = true;
+  document.querySelector('#stage-version').hidden = true;
+  selectAssetStage('files');
+  const panel = document.querySelector('#stage-files');
+  clearStage();
+  panel.textContent = '暂无匹配角色';
+  assetEmpty.hidden = true;
+}
+function restoreProject() {
+  activeCharacterId = recall(projectKey('character.id'), null);
+  characterSearchInput.value = recall(projectKey('character.search'));
+}
 function filterCharacters() {
   const visible = renderCharacterList();
   characterList.scrollTop = 0;
-  if (visible.length && !visible.some(row => row.id === activeCharacterId)) selectCharacter(visible[0].id);
+  if (!visible.length) return clearSelection();
+  const next = visible.find(row => row.id === activeCharacterId) || visible[0];
+  if (next.id !== activeCharacterId) {
+    selectCharacter(next.id);
+  }
 }
-categoryFilter.addEventListener('change', filterCharacters);
+window.addEventListener('webasset:project-change', () => {
+  if (!characterLibraryLoaded) return;
+  restoreProject();
+  const visible = renderCharacterList();
+  if (!visible.length) return clearSelection();
+  selectCharacter((visible.find(row => row.id === activeCharacterId) || visible[0]).id);
+  characterList.querySelector('[aria-current="true"]')?.scrollIntoView({block:'nearest'});
+});
 characterSearchInput.addEventListener('input', filterCharacters);
 characterCreateButton.addEventListener('click', () => {
   characterCreateForm.reset();
@@ -324,9 +344,9 @@ characterCreateForm.addEventListener('submit', async event => {
     const result = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(result.message || `HTTP ${response.status}`);
 
+    setProject('');
     activeCharacterId = result.character.id;
     characterSearchInput.value = '';
-    categoryFilter.value = '';
     characterCreateDialog.close();
     await loadCharacters();
     showAssetToast(`已新增角色：${result.character.name}`);
@@ -478,7 +498,7 @@ function selectCharacter(characterId) {
   if (!character) return;
 
   activeCharacterId = character.id;
-  remember('character.id', character.id);
+  remember(projectKey('character.id'), character.id);
   const last = recall('step.' + character.id);
   const saved = last === 'rig' ? 'motion' : last;
   const step = [...document.querySelectorAll('[data-step]')].find(btn => btn.dataset.step === saved)?.dataset.step;
@@ -868,7 +888,7 @@ window.addEventListener('webasset:open-asset', event => {
   if (workspace !== 'characters' || !id) return;
   activeCharacterId = id;
   if (characterLibraryLoaded) {
-    categoryFilter.value = '';
+    setProject('');
     characterSearchInput.value = '';
     renderCharacterList();
     selectCharacter(id);
