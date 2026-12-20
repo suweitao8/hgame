@@ -1,3 +1,4 @@
+import { decodePreview, waveformPainter } from './waveform.mjs';
 import { prompts, promptCSV } from './music-prompts.mjs';
 import { recall, remember } from './library-state.mjs';
 import { createAudioManager } from '../runtime/hgame/platform/audio.js';
@@ -227,51 +228,7 @@ function renderList() {
   }
 }
 
-function drawWaveform(samples, { durationSec = 0, playheadSec = null } = {}) {
-  if (!waveCanvas) return;
-  const ctx = waveCanvas.getContext('2d');
-  const w = waveCanvas.width;
-  const h = waveCanvas.height;
-  ctx.clearRect(0, 0, w, h);
-  ctx.fillStyle = '#131812';
-  ctx.fillRect(0, 0, w, h);
-
-  const mid = h * 0.5;
-  ctx.strokeStyle = 'rgba(213, 228, 180, 0.16)';
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.moveTo(0, mid);
-  ctx.lineTo(w, mid);
-  ctx.stroke();
-
-  if (samples && samples.length > 0) {
-    const step = Math.max(1, Math.floor(samples.length / w));
-    ctx.fillStyle = '#d5e4b4';
-    for (let x = 0; x < w; x++) {
-      const offset = Math.floor((x / w) * samples.length);
-      let min = 0;
-      let max = 0;
-      for (let i = 0; i < step && offset + i < samples.length; i++) {
-        const s = samples[offset + i];
-        if (s < min) min = s;
-        if (s > max) max = s;
-      }
-      const yTop = mid - max * (mid - 18);
-      const yBot = mid - min * (mid - 18);
-      ctx.fillRect(x, yTop, 1, Math.max(1.5, yBot - yTop));
-    }
-  }
-
-  if (playheadSec !== null && durationSec > 0) {
-    const px = Math.max(0, Math.min(w - 1, (playheadSec / durationSec) * w));
-    ctx.strokeStyle = '#7bd88f';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(px, 0);
-    ctx.lineTo(px, h);
-    ctx.stroke();
-  }
-}
+const drawWaveform = waveformPainter(waveCanvas);
 
 function renderMetrics(items) {
   if (!metricsEl) return;
@@ -284,7 +241,7 @@ async function decodeCachedUrl(url) {
     const res = await fetch(url);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const ab = await res.arrayBuffer();
-    buf = await getAudioManager().decode(ab);
+    buf = await decodePreview(ab);
     decodedCache.set(url, buf);
   }
   return buf;

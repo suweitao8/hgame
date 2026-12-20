@@ -1,3 +1,4 @@
+import { decodePreview, waveformPainter } from './waveform.mjs';
 import { recall, remember } from './library-state.mjs';
 import {
   analyzeAudioBuffer,
@@ -314,6 +315,9 @@ function getCurrentPlaybackTiming() {
 function syncSeekBar() {
   const { current, duration, active } = getCurrentPlaybackTiming();
   if (playBtn) playBtn.textContent = active ? '停止' : '播放';
+  if (currentDecoded) drawPcmWaveform(currentDecoded.getChannelData(0), {
+    durationSec: currentDecoded.duration, analysis: currentAnalysis, playheadSec:active ? current : null,
+  });
   if (!seekInput || !timeOut) return;
   const maxVal = duration > 0 ? duration : 100;
   seekInput.max = String(maxVal);
@@ -408,50 +412,7 @@ function stopPlayback() {
   syncSeekBar();
 }
 
-function drawPcmWaveform(samples, { durationSec = 0, analysis = null } = {}) {
-  const ctx = waveCanvas.getContext('2d');
-  const w = waveCanvas.width;
-  const h = waveCanvas.height;
-  ctx.clearRect(0, 0, w, h);
-
-  ctx.fillStyle = '#131812';
-  ctx.fillRect(0, 0, w, h);
-
-  const mid = h * 0.5;
-  ctx.strokeStyle = 'rgba(213, 228, 180, 0.16)';
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.moveTo(0, mid);
-  ctx.lineTo(w, mid);
-  ctx.stroke();
-
-  if (!samples || samples.length === 0) return;
-
-  if (analysis?.analyzable && durationSec > 0) {
-    const startX = (analysis.trimStart / durationSec) * w;
-    const endX = (analysis.trimEnd / durationSec) * w;
-    ctx.fillStyle = 'rgba(239, 68, 68, 0.12)';
-    if (startX > 1) ctx.fillRect(0, 0, startX, h);
-    if (endX < w - 1) ctx.fillRect(endX, 0, w - endX, h);
-  }
-
-  const bins = w;
-  const step = Math.max(1, Math.floor(samples.length / bins));
-  ctx.fillStyle = '#d5e4b4';
-  for (let x = 0; x < bins; x++) {
-    const offset = Math.floor((x / bins) * samples.length);
-    let min = 0;
-    let max = 0;
-    for (let i = 0; i < step && offset + i < samples.length; i++) {
-      const s = samples[offset + i];
-      if (s < min) min = s;
-      if (s > max) max = s;
-    }
-    const yTop = mid - max * (mid - 18);
-    const yBot = mid - min * (mid - 18);
-    ctx.fillRect(x, yTop, 1, Math.max(1.5, yBot - yTop));
-  }
-}
+const drawPcmWaveform = waveformPainter(waveCanvas);
 
 function renderMetrics(items) {
   if (!metricsEl) return;
@@ -464,7 +425,7 @@ async function decodeCachedUrl(url) {
     const response = await fetch(url);
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const arrayBuf = await response.arrayBuffer();
-    buf = await getAudioManager().decode(arrayBuf);
+    buf = await decodePreview(arrayBuf);
     decodedCache.set(url, buf);
   }
   return buf;
@@ -606,9 +567,11 @@ async function startPlayback() {
     const vIdx = Number.isInteger(voice?.variant) && voice.variant >= 0 ? voice.variant : 0;
     const pickedBuf = bufs[vIdx] || bufs[0];
     if (pickedBuf) {
+      currentDecoded = pickedBuf;
+      currentAnalysis = analyzeAudioBuffer(pickedBuf);
       drawPcmWaveform(pickedBuf.getChannelData(0), {
         durationSec: pickedBuf.duration,
-        analysis: analyzeAudioBuffer(pickedBuf),
+        analysis: currentAnalysis,
       });
       voicePlaybackMeta = {
         startedAtMs: performance.now(),
@@ -726,7 +689,11 @@ async function initAudioView() {
   if (!initialized) {
     initialized = true;
     searchInput.value = recall('audio.search');
-    searchInput.addEventListener('input', renderList);
+    searchInput.addEventListener('input', () => {
+      const before = activeSelection;
+      renderList();
+      if (before !== activeSelection) void selectCurrentAudio();
+    });
     filterSelect?.addEventListener('change', () => {
       stopPlayback();
       renderList();

@@ -4,19 +4,19 @@
 
 ## Product and design direction
 
-- **Product:** local, desktop-first character asset workstation. This is a working tool, not a landing page or marketing dashboard.
-- **Direction:** minimalist, visual-first, compact, calm, and functional.
+- **Product:** local, desktop-first library for game development and film commentary. This is a working tool, not a landing page or marketing dashboard.
+- **Direction:** compact campus notebook (校园手账) with game-style controls.
 - **Design dials:** variance 2/10, motion 1/10, density 4/10. Keep layout predictable, motion nearly invisible, and information compact without making controls cramped.
-- **Primary content:** character imagery and interactive 3D models. UI chrome should support these assets rather than compete with them.
+- **Primary content:** character artwork, interactive 3D models, scenes and audio waveforms. UI chrome should support these assets rather than compete with them.
 - **Architecture:** preserve the current vanilla HTML/CSS/JavaScript + Three.js stack.
 
 ## Layout hierarchy
 
-1. Character list and search stay in the left navigation rail.
-2. The main workspace prioritizes reference images and generated images.
-3. Character settings and the 3D model viewer remain clearly separated; the model viewer should receive enough width and height to inspect the asset.
-4. Keep the existing mode controls: **影视 / 模型** and **高模 / 低模 / UV**. Capsule styling is reserved for these mutually exclusive view switches.
-5. On narrow screens, stack regions in task order and prevent horizontal scrolling.
+1. Keep 角色、场景、音效、音乐 in the top bar. The project selector stays at the top right and filters characters and scenes together.
+2. Keep search and asset selection in the left rail. Use the remaining space for the active preview.
+3. Character stages follow 设定、高模、精修、动画、序列帧、交付. Keep counts in the header and playback controls near the model.
+4. Keep music prompts collapsible and audio transport below the waveform.
+5. Stack the rail above the preview on phones. Allow local scrolling within compact toolbars.
 
 Do not introduce a hero section, FAQ layout, generic analytics dashboard, or bento-card grid by default. Those patterns do not match this product.
 
@@ -31,21 +31,21 @@ Do not introduce a hero section, FAQ layout, generic analytics dashboard, or ben
 
 ## Visual language
 
-Preserve the established dark forest/graphite theme unless the user explicitly requests a redesign of the theme. Start from the current CSS variables:
+Use the tokens in public/css/notebook.css across all four workspaces.
 
-| Role | Existing token | Value |
+| Role | Token | Value |
 |---|---|---|
-| Background | `--bg` | `#10130f` |
-| Panel | `--panel` | `#171c16` |
-| Raised panel | `--panel-raised` | `#1d241b` |
-| Border | `--line` | `rgba(226, 235, 215, .11)` |
-| Primary text | `--text` | `#f2f3ec` |
-| Secondary text | `--muted` | `#9ca795` |
-| Accent | `--accent` | `#d5e4b4` |
+| Graph paper | --bg | #d8eee7 |
+| Paper | --panel | #fffbef |
+| Preview panel | --panel-raised | #fffefa |
+| Outlines and text | --ink | #202c46 |
+| Secondary text | --muted | #526078 |
+| Links | --accent | #096d61 |
+| Current tab and primary action | --yellow | #ffd451 |
+| Selection | --mint | #90e6cc |
 
-- Keep the palette restrained. Use the accent for active states and primary actions, not as a large decorative fill.
-- Prefer flat surfaces, thin separators, and subtle state changes. Avoid gradients, glassmorphism, neon, heavy shadows, and decorative texture.
-- Avoid excessive rounded cards. Use modest radii for real controls and panels; reserve pill shapes for segmented mode controls and compact status indicators.
+- Use 2px ink outlines and short hard shadows on panels and key actions. Keep list rows flat until selected.
+- Keep the grid behind content. Preserve image colors and the 3D viewport lighting.
 - Keep the existing system Chinese font stack unless there is a clear, tested reason to change it. Do not load remote fonts for cosmetic reasons.
 - Maintain readable contrast. Secondary text may be quieter, but must remain legible.
 - Use a compact spacing rhythm based on 4, 8, 12, 16, and 24px. Do not add large editorial whitespace to a dense working surface.

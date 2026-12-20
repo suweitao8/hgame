@@ -8,6 +8,7 @@
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./css/site.css">
   <link rel="stylesheet" href="./css/library.css">
+  <link rel="stylesheet" href="./css/notebook.css">
   <script type="importmap">{"imports":{"three":"/vendor/three/build/three.module.js","three/addons/":"/vendor/three/examples/jsm/","three/examples/jsm/":"/vendor/three/examples/jsm/"}}</script>
   <script type="module" src="./js/hgame-ui-shell.js"></script>
   <script type="module" src="./js/library.js"></script>
@@ -18,22 +19,22 @@
   <header class="site-header">
     <a class="brand" href="/" aria-label="WebAsset">
       <span class="brand-mark">W</span>
-      <span>WEB ASSET</span>
+      <span>WebAsset</span>
     </a>
     <nav class="main-nav" aria-label="工作区" role="tablist">
-      <button class="nav-tab" type="button" role="tab" id="nav-characters" data-workspace="characters" aria-controls="assets-view" aria-selected="true" tabindex="0">角色</button>
-      <button class="nav-tab" type="button" role="tab" id="nav-scenes" data-workspace="scenes" aria-controls="shared-view" aria-selected="false" tabindex="-1">场景</button>
-      <button class="nav-tab" type="button" role="tab" id="nav-audio" data-workspace="audio" aria-controls="audio-view" aria-selected="false" tabindex="-1">音效</button>
-      <button class="nav-tab" type="button" role="tab" id="nav-music" data-workspace="music" aria-controls="music-view" aria-selected="false" tabindex="-1">音乐</button>
+      <button class="nav-tab" type="button" role="tab" id="nav-characters" data-workspace="characters" aria-controls="assets-view" aria-selected="true" tabindex="0"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4.5"/><path d="M4 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2z"/></svg>角色</button>
+      <button class="nav-tab" type="button" role="tab" id="nav-scenes" data-workspace="scenes" aria-controls="shared-view" aria-selected="false" tabindex="-1"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="m3 17 6-7 5 6 3-3 5 5"/><circle cx="16.5" cy="8.5" r="1.1"/></svg>场景</button>
+      <button class="nav-tab" type="button" role="tab" id="nav-audio" data-workspace="audio" aria-controls="audio-view" aria-selected="false" tabindex="-1"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v4m4-9v14m5-17v20m5-15v10m4-7v4"/></svg>音效</button>
+      <button class="nav-tab" type="button" role="tab" id="nav-music" data-workspace="music" aria-controls="music-view" aria-selected="false" tabindex="-1"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 17V6l13-3v12M8 10l13-3"/><ellipse cx="5" cy="18" rx="3" ry="2.5"/><ellipse cx="18" cy="16" rx="3" ry="2.5"/></svg>音乐</button>
     </nav>
-    <label class="library-project">项目
+    <label class="library-project"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 6a2 2 0 0 1 2-2h6l3 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2zM2 11h20"/></svg>项目
       <select id="character-category" aria-label="选择项目" disabled><option value="">全部项目</option></select>
     </label>
   </header>
 
   <main id="shared-view" class="workspace-layout hgame-layout" hidden>
     <aside class="workspace-sidebar hgame-sidebar">
-      <input id="shared-search" type="search" placeholder="搜索名称或项目" aria-label="搜索名称或项目">
+      <label class="character-search"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><input id="shared-search" type="search" placeholder="搜索场景" aria-label="搜索场景"></label>
       <nav id="shared-list" style="overflow:auto"></nav>
     </aside>
     <section style="display:grid;grid-template-rows:auto 1fr auto;min-width:0;min-height:0;padding:16px;gap:12px">
@@ -47,7 +48,7 @@
     <aside class="workspace-sidebar asset-sidebar" aria-label="角色列表">
       <div class="asset-sidebar-tools">
         <label class="character-search" for="character-search">
-          <span aria-hidden="true">⌕</span>
+          <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
           <input id="character-search" type="search" placeholder="搜索角色" autocomplete="off">
         </label>
         <button id="character-create-button" class="character-create-button" type="button" aria-label="新增角色" title="新增角色">
@@ -165,7 +166,7 @@
     <aside class="workspace-sidebar hgame-sidebar" aria-label="音效列表">
       <div class="asset-sidebar-tools">
         <label class="character-search" for="hgame-audio-search">
-          <span aria-hidden="true">⌕</span>
+          <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
           <input id="hgame-audio-search" type="search" placeholder="搜索音效" autocomplete="off">
         </label>
       </div>
@@ -207,7 +208,7 @@
         <div class="hgame-control-group">
           <label class="hgame-check" id="hgame-audio-loop-wrap"><input id="hgame-audio-loop" type="checkbox"><span>循环</span></label>
           <div class="stage-popover-wrap volume-popover-wrap">
-            <button type="button" class="asset-model-action volume-popover-toggle" aria-expanded="false" aria-controls="hgame-audio-volume-popover" aria-label="音量">🔊</button>
+            <button type="button" class="asset-model-action volume-popover-toggle" aria-expanded="false" aria-controls="hgame-audio-volume-popover" aria-label="音量"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l6-5v16l-6-5H3zM17 9q3 3 0 6m3-9q5 6 0 12"/></svg></button>
             <div id="hgame-audio-volume-popover" class="stage-params-popover stage-volume-popover" hidden>
               <input id="hgame-audio-volume" type="range" min="0" max="1" step="0.05" value="0.8" aria-label="音量">
               <output id="hgame-audio-volume-val">0.80</output>
@@ -223,7 +224,7 @@
     <aside class="workspace-sidebar hgame-sidebar" aria-label="音乐列表">
       <div class="asset-sidebar-tools">
         <label class="character-search" for="hgame-music-search">
-          <span aria-hidden="true">⌕</span>
+          <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
           <input id="hgame-music-search" type="search" placeholder="搜索音乐" autocomplete="off">
         </label>
       </div>
@@ -270,7 +271,7 @@
           <button id="hgame-music-seam-button" type="button" class="asset-model-action">测结尾</button>
           <label class="hgame-check"><input id="hgame-music-loop" type="checkbox" checked><span>循环</span></label>
           <div class="stage-popover-wrap volume-popover-wrap">
-            <button type="button" class="asset-model-action volume-popover-toggle" aria-expanded="false" aria-controls="hgame-music-volume-popover" aria-label="音量">🔊</button>
+            <button type="button" class="asset-model-action volume-popover-toggle" aria-expanded="false" aria-controls="hgame-music-volume-popover" aria-label="音量"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l6-5v16l-6-5H3zM17 9q3 3 0 6m3-9q5 6 0 12"/></svg></button>
             <div id="hgame-music-volume-popover" class="stage-params-popover stage-volume-popover" hidden>
               <input id="hgame-music-volume" type="range" min="0" max="1" step="0.05" value="0.8" aria-label="音量">
               <output id="hgame-music-volume-val">0.80</output>

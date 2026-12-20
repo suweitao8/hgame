@@ -1,0 +1,207 @@
+/* WebAsset · campus notebook */
+:root {
+  color-scheme: light;
+  --ink: #202c46;
+  --text: var(--ink);
+  --panel: #fffbef;
+  --panel-raised: #fffefa;
+  --bg: #d8eee7;
+  --muted: #526078;
+  --line: #c6ced1;
+  --accent: #096d61;
+  --mint: #90e6cc;
+  --yellow: #ffd451;
+  --stroke: 2px solid var(--ink);
+  --lift: 2px 3px 0 var(--ink);
+  --rail: clamp(270px,23vw,340px);
+  --header: 66px;
+  --grid: linear-gradient(#327c8814 1px,transparent 1px), linear-gradient(90deg,#327c8814 1px,transparent 1px);
+}
+body {
+  background: var(--grid), var(--bg);
+  background-size: 24px 24px;
+  font-family: "Microsoft YaHei UI","Microsoft YaHei",system-ui,sans-serif;
+}
+* { scrollbar-width:thin; scrollbar-color:#939fac transparent }
+.ui-icon { display:block; flex:none; width:19px; height:19px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round }
+body :is(button,a,input,select):focus-visible { outline:3px solid #1675bc; outline-offset:1px }
+.site-header { height:var(--header); background:var(--panel); border-bottom:var(--stroke); padding:0 22px }
+.brand { font:italic 900 22px/1 system-ui; letter-spacing:-1px; gap:12px }
+.brand-mark {
+  width:36px; height:36px; background:var(--yellow); border:var(--stroke);
+  color:var(--ink); font-size:22px; transform:rotate(-8deg); box-shadow:3px 3px var(--ink);
+}
+.main-nav { background:none; box-shadow:none; border:0; padding:6px; gap:8px }
+.nav-tab {
+  display:flex; align-items:center; justify-content:center; gap:7px;
+  border:2px solid transparent; border-radius:11px; padding:8px 17px; font-size:15px; color:var(--ink);
+}
+.nav-tab:hover { color:var(--ink); background:#d6f4e8 }
+.nav-tab[aria-selected=true] { color:var(--ink); background:var(--yellow); border:var(--stroke); box-shadow:var(--lift); transform:rotate(-2deg) }
+.library-project { color:var(--ink); font-size:14px; font-weight:700 }
+.library-project #character-category, .hgame-field select, #stage-version, #prompt-list {
+  color-scheme:light; color:var(--ink); background:white; border:1.5px solid var(--ink);
+  padding:6px 9px; border-radius:8px; font-size:13px; cursor:pointer;
+}
+.library-project #character-category { background:var(--mint); border:var(--stroke); margin-left:4px; min-height:36px }
+main.workspace-layout {
+  display:grid; min-height:0; height:calc(100dvh - var(--header)); padding:16px 19px 19px 16px; gap:16px;
+  grid-template: minmax(0,1fr) / var(--rail) minmax(0,1fr); background:none;
+}
+main.workspace-layout > :is(aside,section) {
+  background:var(--panel); border:var(--stroke); border-radius:16px;
+  box-shadow:3px 4px 0 var(--ink); min-height:0; min-width:0; max-height:none;
+}
+main.workspace-layout > section { padding:16px; gap:12px; background:var(--panel-raised) }
+main.workspace-layout > aside { padding:13px 10px 8px; gap:10px }
+.asset-sidebar-tools, .hgame-filter-row { background:none; padding:0 3px; border:0 }
+.character-search {
+  display:flex; align-items:center; gap:8px; background:white; color:var(--muted);
+  border:var(--stroke); border-radius:10px; padding:0 10px; height:40px; flex:1 1 0;
+}
+#shared-view .character-search { flex:0 0 40px }
+#shared-list button { font-size:14px; font-weight:700 }
+.character-search:focus-within { border-color:var(--accent); box-shadow:0 0 0 2px var(--mint) }
+.character-search input, .character-search #shared-search {
+  width:100%; min-width:0; background:none; border:none; padding:0; font-size:14px; color:var(--ink); outline:none;
+}
+.character-search input::placeholder { color:#69758a }
+.hgame-field,.hgame-check,.hgame-status-text { color:var(--muted); font-size:13px }
+.hgame-music-list, .asset-character-list, #shared-list { padding:3px 5px 6px 2px; gap:6px; background:none }
+.hgame-list-item.hgame-music-row, .asset-character-list .asset-character-item, #shared-list button {
+  color:var(--ink); background:transparent; border:2px solid transparent;
+  border-radius:10px; box-shadow:none; cursor:pointer;
+}
+.hgame-list-item.hgame-music-row { padding:9px 8px; gap:10px; align-items:center }
+.hgame-music-row::before {
+  content:""; display:block; width:18px; height:21px; flex:none; color:#52647b;
+  background:linear-gradient(currentColor 0 0) center/3px 100% no-repeat,
+    linear-gradient(currentColor 0 0) 25% center/2px 65% no-repeat,
+    linear-gradient(currentColor 0 0) 75% center/2px 65% no-repeat,
+    linear-gradient(currentColor 0 0) left center/2px 30% no-repeat,
+    linear-gradient(currentColor 0 0) right center/2px 30% no-repeat;
+}
+#music-view .hgame-music-row::before { content:"♫"; color:#52647b; background:none; font:bold 20px/1 Arial }
+.hgame-list-item.hgame-music-row:hover, .asset-character-list .asset-character-item:hover, #shared-list button:hover { background:#ffedac }
+.hgame-list-item.hgame-music-row[aria-current=true], .asset-character-list .asset-character-item[aria-current=true], #shared-list button[aria-current=true] {
+  background:var(--mint); border:var(--stroke); box-shadow:2px 2px var(--ink); color:var(--ink);
+}
+.hgame-music-row .hgame-music-row-name, .asset-character-item .sidebar-card-name { color:var(--ink); font-size:14px; font-weight:700 }
+.hgame-music-row .hgame-music-row-sub { color:var(--muted); font-size:12px }
+.asset-character-item .sidebar-card-thumb { background:#eee9db; border-radius:8px }
+.asset-character-item .sidebar-card-badge { background:var(--yellow); color:var(--ink); border:1px solid var(--ink) }
+.hgame-stage-title-group h2,#shared-title { color:var(--ink); font-size:20px; font-weight:800 }
+.hgame-stage-header { background:none; padding:0; border:0; gap:10px }
+.hgame-stage-header .asset-model-filename { color:var(--accent); font-size:13px }
+.hgame-stage-header .asset-model-filename:hover { color:var(--ink); text-decoration:underline }
+.hgame-viewport.hgame-audio-viewport { background:none; border:0; padding:0; gap:10px; min-height:0 }
+.hgame-wave-canvas {
+  min-height:0; border:var(--stroke); border-radius:12px;
+  background: var(--grid),#f4fcf8; background-size:24px 24px;
+}
+.hgame-audio-metrics.metrics-inline, .metrics-inline span, .hgame-audio-metrics.metrics-inline span {
+  color:var(--muted); font-size:13px; background:none; border:0;
+}
+.hgame-controls { background:var(--panel); border:var(--stroke); border-radius:12px; height:auto; min-height:58px; padding:8px 12px; gap:16px }
+.hgame-audio-seek-row output, .hgame-field output { color:var(--ink); font-size:13px; font-variant-numeric:tabular-nums }
+input[type=range], .hgame-check input { accent-color:var(--accent); cursor:pointer }
+.hgame-audio-seek-row input[type=range] { appearance:none; height:9px; background:white; border:var(--stroke); border-radius:9px }
+.hgame-audio-seek-row input[type=range]::-webkit-slider-thumb { appearance:none; width:18px; height:18px; border:var(--stroke); border-radius:50%; background:var(--mint) }
+body .asset-model-action, .character-create-button, .character-create-actions button, .character-rename-button, .asset-voice-badge {
+  background:white; border:var(--stroke); border-radius:9px; color:var(--ink);
+  font-size:13px; font-weight:700; padding:6px 12px; cursor:pointer;
+}
+body .asset-model-action:hover:not(:disabled), .character-create-button:hover, .character-rename-button:hover, .asset-voice-badge:hover,
+#prompt-toggle[aria-expanded=true], .asset-model-action[aria-expanded=true] { background:var(--mint); color:var(--ink); border-color:var(--ink) }
+body .volume-popover-toggle { padding:6px; display:grid; place-items:center }
+#hgame-audio-play-button, #hgame-music-play-button, .character-create-button, .character-create-actions .character-create-submit {
+  background:var(--yellow); box-shadow:2px 2px var(--ink); color:var(--ink); font-size:15px;
+}
+#hgame-audio-play-button, #hgame-music-play-button { min-width:84px }
+body button:active:not(:disabled) { translate:0 1px; box-shadow:none }
+.stage-params-popover, #music-brief, dialog.character-create-dialog {
+  background:var(--panel); color:var(--ink); border:var(--stroke); box-shadow:var(--lift);
+}
+#music-brief { background:#fff4c6; box-shadow:none }
+#prompt-meta { color:#155e54 }
+#prompt-text { color:var(--ink) }
+
+/* Production and scene previews */
+#character-category-label, #asset-model-status, #design-note, #shared-details, #stage-files:not([hidden]),
+.asset-empty, .hgame-empty, .asset-setting-empty { color:var(--muted) }
+#shared-preview, .stage-media {
+  background:radial-gradient(#bbc9ce 1px,transparent 1.25px) 0 0/16px 16px,#eaf0f2;
+  color:var(--muted); border:1px solid #9daab7;
+}
+.character-steps { padding:2px 2px 10px; gap:8px }
+.character-steps button, #design-tabs button {
+  border:2px solid transparent; color:var(--muted); background:none; font-size:14px; font-weight:600;
+}
+.character-steps button.populated { color:var(--ink); background:#ecf2f2 }
+.character-steps button:hover, #design-tabs button:hover { background:#fff1b6; color:var(--ink) }
+.character-steps button[aria-pressed=true] { background:var(--yellow); border:var(--stroke); color:var(--ink); box-shadow:2px 2px var(--ink) }
+#design-tabs button[aria-selected=true], .asset-model-meta button[aria-pressed=true] { color:var(--ink); background:var(--mint); border-color:var(--ink); box-shadow:none }
+.asset-model-heading .asset-model-meta, .sequence-tools {
+  color:var(--ink); background:var(--panel); border:var(--stroke); box-shadow:var(--lift); max-width:98%; overflow:auto;
+}
+.asset-model-meta button, .asset-model-meta select, .sequence-tools button, .character-create-dialog input, .character-rename-form input {
+  color:var(--ink); background:white; border:1px solid var(--ink); white-space:nowrap;
+}
+.asset-setting-card, .asset-setting-tag, .asset-setting-card-heading h3, .asset-character-image { color:var(--ink); background:var(--panel) }
+@media(max-width:980px) {
+  :root { --rail:225px }
+  .site-header { padding-inline:10px; gap:6px }
+  .nav-tab { padding:7px 9px }
+  .main-nav { gap:2px }
+  main.workspace-layout { gap:10px; padding:10px 13px 13px 10px }
+  main.workspace-layout > section { padding:10px; gap:8px }
+  .hgame-controls { gap:8px; flex-wrap:wrap }
+  .character-steps button { padding:7px 10px }
+}
+@media(max-width:760px) {
+  :root { --header:100px; --rail:190px }
+  .site-header { grid-template-columns:1fr auto; gap:0 }
+  .brand { font-size:18px; gap:8px }
+  .brand-mark { width:29px; height:29px; font-size:17px }
+  .nav-tab { font-size:14px }
+  .library-project #character-category { width:120px }
+  .hgame-stage-header { flex-wrap:wrap }
+  .hgame-controls .hgame-audio-seek-row { min-width:100px }
+  .hgame-music-row::before { display:none }
+}
+@media(max-width:560px) {
+  main.workspace-layout { grid-template:minmax(150px,32%) minmax(0,1fr) / minmax(0,1fr); overflow:auto }
+  main.workspace-layout > aside { padding:6px; gap:4px }
+  .hgame-sidebar:has(.hgame-filter-row) { display:grid; grid-template:40px minmax(0,1fr) / minmax(0,1fr) 46% }
+  .hgame-music-list { grid-column:1/-1 }
+  .hgame-filter-row span { display:none }
+  .hgame-controls { padding:6px }
+  .library-project .ui-icon { display:none }
+  .character-steps { flex:none }
+}
+.character-create-heading h2, .character-form-field > span { color:var(--ink) }
+.character-create-heading p, .character-form-field i, .hgame-list-empty { color:var(--muted); font-size:13px }
+.character-create-error, .hgame-music-row[data-loudness-anomaly=true] .hgame-music-row-sub { color:#983521 }
+.character-create-dialog input, .character-form-field > span { font-size:14px }
+.character-create-button { padding:0; font-size:22px }
+.hgame-music-row .hgame-music-row-tag, .hgame-music-row[aria-current=true] .hgame-music-row-tag { color:var(--ink); background:#fff1b6 }
+@media(max-width:760px) {
+  main.workspace-layout > section { height:100% }
+  .hgame-controls { height:auto; min-height:fit-content }
+}
+.asset-character-list .asset-character-item { min-height:auto }
+.asset-character-item .sidebar-card-thumb { flex-shrink:0 }
+.hgame-list-more, .asset-character-list-empty { color:var(--muted); font-size:13px }
+@media(max-width:760px) {
+  .asset-character-item .sidebar-card-name { font-size:12px }
+  .asset-character-list .asset-character-item { padding:3px }
+  #design-tabs button { padding:6px; font-size:12px }
+  #asset-model-section .asset-model-heading { flex-wrap:wrap }
+  .asset-model-heading .asset-model-meta { max-width:100%; flex-shrink:1 }
+}
+@media(max-width:560px) {
+  .asset-character-list { grid-template-columns:repeat(4,minmax(0,1fr)) }
+  #shared-list { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  .character-steps { gap:3px }
+  .character-steps button { font-size:12px; padding:5px }
+}
