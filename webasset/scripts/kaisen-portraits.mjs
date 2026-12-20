@@ -19,7 +19,7 @@ const official={
   yaga:[12,371,0,297], panda:[8,359,19,425], maki:[6,365,12,286],
   megumi:[2,374,0,295], toji:['12_2nd',318,0,327], yuji:[1,360,12,313],
   gojo:[4,360,0,297], sukuna:[5,357,0,300], jogo:[18,352,149,375],
-  mahito:[22,317,9,332], hanami:[19,341,5,331], dagon:[20,342,187,512],
+  mahito:[22,317,9,332], hanami:[19,341,5,331], dagon:['chara_category4/chara_detail21.png',365,5,384],
   kenjaku:['s30',368,0,308], yuta:['s7',368,0,304], yuki:['s9',366,0,293]
 };
 // Existing project art. For turnarounds extract the front panel only.
@@ -44,7 +44,9 @@ async function bounds(bytes){
 }
 const cache=fileURLToPath(new URL('../.cache/anime-refs/',import.meta.url));
 await mkdir(cache,{recursive:true});
-for(const id of [...Object.keys(official),...Object.keys(original)]){
+const target=process.argv.find(arg=>arg.startsWith('--id='))?.slice(5);
+if(target!==undefined) assert(Object.hasOwn(official,target)||Object.hasOwn(original,target),'Unknown character');
+for(const id of target ? [target] : [...Object.keys(official),...Object.keys(original)]){
   const row=rows.find(r=>r.project==='KaisenPK' && r.kaisenId===id);
   assert(row,id);
   let bytes,rect,head,source;
@@ -52,8 +54,11 @@ for(const id of [...Object.keys(official),...Object.keys(original)]){
     const [n,...region]=official[id];
     head=region;
     const code=String(n);
-    source='https://jujutsukaisen.jp/images/'+(code.startsWith('s')?'chara_shimetsu/':'')+'chara_detail'+code.replace(/^s/,'')+'.png';
-    try { bytes=await readFile(join(cache,id+'.png')); }
+    const image=code.endsWith('.png') ? code :
+      (code.startsWith('s')?'chara_shimetsu/':'')+'chara_detail'+code.replace(/^s/,'')+'.png';
+    source='https://jujutsukaisen.jp/images/'+image;
+    const cacheName=code.endsWith('.png') ? image.replaceAll('/','-') : id+'.png';
+    try { bytes=await readFile(join(cache,cacheName)); }
     catch(err){
       if(err.code!=='ENOENT') throw err;
       const res=await fetch(source);
