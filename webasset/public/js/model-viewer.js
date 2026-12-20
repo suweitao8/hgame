@@ -48,7 +48,7 @@ export class CharacterModelViewer {
     this.uvControls.hidden = true;
     this.runButton.hidden = true;
     this.runButton.disabled = true;
-    this.runButton.textContent = '播放 Run';
+    this.runButton.textContent = '播放';
     this.uvSelect.replaceChildren();
     this.renderer = null;
     this.controls = null;
@@ -159,19 +159,20 @@ export class CharacterModelViewer {
     this.status.textContent = `${triangles.toLocaleString()} 三角面`;
 
     if (mode === 'low') {
-      const run = this.gltf.animations.find(clip => /run|running|跑步|奔跑/i.test(clip.name));
-      this.runButton.hidden = false;
-      if (run) {
+      const clips = this.gltf.animations;
+      const preview = clips.find(clip => /run|跑步|奔跑/i.test(clip.name))
+        || clips.find(clip => /walk|行走|步行/i.test(clip.name))
+        || clips.find(clip => /idle|待机/i.test(clip.name))
+        || clips[0];
+      if (preview) {
         this.mixer = new THREE.AnimationMixer(this.gltf.scene);
-        this.runAction = this.mixer.clipAction(run);
+        this.runAction = this.mixer.clipAction(preview);
+        this.runButton.hidden = false;
         this.runButton.disabled = false;
         this.runAction.play();
         this.playing = true;
-        this.runButton.textContent = '暂停 Run';
-        this.status.textContent += ` · ${run.name}`;
-      } else {
-        this.runButton.textContent = '无 Run 动画';
-        this.runButton.disabled = true;
+        this.runButton.textContent = '暂停';
+        if (preview.name) this.status.textContent += ` · ${preview.name}`;
       }
     }
     const clock = new THREE.Clock();
@@ -191,7 +192,7 @@ export class CharacterModelViewer {
     if (!this.runAction) return;
     this.playing = !this.playing;
     this.runAction.paused = !this.playing;
-    this.runButton.textContent = this.playing ? '暂停 Run' : '播放 Run';
+    this.runButton.textContent = this.playing ? '暂停' : '播放';
   }
 
   showUV() {
