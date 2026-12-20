@@ -27,20 +27,20 @@
       <button class="nav-tab" type="button" role="tab" id="nav-audio" data-workspace="audio" aria-controls="audio-view" aria-selected="false" tabindex="-1"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v4m4-9v14m5-17v20m5-15v10m4-7v4"/></svg>音效</button>
       <button class="nav-tab" type="button" role="tab" id="nav-music" data-workspace="music" aria-controls="music-view" aria-selected="false" tabindex="-1"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 17V6l13-3v12M8 10l13-3"/><ellipse cx="5" cy="18" rx="3" ry="2.5"/><ellipse cx="18" cy="16" rx="3" ry="2.5"/></svg>音乐</button>
     </nav>
-    <label class="library-project"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 6a2 2 0 0 1 2-2h6l3 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2zM2 11h20"/></svg>项目
-      <select id="character-category" aria-label="选择项目" disabled><option value="">全部项目</option></select>
-    </label>
+    <select id="character-category" aria-label="选择项目" disabled><option value="">全部项目</option></select>
   </header>
 
   <main id="shared-view" class="workspace-layout hgame-layout" hidden>
     <aside class="workspace-sidebar hgame-sidebar">
       <label class="character-search"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><input id="shared-search" type="search" placeholder="搜索场景" aria-label="搜索场景"></label>
-      <nav id="shared-list" style="overflow:auto"></nav>
+      <nav id="shared-list" aria-label="场景"></nav>
     </aside>
-    <section style="display:grid;grid-template-rows:auto 1fr auto;min-width:0;min-height:0;padding:16px;gap:12px">
-      <h2 id="shared-title"></h2>
-      <div id="shared-preview" style="display:flex;align-items:center;min-height:0;overflow:auto"></div>
-      <div id="shared-details"></div>
+    <section class="scene-stage" aria-labelledby="shared-title">
+      <header>
+        <h2 id="shared-title" aria-live="polite"></h2>
+        <div id="shared-details"></div>
+      </header>
+      <button type="button" id="shared-preview" aria-label="放大场景" hidden></button>
     </section>
   </main>
   <script type="module" src="./js/shared-art.js"></script>

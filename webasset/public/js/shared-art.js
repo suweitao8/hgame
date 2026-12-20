@@ -10,33 +10,34 @@ const preview = document.querySelector('#shared-preview');
 const root = '/api/hgame/shared/';
 let records = [], type;
 
+function setZoom(zoomed) {
+  preview.classList.toggle('zoomed', zoomed);
+  preview.setAttribute('aria-label', zoomed ? '缩小场景' : '放大场景');
+  preview.scrollTo(0, 0);
+}
+preview.onclick = () => setZoom(!preview.classList.contains('zoomed'));
+
 function select(row) {
-  preview.querySelector('video')?.pause();
   preview.replaceChildren();
-  preview.scrollLeft = 0;
-  title.textContent = row?.name || '暂无匹配资源';
+  setZoom(false);
+  const images = row?.files.filter(f => f.size) ?? [];
+  preview.hidden = !images.length;
+  title.textContent = row?.name || '无匹配场景';
   details.textContent = '';
   if (!row) return;
   remember(projectKey('scene.id'), row.id);
   for (const button of list.children) button.setAttribute('aria-current', String(button.dataset.id === row.id));
-  const images = row.files.filter(f => f.size);
   for (const f of images) {
     const img = new Image();
     img.alt = f.name;
     img.src = root + [row.type, row.id, f.name].map(encodeURIComponent).join('/');
-    img.style.cssText = 'object-fit:contain;image-rendering:pixelated;max-height:100%;min-width:0;width:' + 100/images.length + '%';
-    img.onclick = () => {
-      for (const el of preview.children) {
-        const zoom = el.style.flexShrink !== '0';
-        el.style.flexShrink = zoom ? '0' : '1';
-        el.style.width = zoom ? el.naturalWidth + 'px' : 100/images.length + '%';
-        el.style.maxHeight = zoom ? 'none' : '100%';
-      }
-    };
     preview.append(img);
   }
-  details.textContent = [row.category, row.id, images.map(f => f.size.join('×')).join(' + '),
-    row.files.map(f => f.name.split('.').pop()).filter((v,i,a) => a.indexOf(v) === i).join(' · ')].join('   /   ');
+  const sizes = images.map(f => f.size.join('×'));
+  const dimensions = sizes.length > 1 && new Set(sizes).size === 1
+    ? sizes[0] + ' × ' + sizes.length : sizes.join(' + ');
+  const formats = [...new Set(images.map(f => f.name.split('.').pop().toUpperCase()))];
+  details.textContent = [project.value ? '' : row.category, dimensions, ...formats].filter(Boolean).join(' · ');
 }
 function render() {
   list.replaceChildren();
@@ -49,7 +50,9 @@ function render() {
     thumbnail.alt = '';
     thumbnail.loading = 'lazy';
     thumbnail.src = root + [row.type,row.id,row.files[0].name].map(encodeURIComponent).join('/');
-    button.append(thumbnail, row.name);
+    const name = document.createElement('span');
+    name.textContent = row.name;
+    button.append(thumbnail, name);
     button.dataset.id = row.id;
     button.onclick = () => select(row);
     list.append(button);
@@ -58,7 +61,6 @@ function render() {
   select(rows.find(row => row.id === id) || rows[0]);
 }
 async function open(workspace) {
-  preview.querySelector('video')?.pause();
   if (workspace !== 'scenes') return;
   type = 'scene';
   try {

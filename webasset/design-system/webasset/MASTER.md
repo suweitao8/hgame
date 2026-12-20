@@ -28,7 +28,7 @@ Do not introduce a hero section, FAQ layout, generic analytics dashboard, or ben
 - No marketing slogans, decorative English eyebrow labels, long introductions, or permanent paragraphs explaining obvious controls.
 - Prefer icons, thumbnails, filenames, and direct visual state over explanatory prose where the meaning is clear.
 - Put optional explanations in a tooltip or contextual help. Keep empty/error messages to one short sentence and offer the next action when useful.
-- Keep field labels visible; placeholders are examples, not labels.
+- Keep labels visible for data entry and ambiguous fields. The top-right project filter shows only the native select and its current value. Use aria-label="选择项目" without a visible prefix, folder icon or helper copy.
 
 ## Visual language
 
