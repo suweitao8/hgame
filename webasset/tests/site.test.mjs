@@ -242,15 +242,18 @@ test('two generation modes produce different modelling briefs', () => {
   assert.match(standard, /严禁纯白/);
   assert.match(humanoid, /前视图/);
   assert.match(humanoid, /侧视图/);
-  assert.match(humanoid, /握拳/);
+  for (const rule of [/写实 CG/, /方形合图/, /朝右正侧面/, /通栏.*顶视图/, /水平 T 姿/, /掌心朝下/, /五指分开/, /直腕/]) {
+    assert.match(humanoid, rule);
+  }
+  assert.doesNotMatch(humanoid, /双视图|握拳|朝画面左侧|强制缩短|必须转换为直立|膝盖以上/);
   assert.match(humanoid, /正面左手、正面右手、侧面近侧手/);
-  assert.match(humanoid, /任一人形手出现摊掌、伸指或手腕下垂/);
+  assert.match(humanoid, /甲缘、指缝和虎口/);
   assert.match(humanoid, /猫狗等圆收兽爪保留原生爪型/);
   assert.doesNotMatch(standard, /正面左手、正面右手、侧面近侧手/);
   assert.match(humanoid, /自然站距/);
   assert.match(humanoid, /微微分开/);
   assert.match(humanoid, /脚内侧约留一只脚掌或靴子的宽度/);
-  for (const rule of [/彻底移除一切斗篷/, /膝盖以上/, /保留原有袖型、袖长、蓬度和褶皱/, /只收窄腕部袖口/]) {
+  for (const rule of [/保留原有袖型、袖长、蓬度和褶皱/, /宽袖、长袍和斗篷分件/]) {
     assert.match(humanoid, rule);
     assert.doesNotMatch(standard, rule);
   }
@@ -361,7 +364,7 @@ test('generation mode survives storage and does not replace the other form', asy
       assert.match(generationPrompts[1], /前视图/);
       assert.match(generationPrompts[1], /#333333/);
       assert.match(generationPrompts[1], /纯角色原则｜最高优先级/);
-      assert.match(generationPrompts[1], /影视.*唯一外观标准/);
+      assert.match(generationPrompts[1], /已确认的正面全身稿.*写实 CG 方形合图/);
       assert.deepEqual(generationReferences[0], [path.join(characterRoot, 'images', 'ref.png')]);
       const catalog = JSON.parse(await readFile(catalogFile, 'utf8'));
       const filmPath = path.join(assetRoot, ...catalog.characters[0].generatedAssets[0].path.split('/'));

@@ -44,13 +44,15 @@ test('replaced white-background dog image is no longer queued for regeneration',
   assert.doesNotMatch(filmSection, /试脸图/);
   assert.match(filmSection, /遮住发型和服装后/);
   assert.match(filmSection, /旧稿仅用于保留已通过的部分/);
-  assert.match(filmSection, /影视稿确认后再进入模型图/);
+  assert.match(filmSection, /已有正面全身定稿可直接进入建模三视图/);
   assert.match(report, /默认形态（四栏六视图）：\*\*1 个任务\*\*/);
   assert.match(report, /\| 刀盾狗 \| 已有 \| 待生成 \|/);
   assert.match(report, /\| 刘华强 \| 已有 \| 待生成 \|/);
   assert.doesNotMatch(report.split('## 二、模型参考')[0], /### \d+\. 刀盾狗/);
   assert.match(report, /影视图：`characters\/daodun-dog\/generated\/default-6view-daodun-dog-20261110-v2.png`/);
-  assert.match(report, /奶蛙[\s\S]*?请先生成影视图/);
+  assert.match(report, /奶蛙[\s\S]*?优先查已有正面全身稿/);
+  assert.match(report, /正面.*朝右正侧.*顶视图/);
+  assert.doesNotMatch(report, /双视图|请先生成影视图|握拳规范/);
 });
 
 test('legacy white-background dog image still appears in regeneration queue', async () => {

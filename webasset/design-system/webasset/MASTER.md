@@ -15,9 +15,9 @@
 1. Keep 角色、场景、音效、音乐 in the top bar. The project selector stays at the top right and filters characters and scenes together.
 2. Keep search and asset selection in the left rail. Use the remaining space for the active preview.
 3. Character stages follow 设定、高模、精修、动画. Keep counts in the header and playback controls near the model.
-   - Use 资料、四列正面全身稿、正面全身、三视图 for character design. Keep identity and the full front view inside 资料. Crop its upper half for the sidebar. Keep reference files in storage without a separate gallery.
+   - Use 资料、四列正面全身稿、正面全身、三视图 for character design. Only undecided original designs need four candidates. Use a horizontal T pose with front and right-facing side above a full-width overhead view. Keep identity and the full front view inside 资料. Crop its upper half for the sidebar. Keep reference files in storage without a separate gallery.
    - Open one high-poly model directly. Resolve each production model once, preferring the primary GLB and falling back to the catalog. Keep previews, textures, intermediate models and archive files out of the picker. Expose model and UV views in 精修, and one action picker in 动画. Offer 3D and 序列帧 as preview modes only when both exist. Keep the action, frame and playback state across switches.
-   - For new or rebaked KaisenPK character actions, use the approved 铜哨二连斩 cadence of 8 poses per second. Share the same held poses and frame durations between STEP 3D and sprite previews. Honor the recorded timebase, exact final hold and original duration. Keep existing assets at their authored timing.
+   - For new or rebaked character actions in every project, use the approved 铜哨二连斩 cadence of 8 poses per second. Share the same held poses and frame durations between STEP 3D and sprite previews. Honor the recorded timebase, exact final hold and original duration. Keep existing assets at their authored timing.
 4. Keep music prompts collapsible and audio transport below the waveform.
 5. Stack the rail above the preview on phones. Allow local scrolling within compact toolbars.
 
