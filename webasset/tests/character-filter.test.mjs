@@ -30,3 +30,10 @@ test('scene project uses the same label as characters, explicit overrides win', 
   assert.equal(sceneProject({project:'Other'}, data), 'Other');
   assert.equal(sceneProject({}, data), '未分类');
 });
+
+test('combined lookup uses character, form and action terms within one project',()=>{
+  const row={name:'陀艮',category:'咒术回战',keywords:['直立形态','奔跑']};
+  assert.deepEqual(matching([row],'咒术回战','陀艮 直立 奔跑'),[row]);
+  assert.deepEqual(matching([row],'咒术回战','陀艮 幼体'),[]);
+  assert.deepEqual(matching([row],'其他','直立'),[]);
+});

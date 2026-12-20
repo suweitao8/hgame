@@ -19,6 +19,9 @@ export async function mergeLibrary(records) {
     const character = byId.get(id) || { id, name:row.name, readonly:true, assets:[], generatedAssets:[], models:{} };
     byId.set(id, character);
     character.packFiles ??= [];
+    character.keywords = [...(character.keywords || []), row.kaisenId, row.display?.form,
+      row.display?.origin, ...(row.display?.aliases || []),
+      ...(row.actions || []).flatMap(action => [action.id, action.label])].filter(Boolean);
     const key = 'action.' + id;
     const playback = row.actions?.length ? createPlayback(row.actions, recall(key), v => remember(key,v)) : null;
     if (playback) playback.camera = row.actionCamera;

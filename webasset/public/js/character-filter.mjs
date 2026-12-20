@@ -40,10 +40,14 @@ export function counts(rows) {
 }
 
 export function matching(rows, category, input) {
-  const query = input.trim().toLocaleLowerCase();
-  return rows.filter(row => (!category || row.category === category) &&
-    (!query || [row.id, row.name, row.category, ...row.keywords || [], ...row.aliases || []]
-      .some(text => String(text).toLocaleLowerCase().includes(query))));
+  const terms = input.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
+  return rows.filter(row => {
+    if (category && row.category !== category) return false;
+    if (!terms.length) return true;
+    const fields = [row.id, row.name, row.category, ...row.keywords || [], ...row.aliases || []]
+      .map(value => String(value ?? '').toLocaleLowerCase());
+    return terms.every(term => fields.some(field => field.includes(term)));
+  });
 }
 
 export function sceneProject(row, categories) {

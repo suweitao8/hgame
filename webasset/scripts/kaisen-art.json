@@ -1,0 +1,314 @@
+{
+  "mob-brass": {
+    "name": "铜哨",
+    "form": "项目原稿",
+    "origin": "项目原稿",
+    "page": null,
+    "source": "production/brass-v3/design/brass.png",
+    "sourceSha256": "049b2003f305d89c6cc827210a7c139894a21db79c3e2dc88e88a4fd8512729a",
+    "head": [
+      254,
+      0,
+      234
+    ],
+    "rect": [
+      66,
+      16,
+      374,
+      855
+    ]
+  },
+  "mob-finger-lesser": {
+    "name": "枯指佝偻",
+    "form": "项目原稿",
+    "origin": "项目原稿",
+    "page": null,
+    "source": "production/mob-gaunt-v8/design/sheet.png",
+    "sourceSha256": "10c8687d3bd6dd05d2e6dfd610de58fd4869cdb14e7c88a2c36ebc5841b10ea0",
+    "head": "gaunt",
+    "rect": [
+      59,
+      33,
+      506,
+      866
+    ]
+  },
+  "mob-womb-embryo": {
+    "name": "封符缚躯",
+    "form": "项目原稿",
+    "origin": "项目原稿",
+    "page": null,
+    "source": "production/mob-womb-v8/design/sheet.png",
+    "sourceSha256": "4206a930cd74cc47f90fc6c9a886350af4d42c76982a5da18ec2a33406d296c3",
+    "head": "womb",
+    "rect": [
+      121,
+      30,
+      435,
+      872
+    ]
+  },
+  "gojo": {
+    "name": "五条悟",
+    "form": "黑眼罩",
+    "origin": "动画官网",
+    "page": "https://jujutsukaisen.jp/character/index_1st.php",
+    "source": "https://jujutsukaisen.jp/images/chara_detail4.png",
+    "sourceSha256": "91c1d8c02396840f47b9cae842ba3d01f02ea95768335d23ff3e5efdc42ada52",
+    "head": [
+      360,
+      0,
+      297
+    ],
+    "aliases": [
+      "五条"
+    ]
+  },
+  "sukuna": {
+    "name": "两面宿傩",
+    "form": "白袍",
+    "origin": "动画官网",
+    "page": "https://jujutsukaisen.jp/character/index_1st.php",
+    "source": "https://jujutsukaisen.jp/images/chara_detail5.png",
+    "sourceSha256": "cd67738eecaaa68364e1d327cff42e084248f5decc3b464b1d2ea10c96fdc827",
+    "head": [
+      357,
+      0,
+      300
+    ],
+    "aliases": [
+      "宿傩"
+    ]
+  },
+  "yuta": {
+    "name": "乙骨忧太",
+    "form": "白制服",
+    "origin": "动画官网",
+    "page": "https://jujutsukaisen.jp/character/",
+    "source": "https://jujutsukaisen.jp/images/chara_shimetsu/chara_detail7.png",
+    "sourceSha256": "1530262c826edacfaa083887bfde7d7ba95f7cdfe8bdff0177e19d7c2b75b190",
+    "head": [
+      368,
+      0,
+      304
+    ],
+    "aliases": [
+      "乙骨"
+    ]
+  },
+  "yuki": {
+    "name": "九十九由基",
+    "form": "黑色无袖上衣",
+    "origin": "动画官网",
+    "page": "https://jujutsukaisen.jp/character/",
+    "source": "https://jujutsukaisen.jp/images/chara_shimetsu/chara_detail9.png",
+    "sourceSha256": "bb74a15e8569d09c07ae4a8212ccc665702f39a2665dda98f24db781706283af",
+    "head": [
+      366,
+      0,
+      293
+    ]
+  },
+  "elite-finger-bearer": {
+    "name": "白面指魔",
+    "form": "白面长爪",
+    "origin": "项目原稿",
+    "page": null,
+    "source": "character/kaisen-elite-finger-bearer-v1/reference.jpg",
+    "sourceSha256": "93783f290323265582d2f02295509b7f9c216d5a192042dec4d3fc81d443ab24",
+    "head": [
+      335,
+      0,
+      180
+    ],
+    "rect": [
+      106,
+      4,
+      384,
+      596
+    ]
+  },
+  "elite-carapace": {
+    "name": "重甲背壳",
+    "form": "蓝黑背甲",
+    "origin": "项目原稿",
+    "page": null,
+    "source": "character/kaisen-elite-carapace-v1/reference.jpg",
+    "sourceSha256": "2aec085a2e589c3f4d57f89e4b95c6dadb0e6413cf0643ac803d77ea4c31035d",
+    "head": [
+      390,
+      24,
+      274
+    ],
+    "rect": [
+      97,
+      4,
+      404,
+      597
+    ]
+  },
+  "mahito": {
+    "name": "真人",
+    "form": "长发",
+    "origin": "动画官网",
+    "page": "https://jujutsukaisen.jp/character/index_1st.php",
+    "source": "https://jujutsukaisen.jp/images/chara_detail22.png",
+    "sourceSha256": "9e72257ba65854aa194bfc0ad657687418df290dc9440209a14033df295d0d02",
+    "head": [
+      317,
+      9,
+      332
+    ]
+  },
+  "hanami": {
+    "name": "花御",
+    "form": "左臂包裹",
+    "origin": "动画官网",
+    "page": "https://jujutsukaisen.jp/character/index_1st.php",
+    "source": "https://jujutsukaisen.jp/images/chara_detail19.png",
+    "sourceSha256": "c9db0a85282913560446f3db6ac700dfe3c0a8c7aa7693dc73649aede22bec86",
+    "head": [
+      341,
+      5,
+      331
+    ]
+  },
+  "jogo": {
+    "name": "漏瑚",
+    "form": "火山头",
+    "origin": "动画官网",
+    "page": "https://jujutsukaisen.jp/character/index_1st.php",
+    "source": "https://jujutsukaisen.jp/images/chara_detail18.png",
+    "sourceSha256": "74fa67cf38f912bca0286e652ec9a32af57b7fbd26df138823856b0850633dfc",
+    "head": [
+      352,
+      149,
+      375
+    ]
+  },
+  "dagon": {
+    "name": "陀艮",
+    "form": "蜕变后直立形态",
+    "origin": "动画官网",
+    "page": "https://jujutsukaisen.jp/character/category4.php",
+    "source": "https://jujutsukaisen.jp/images/chara_category4/chara_detail21.png",
+    "sourceSha256": "5bb247c4972dd2e0281f755da61e63a95a4f1c9aba1c8b4483502c37489e0156",
+    "head": [
+      365,
+      5,
+      384
+    ],
+    "aliases": [
+      "成体",
+      "人形",
+      "涩谷事变"
+    ]
+  },
+  "kenjaku": {
+    "name": "伪夏油 (羂索)",
+    "form": "夏油外貌、额头缝线",
+    "origin": "动画官网",
+    "page": "https://jujutsukaisen.jp/character/",
+    "source": "https://jujutsukaisen.jp/images/chara_shimetsu/chara_detail30.png",
+    "sourceSha256": "4606bf5e9b9cd904949a52c8e28ca83a4da6a33c2d9b2cbf3694171eaf2ca2c6",
+    "head": [
+      368,
+      0,
+      308
+    ],
+    "aliases": [
+      "羂索",
+      "伪夏油"
+    ]
+  },
+  "yaga": {
+    "name": "夜蛾正道",
+    "form": "墨镜",
+    "origin": "动画官网",
+    "page": "https://jujutsukaisen.jp/character/index_1st.php",
+    "source": "https://jujutsukaisen.jp/images/chara_detail12.png",
+    "sourceSha256": "398a34636654ce563eb086a9baa28301d64bd72c1d58fb8f1e78b1bf0708c633",
+    "head": [
+      371,
+      0,
+      297
+    ]
+  },
+  "panda": {
+    "name": "熊猫",
+    "form": "熊猫形态",
+    "origin": "动画官网",
+    "page": "https://jujutsukaisen.jp/character/index_1st.php",
+    "source": "https://jujutsukaisen.jp/images/chara_detail8.png",
+    "sourceSha256": "8f2a306e6690273992e9a4ac592de4f8bfb298114d82f090ddc9fe6402e2bf37",
+    "head": [
+      359,
+      19,
+      425
+    ]
+  },
+  "maki": {
+    "name": "禅院真希",
+    "form": "持咒具",
+    "origin": "动画官网",
+    "page": "https://jujutsukaisen.jp/character/index_1st.php",
+    "source": "https://jujutsukaisen.jp/images/chara_detail6.png",
+    "sourceSha256": "03b6d0f5f3ed154e00f05e683673331fed1c1c9d3363faf4a68db4b7bca13bac",
+    "head": [
+      365,
+      12,
+      286
+    ],
+    "aliases": [
+      "真希"
+    ]
+  },
+  "megumi": {
+    "name": "伏黑",
+    "form": "高专制服",
+    "origin": "动画官网",
+    "page": "https://jujutsukaisen.jp/character/index_1st.php",
+    "source": "https://jujutsukaisen.jp/images/chara_detail2.png",
+    "sourceSha256": "afd15daa6fc1ae40404e74565070f19938afb7d44d8ed9e595c3767fe43bebfd",
+    "head": [
+      374,
+      0,
+      295
+    ],
+    "aliases": [
+      "伏黑惠"
+    ]
+  },
+  "toji": {
+    "name": "甚尔",
+    "form": "黑上衣、白裤",
+    "origin": "动画官网",
+    "page": "https://jujutsukaisen.jp/character/index_2nd.php",
+    "source": "https://jujutsukaisen.jp/images/chara_detail12_2nd.png",
+    "sourceSha256": "8fe5293da1616e6053d4718afc4edc52e1f2ead4e4897b0dbe5e6b0a64097e99",
+    "head": [
+      318,
+      0,
+      327
+    ],
+    "aliases": [
+      "伏黑甚尔"
+    ]
+  },
+  "yuji": {
+    "name": "虎杖",
+    "form": "红色连帽制服",
+    "origin": "动画官网",
+    "page": "https://jujutsukaisen.jp/character/index_1st.php",
+    "source": "https://jujutsukaisen.jp/images/chara_detail1.png",
+    "sourceSha256": "26662466d4d97b83b9d0d27f6eb5263de90d8389b3e654c8110de19df66e9c2b",
+    "head": [
+      360,
+      12,
+      313
+    ],
+    "aliases": [
+      "虎杖悠仁"
+    ]
+  }
+}
