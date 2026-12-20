@@ -1,4 +1,4 @@
-import { sharedReady } from './projects.js';
+import { sharedReady, projectKey } from './projects.js';
 import { previewFiles, stageModels, embeddedMotion } from './character-filter.mjs';
 import { createPlayback } from './action-playback.mjs';
 import { showSequence } from './sequence-player.js';
@@ -58,13 +58,13 @@ export function clearStage() {
 export function showStep(character, step, showPane, showModel, requestedDesign) {
   clearStage();
   remember('step.' + character.id, step);
-  const prefix = ['motion','bake'].includes(step) ? 'playback.' : 'version.';
-  let versionKey = prefix + character.id + '.' + step;
   const files = previewFiles(character.packFiles || []);
   const hasDesign = character.assets?.length || character.generatedAssets?.length;
   const present = new Set(files.map(f => f.stage));
   const embedded = embeddedMotion(character.models, files);
-  if (embedded) present.add('motion');
+  const hasModel = !!embedded || present.has('motion');
+  const hasSequence = present.has('bake');
+  if (hasModel || hasSequence) present.add('motion');
   if (hasDesign || !character.readonly) present.add('design');
   if (character.models?.high) present.add('high');
   if (character.models?.low) present.add('refine');
@@ -75,12 +75,35 @@ export function showStep(character, step, showPane, showModel, requestedDesign) 
   const tabs = document.querySelector('#design-tabs');
   tabs.hidden = step !== 'design';
   const options = [];
-  const picker = document.querySelector('#stage-version');
+  let picker = document.querySelector('#stage-version');
   const note = document.querySelector('#design-note');
   note.hidden = true;
   picker.hidden = true;
   picker.replaceChildren();
   picker.onchange = null;
+  const preview = document.querySelector('#motion-preview');
+  preview.hidden = step !== 'motion' || !hasModel || !hasSequence;
+  if (step === 'motion') {
+    const key = projectKey('character.preview');
+    const mode = hasSequence && (!hasModel || recall(key) === 'bake') ? 'bake' : 'motion';
+    for (const button of preview.children) {
+      const selected = button.dataset.preview === mode;
+      button.setAttribute('aria-pressed', String(selected));
+      button.onclick = () => {
+        if (selected) return;
+        remember(key, button.dataset.preview);
+        showStep(character, 'motion', showPane, showModel);
+      };
+    }
+    // Keep the two storage formats internal to the single animation stage.
+    step = mode;
+    if (mode === 'bake') {
+      showPane('files');
+      picker = document.querySelector('#model-clip');
+    }
+  }
+  const prefix = ['motion','bake'].includes(step) ? 'playback.' : 'version.';
+  let versionKey = prefix + character.id + '.' + step;
   if (step === 'high') return showModel('high');
   if (step === 'motion' && embedded) return showModel('motion', embedded);
   let staged = files.filter(f => f.stage === step);
@@ -115,7 +138,7 @@ export function showStep(character, step, showPane, showModel, requestedDesign) 
     const label = shared?.actions.find(a => a.id === f.actionId)?.label || fileLabel(f);
     options.push([label, () => {
       if (f.ext === 'glb') return showModel('motion', f);
-      showPane('files');
+      if (step !== 'bake') showPane('files');
       const content = document.createElement('div');
       content.className = 'stage-media';
       if (f.sequenceUrl) {
@@ -131,7 +154,7 @@ export function showStep(character, step, showPane, showModel, requestedDesign) 
       panel.append(content);
     }]);
   }
-  picker.setAttribute('aria-label', step === 'refine' ? '精修视图' : step === 'bake' ? '序列帧动作' : '版本');
+  picker.setAttribute('aria-label', step === 'refine' ? '精修视图' : step === 'bake' ? '动画片段' : '版本');
   picker.replaceChildren(...options.map(([name],i) => new Option(name,String(i))));
   picker.hidden = options.length < 2;
   const saved = recall(versionKey);
@@ -151,6 +174,6 @@ export function showStep(character, step, showPane, showModel, requestedDesign) 
   else {
     showPane('files');
     const empty = {refine:'暂无精修模型', bake:'暂无序列帧', casting:'暂无四列正面全身稿', selected:'暂无正面全身图', views:'暂无三视图'};
-    panel.textContent = step === 'motion' ? '暂无骨骼动画' : empty[design || step] || '暂无阶段产物';
+    panel.textContent = step === 'motion' ? '暂无动画' : empty[design || step] || '暂无阶段产物';
   }
 }

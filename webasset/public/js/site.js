@@ -308,6 +308,7 @@ function clearSelection() {
   document.querySelector('#design-tabs').hidden = true;
   document.querySelector('#design-note').hidden = true;
   document.querySelector('#stage-version').hidden = true;
+  document.querySelector('#motion-preview').hidden = true;
   selectAssetStage('files');
   const panel = document.querySelector('#stage-files');
   clearStage();
@@ -492,7 +493,8 @@ function selectCharacter(characterId) {
   activeCharacterId = character.id;
   remember(projectKey('character.id'), character.id);
   const last = recall(projectKey('character.step'), recall('step.' + character.id));
-  const saved = last === 'delivery' ? 'bake' : last === 'rig' ? 'motion' : last;
+  if (['bake','delivery'].includes(last)) remember(projectKey('character.preview'), 'bake');
+  const saved = ['bake','delivery','rig'].includes(last) ? 'motion' : last;
   const step = [...document.querySelectorAll('[data-step]')].find(btn => btn.dataset.step === saved)?.dataset.step;
   categoryLabel.textContent = character.category;
   closeCharacterRename();
@@ -506,7 +508,7 @@ function selectCharacter(characterId) {
   renderProfileFront(character);
   if (character.readonly) {
     assetSettings.replaceChildren();
-    openStep(step || (character.packFiles.some(f => f.stage === 'design') ? 'design' : 'bake'));
+    openStep(step || (character.packFiles.some(f => f.stage === 'design') ? 'design' : 'motion'));
     return;
   }
   renderCharacterSettings(character);

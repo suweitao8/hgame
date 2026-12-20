@@ -65,12 +65,17 @@
         <button type="button" data-step="high">高模</button>
         <button type="button" data-step="refine">精修</button>
         <button type="button" data-step="motion">动画</button>
-        <button type="button" data-step="bake">序列帧</button>
       </nav>
         <span id="asset-model-status" role="status" aria-live="polite"></span>
         <span id="design-note" hidden></span>
         <select id="stage-version" aria-label="阶段文件与版本" hidden></select>
-        <select id="model-clip" aria-label="动画片段" hidden></select>
+        <div class="motion-tools">
+          <div id="motion-preview" role="group" aria-label="动画预览" hidden>
+            <button type="button" data-preview="motion" aria-pressed="true">3D</button>
+            <button type="button" data-preview="bake" aria-pressed="false">序列帧</button>
+          </div>
+          <select id="model-clip" aria-label="动画片段" hidden></select>
+        </div>
       </div>
       <div id="design-tabs" class="character-steps" role="tablist" aria-label="设定阶段" hidden>
         <button class="asset-stage-tab" data-asset-stage="settings" role="tab">资料</button>

@@ -245,8 +245,17 @@ body button:active:not(:disabled) { translate:0 1px; box-shadow:none }
 .production-bar .character-steps { min-width:0; max-width:100%; border:none; padding:2px 4px 5px 2px; margin-right:auto }
 .production-bar .character-steps button { padding-inline:12px }
 .production-bar #asset-model-status { margin:0 0 0 auto }
-.production-bar :is(#stage-version, #model-clip) { order:6; margin-left:auto; flex:0 1 265px; min-width:0 }
-@container (max-width:840px) {
+.production-bar :is(#stage-version, .motion-tools) { order:6; margin-left:auto; flex:0 1 265px; min-width:0 }
+.motion-tools { display:flex; align-items:center; justify-content:flex-end; gap:8px; max-width:100% }
+.motion-tools:not(:has(> :not([hidden]))) { display:none }
+.production-bar .motion-tools:has(#motion-preview:not([hidden])) { flex-basis:385px }
+#motion-preview { display:flex; flex:none; border:var(--stroke); border-radius:8px; background:var(--panel); overflow:hidden }
+#motion-preview button { border:0; padding:6px 10px; font-size:13px; font-weight:700; background:transparent; color:var(--ink); cursor:pointer }
+#motion-preview button:hover { background:#fff1b6 }
+#motion-preview button[aria-pressed=true] { background:var(--mint); box-shadow:inset 0 -2px var(--accent) }
+#motion-preview button:focus-visible { outline-offset:-3px }
+#model-clip { min-width:0; flex:1 1 265px; max-width:265px }
+@container (max-width:920px) {
   .production-bar:has(#model-clip:not([hidden])) #asset-model-status[title]:not([title=""]) { display:none }
 }
 .production-bar #design-note { overflow:hidden; white-space:nowrap; text-overflow:ellipsis }

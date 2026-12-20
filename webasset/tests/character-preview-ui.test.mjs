@@ -3,8 +3,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
-test('animation and sequence pickers share the end of the stage bar', () => {
-  const bar = html.split('class="production-bar"')[1].split('</div>')[0];
+test('one animation stage offers two preview modes and one clip picker', () => {
+  const bar = html.split('class="production-bar"')[1].split('id="design-tabs"')[0];
+  assert.doesNotMatch(bar, /data-step="bake"/);
+  assert.deepEqual([...bar.matchAll(/data-preview="([^"]+)"[^>]*>([^<]+)/g)].map(m => m.slice(1)),
+    [['motion','3D'], ['bake','序列帧']]);
   assert.deepEqual([...bar.matchAll(/<select id="([^"]+)"/g)].map(m => m[1]), ['stage-version', 'model-clip']);
 });
 test('character viewer has no file download', () => {
