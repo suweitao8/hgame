@@ -525,6 +525,12 @@ export function openAssetDb(dbPath) {
       sets.push('flow_voice_style = ?');
       values.push(patch.flowVoiceStyle);
     }
+    for (const key of ['props', 'personality']) {
+      if (patch[key] !== undefined) {
+        sets.push(key + '_json = ?');
+        values.push(JSON.stringify(patch[key]));
+      }
+    }
     if (!sets.length) return getCharacter(id);
     const now = new Date().toISOString();
     sets.push('updated_at = ?');

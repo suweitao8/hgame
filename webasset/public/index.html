@@ -85,9 +85,8 @@
       </nav>
       <div id="design-tabs" class="character-steps" role="tablist" aria-label="设定阶段" hidden>
         <button class="asset-stage-tab" data-asset-stage="casting" role="tab">四列正面全身稿</button>
-        <button class="asset-stage-tab" data-asset-stage="selected" role="tab">选定方案</button>
+        <button class="asset-stage-tab" data-asset-stage="selected" role="tab">正面全身</button>
         <button class="asset-stage-tab" data-asset-stage="views" role="tab">三视图</button>
-        <button class="asset-stage-tab" data-asset-stage="gallery" role="tab">参考图</button>
         <button class="asset-stage-tab" data-asset-stage="settings" role="tab">资料</button>
       </div>
       <div id="asset-stage-body" class="assets-stage-body" data-asset-tab="models">
@@ -120,21 +119,8 @@
           </div>
         </section>
 
-        <div id="asset-gallery-pane" hidden>
-          <section class="asset-reference-section" aria-labelledby="asset-reference-heading">
-            <div class="asset-section-heading">
-              <h2 id="asset-reference-heading">参考图</h2>
-              <span id="asset-reference-count" class="asset-section-count"></span>
-            </div>
-            <div id="asset-results" class="asset-results asset-character-gallery" aria-live="polite"></div>
-          </section>
-        </div>
-
-        <div id="asset-settings-pane" class="asset-details-columns" hidden>
-          <section class="asset-settings-section" aria-labelledby="asset-settings-heading">
-            <div class="asset-section-heading">
-              <h2 id="asset-settings-heading">设定</h2>
-            </div>
+        <div id="asset-settings-pane" hidden>
+          <section class="asset-settings-section" aria-label="角色资料">
             <div id="asset-settings" class="asset-settings-grid"></div>
           </section>
         </div>

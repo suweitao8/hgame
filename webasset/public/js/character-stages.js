@@ -60,7 +60,6 @@ export function showStep(character, step, showPane, showModel, requestedDesign) 
   if (step === 'design') {
     const available = new Set(staged.map(designStage));
     if (!character.readonly) {
-      available.add('gallery');
       available.add('settings');
     }
     const key = 'design.' + character.id;
@@ -70,12 +69,11 @@ export function showStep(character, step, showPane, showModel, requestedDesign) 
     staged = staged.filter(f => designStage(f) === design);
     for (const tab of tabs.querySelectorAll('[data-asset-stage]')) {
       const id = tab.dataset.assetStage;
-      tab.hidden = ['gallery','settings'].includes(id) && !available.has(id);
+      tab.hidden = id === 'settings' && !available.has(id);
       tab.classList.toggle('populated', available.has(id));
       tab.setAttribute('aria-selected', String(id === design));
       tab.tabIndex = id === design ? 0 : -1;
     }
-    if (!character.readonly && design === 'gallery') options.push(['参考图', () => showPane('gallery')]);
     if (design === 'settings') options.push(['资料', () => showPane('settings')]);
   }
   if (step === 'high' && character.models?.high) options.push(['原始高模', () => showModel('high')]);
@@ -148,7 +146,7 @@ export function showStep(character, step, showPane, showModel, requestedDesign) 
   if (options.length) picker.onchange();
   else {
     showPane('files');
-    const empty = {casting:'暂无四列正面全身稿', selected:'尚未登记选定方案', views:'暂无三视图'};
+    const empty = {casting:'暂无四列正面全身稿', selected:'暂无正面全身图', views:'暂无三视图'};
     panel.textContent = empty[design] || (step === 'delivery' ? '暂无实机交付记录' : '暂无阶段产物');
   }
 }

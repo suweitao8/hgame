@@ -16,8 +16,6 @@ const characterCreateDialog = document.querySelector('#character-create-dialog')
 const characterCreateForm = document.querySelector('#character-create-form');
 const characterCreateError = document.querySelector('#character-create-error');
 const characterNameInput = characterCreateForm.elements.name;
-const assetReferenceCount = document.querySelector('#asset-reference-count');
-const assetResults = document.querySelector('#asset-results');
 const assetSettings = document.querySelector('#asset-settings');
 const assetEmpty = document.querySelector('#asset-empty');
 const assetToast = document.querySelector('#asset-toast');
@@ -31,7 +29,6 @@ const characterRenameInput = document.querySelector('#character-rename-input');
 const characterRenameSaveButton = characterRenameForm?.querySelector('.character-rename-save');
 const characterRenameCancelButton = characterRenameForm?.querySelector('.character-rename-cancel');
 const assetModelSection = document.querySelector('#asset-model-section');
-const assetGalleryPane = document.querySelector('#asset-gallery-pane');
 const assetSettingsPane = document.querySelector('#asset-settings-pane');
 const assetModelTabs = [...document.querySelectorAll('.asset-model-tab')];
 const assetModelFilename = document.querySelector('#asset-model-filename');
@@ -59,14 +56,13 @@ let selectedUvSource = recall('character.uv', 'low');
 let selectedAssetStage = 'models';
 
 function selectAssetStage(tabName) {
-  if (!['models', 'gallery', 'settings', 'files'].includes(tabName)) return;
+  if (!['models', 'settings', 'files'].includes(tabName)) return;
   selectedAssetStage = tabName;
   document.querySelector('#stage-files').hidden = tabName !== 'files';
   if (tabName !== 'models') modelViewer.clear();
-  if (tabName !== 'gallery') assetEmpty.hidden = true;
+  assetEmpty.hidden = true;
   if (assetStageBody) assetStageBody.dataset.assetTab = tabName;
   if (assetModelSection) assetModelSection.hidden = tabName !== 'models';
-  if (assetGalleryPane) assetGalleryPane.hidden = tabName !== 'gallery';
   if (assetSettingsPane) assetSettingsPane.hidden = tabName !== 'settings';
   if (tabName === 'models') {
     modelViewer.resize?.();
@@ -187,8 +183,6 @@ function sortCharactersForDisplay(list) {
 
 async function loadCharacters() {
   const requestVersion = ++characterRequestVersion;
-  assetResults.replaceChildren();
-  assetResults.classList.remove('asset-image-grid');
   assetEmpty.hidden = true;
 
   try {
@@ -441,40 +435,6 @@ characterRenameForm?.addEventListener('submit', async event => {
   if (characterRenameCancelButton) characterRenameCancelButton.disabled = false;
 });
 
-function fitCharacterReferenceImage(image, frame) {
-  const fit = () => {
-    if (!image.naturalWidth || !image.naturalHeight) return;
-
-    const frameStyle = window.getComputedStyle(frame);
-    const availableWidth = frame.clientWidth
-      - Number.parseFloat(frameStyle.paddingLeft || 0)
-      - Number.parseFloat(frameStyle.paddingRight || 0);
-    const availableHeight = frame.clientHeight
-      - Number.parseFloat(frameStyle.paddingTop || 0)
-      - Number.parseFloat(frameStyle.paddingBottom || 0);
-    if (availableWidth <= 0 || availableHeight <= 0) return;
-
-    const scale = Math.min(
-      availableWidth / image.naturalWidth,
-      availableHeight / image.naturalHeight,
-    );
-    image.style.width = `${Math.floor(image.naturalWidth * scale * 100) / 100}px`;
-    image.style.height = `${Math.floor(image.naturalHeight * scale * 100) / 100}px`;
-    image.dataset.fit = image.naturalHeight > image.naturalWidth ? 'portrait'
-      : image.naturalWidth > image.naturalHeight ? 'landscape' : 'square';
-  };
-
-  image.addEventListener('load', fit);
-  if (typeof ResizeObserver !== 'undefined') {
-    const observer = new ResizeObserver(fit);
-    observer.observe(frame);
-    image.addEventListener('error', () => observer.disconnect(), { once: true });
-  } else {
-    window.addEventListener('resize', fit);
-  }
-  if (image.complete && image.naturalWidth) fit();
-}
-
 function updateCharacterVoiceBadge(character) {
   if (!assetCharacterVoiceBadge) return;
   const voiceId = character?.flowVoice || '';
@@ -515,71 +475,9 @@ function selectCharacter(characterId) {
     openStep(step || (character.packFiles.some(f => f.stage === 'design') ? 'design' : 'bake'));
     return;
   }
-  const assets = (Array.isArray(character.assets) ? character.assets : []).slice(0, 4);
-  assetReferenceCount.textContent = `${assets.length}/4 张`;
-  assetResults.replaceChildren();
-  assetSettings.replaceChildren();
-  assetEmpty.hidden = true;
-
-  for (const asset of assets) {
-    const card = document.createElement('div');
-    card.className = 'asset-character-card';
-
-    const link = document.createElement('a');
-    link.className = 'asset-character-image';
-    link.href = ASSET_API + asset.url;
-    link.target = '_blank';
-    link.rel = 'noopener';
-    link.title = asset.name;
-
-    const image = document.createElement('img');
-    image.alt = character.name + ' - ' + asset.name;
-    image.loading = 'lazy';
-    image.decoding = 'async';
-    fitCharacterReferenceImage(image, link);
-    image.addEventListener('error', () => {
-      card.remove();
-      if (selectedAssetStage === 'gallery' && !assetResults.querySelector('.asset-character-image')) {
-        assetEmpty.textContent = '该角色的参考图片暂时无法读取。';
-        assetEmpty.hidden = false;
-      }
-    }, { once: true });
-    image.src = ASSET_API + asset.url;
-
-    link.append(image);
-    const deleteButton = document.createElement('button');
-    deleteButton.type = 'button';
-    deleteButton.className = 'asset-character-delete';
-    deleteButton.textContent = '×';
-    deleteButton.title = `删除 ${asset.name}`;
-    deleteButton.setAttribute('aria-label', `删除图片 ${asset.name}`);
-    deleteButton.addEventListener('click', event => {
-      event.stopPropagation();
-      openAssetDeleteConfirmation(card, character, asset);
-    });
-
-    card.append(link, deleteButton);
-    assetResults.append(card);
-  }
-
-  if (assets.length < 4) {
-    const addButton = document.createElement('button');
-    addButton.type = 'button';
-    addButton.className = 'asset-character-add';
-    addButton.textContent = '+';
-    addButton.title = '粘贴参考图';
-    addButton.setAttribute('aria-label', `为${character.name}粘贴参考图`);
-    addButton.addEventListener('click', () => { void pasteCharacterImage(); });
-    assetResults.append(addButton);
-  }
-
   renderCharacterSettings(character);
   openStep(step || 'design');
 
-  if (!assets.length && selectedAssetStage === 'gallery') {
-    assetEmpty.textContent = '该角色还没有登记参考图片。';
-    assetEmpty.hidden = false;
-  }
 }
 
 function showAssetToast(message, duration = 3000) {
@@ -589,166 +487,26 @@ function showAssetToast(message, duration = 3000) {
   assetToastTimer = setTimeout(() => { assetToast.hidden = true; }, duration);
 }
 
-function openAssetDeleteConfirmation(card, character, asset) {
-  assetResults.querySelectorAll('.asset-delete-confirmation').forEach(node => node.remove());
-  const confirmation = document.createElement('div');
-  confirmation.className = 'asset-delete-confirmation';
-  const message = document.createElement('span');
-  message.textContent = '删除角色库中的这张图片？旧项目原图不受影响。';
-  const actions = document.createElement('div');
-  actions.className = 'asset-delete-actions';
-  const cancel = document.createElement('button');
-  cancel.type = 'button';
-  cancel.className = 'asset-delete-cancel';
-  cancel.textContent = '取消';
-  const confirm = document.createElement('button');
-  confirm.type = 'button';
-  confirm.className = 'asset-delete-confirm';
-  confirm.textContent = '删除';
-  cancel.addEventListener('click', () => confirmation.remove());
-  confirm.addEventListener('click', async () => {
-    confirm.disabled = true;
-    cancel.disabled = true;
-    try {
-      const params = new URLSearchParams({ characterId: character.id, name: asset.name });
-      const response = await fetch(ASSET_API + '/api/assets?' + params, { method: 'DELETE' });
-      const result = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(result.message || `HTTP ${response.status}`);
-      activeCharacterId = character.id;
-      await loadCharacters();
-      showAssetToast(`已删除：${asset.name}`);
-    } catch (error) {
-      confirm.disabled = false;
-      cancel.disabled = false;
-      showAssetToast(`删除失败：${error.message || error}`);
-    }
-  });
-  actions.append(cancel, confirm);
-  confirmation.append(message, actions);
-  card.append(confirmation);
-}
-
-async function uploadCharacterImages(characterId, files) {
-  const picked = Array.from(files || []).filter(file => file && file.size > 0);
-  if (!picked.length) return;
-  const character = characters.find(item => item.id === characterId);
-  if (!character) return;
-
-  const availableSlots = Math.max(0, 4 - (Array.isArray(character.assets) ? character.assets.length : 0));
-  if (availableSlots === 0) {
-    showAssetToast('参考图最多 4 张，请先删除一张再添加。');
-    return;
-  }
-  const accepted = picked.slice(0, availableSlots);
-  if (accepted.length < picked.length) {
-    showAssetToast(`参考图最多 4 张，本次只添加前 ${accepted.length} 张。`);
-  }
-
-  const addButton = assetResults.querySelector('.asset-character-add');
-  if (addButton) addButton.disabled = true;
-  let uploaded = 0;
-  try {
-    for (const file of accepted) {
-      const params = new URLSearchParams({ characterId, name: file.name });
-      const response = await fetch(ASSET_API + '/api/assets?' + params, {
-        method: 'POST',
-        headers: { 'Content-Type': file.type || 'application/octet-stream' },
-        body: file,
-      });
-      const result = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(result.message || `HTTP ${response.status}`);
-      uploaded += 1;
-    }
-    activeCharacterId = characterId;
-    await loadCharacters();
-    showAssetToast(`已添加 ${uploaded} 张图片`);
-  } catch (error) {
-    activeCharacterId = characterId;
-    await loadCharacters();
-    showAssetToast(`添加失败：${error.message || error}`);
-  } finally {
-    const selected = characters.find(item => item.id === activeCharacterId);
-    const currentAddButton = assetResults.querySelector('.asset-character-add');
-    if (currentAddButton) currentAddButton.disabled = !selected;
-  }
-}
-
-async function readClipboardImageFiles(prefix) {
-  if (!navigator.clipboard?.read) throw new Error('当前浏览器不支持读取图片剪贴板');
-  const clipboardItems = await navigator.clipboard.read();
-  const files = [];
-  for (const item of clipboardItems) {
-    const type = item.types.find(value => ['image/png', 'image/jpeg', 'image/webp'].includes(value));
-    if (!type) continue;
-    const blob = await item.getType(type);
-    const extension = type === 'image/jpeg' ? 'jpg' : type === 'image/webp' ? 'webp' : 'png';
-    files.push(new File([blob], `${prefix}-${Date.now()}-${files.length + 1}.${extension}`, { type }));
-  }
-  return files;
-}
-
-async function pasteCharacterImage() {
-  if (!activeCharacterId) {
-    showAssetToast('请先选择一个角色。');
-    return;
-  }
-  try {
-    const files = await readClipboardImageFiles('reference');
-    if (!files.length) {
-      showAssetToast('剪贴板里没有 PNG、JPG 或 WebP 图片。');
-      return;
-    }
-    await uploadCharacterImages(activeCharacterId, files);
-  } catch (error) {
-    showAssetToast(`读取剪贴板失败：${error.message || error}。也可以直接 Ctrl+V。`, 5000);
-  }
-}
-
-window.addEventListener('paste', event => {
-  if (assetsView.hidden || !activeCharacterId) return;
-  const target = event.target instanceof HTMLElement ? event.target : null;
-  if (target?.closest('input, textarea, [contenteditable="true"]')) return;
-  const files = Array.from(event.clipboardData?.items || [])
-    .filter(item => ['image/png', 'image/jpeg', 'image/webp'].includes(item.type))
-    .map(item => item.getAsFile())
-    .filter(Boolean);
-  if (!files.length) return;
-  event.preventDefault();
-  const stamp = Date.now();
-  const namedFiles = files.map((file, index) => {
-    const extension = file.type === 'image/jpeg' ? 'jpg' : file.type === 'image/webp' ? 'webp' : 'png';
-    return new File([file], `clipboard-${stamp}-${index + 1}.${extension}`, { type: file.type });
-  });
-  void uploadCharacterImages(activeCharacterId, namedFiles);
-});
-
-async function saveCharacterVoice(characterId, flowVoice, flowVoiceStyle) {
+async function saveCharacterProfile(characterId, patch) {
   const response = await fetch(ASSET_API + '/api/characters/' + encodeURIComponent(characterId), {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ flowVoice, flowVoiceStyle }),
+    body: JSON.stringify(patch),
   });
   const result = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(result.message || `HTTP ${response.status}`);
   const updated = result.character;
-  const index = characters.findIndex(item => item.id === characterId);
-  if (index >= 0 && updated) {
-    characters[index] = {
-      ...characters[index],
-      flowVoice: updated.flowVoice || '',
-      flowVoiceStyle: updated.flowVoiceStyle || '',
-    };
-    if (activeCharacterId === characterId) {
-      updateCharacterVoiceBadge(characters[index]);
-    }
+  if (!updated) throw new Error('未收到角色资料');
+  const current = characters.find(item => item.id === characterId);
+  if (current) {
+    for (const field of Object.keys(patch)) current[field] = updated[field];
+    if (activeCharacterId === characterId) updateCharacterVoiceBadge(current);
   }
-  showAssetToast(`已保存音色：${updated?.flowVoice || '未配置'}`);
   return updated;
 }
 
 function renderCharacterSettings(character) {
-  const section = assetSettings.closest('.asset-settings-section');
-  section.hidden = false;
+  assetSettings.replaceChildren();
 
   const voiceCard = document.createElement('article');
   voiceCard.className = 'asset-setting-card asset-setting-card--voice';
@@ -799,89 +557,61 @@ function renderCharacterSettings(character) {
   styleInput.type = 'text';
   styleInput.className = 'asset-voice-style-input';
   styleInput.maxLength = 240;
-  styleInput.placeholder = 'Flow 演出提示词（如 feisty energetic anime teen girl）';
+  styleInput.placeholder = '例如  语速偏慢，语气沉稳，句尾轻收';
   styleInput.setAttribute('aria-label', 'Flow 演出提示词');
   styleInput.value = character.flowVoiceStyle || '';
 
-  let saving = false;
-  const commitVoice = async () => {
-    if (saving) return;
-    const nextVoice = voiceSelect.value;
-    const nextStyle = styleInput.value.trim();
-    if (nextVoice === (character.flowVoice || '') && nextStyle === (character.flowVoiceStyle || '')) return;
-    saving = true;
-    voiceSelect.disabled = true;
-    styleInput.disabled = true;
-    try {
-      const updated = await saveCharacterVoice(character.id, nextVoice, nextStyle);
-      if (updated) {
-        character.flowVoice = updated.flowVoice || '';
-        character.flowVoiceStyle = updated.flowVoiceStyle || '';
-      }
-    } catch (error) {
-      voiceSelect.value = character.flowVoice || '';
-      styleInput.value = character.flowVoiceStyle || '';
-      showAssetToast(`音色保存失败：${error.message || error}`, 5000);
-    } finally {
-      saving = false;
-      voiceSelect.disabled = false;
-      styleInput.disabled = false;
-    }
-  };
-
-  voiceSelect.addEventListener('change', () => { void commitVoice(); });
-  styleInput.addEventListener('change', () => { void commitVoice(); });
-  styleInput.addEventListener('keydown', event => {
-    if (event.key === 'Enter') {
-      event.preventDefault();
-      styleInput.blur();
-      void commitVoice();
-    }
-  });
-
-  voiceControls.append(voiceSelect, styleInput);
-  voiceCard.append(voiceHeading, voiceControls);
-  assetSettings.append(voiceCard);
-
-  const settings = [
-    { id: 'props', title: '道具', items: Array.isArray(character.props) ? character.props : [], empty: '暂无绑定道具' },
-    { id: 'personality', title: '性格', items: Array.isArray(character.personality) ? character.personality : [], empty: '尚未设置性格' },
-  ];
-
-  for (const setting of settings) {
-    const card = document.createElement('article');
-    card.className = `asset-setting-card asset-setting-card--${setting.id}`;
-
-    const heading = document.createElement('div');
-    heading.className = 'asset-setting-card-heading';
-    const title = document.createElement('h3');
-    title.textContent = setting.title;
-    heading.append(title);
-
-    const items = document.createElement('div');
-    items.className = 'asset-setting-items asset-setting-tags';
-    const values = setting.items
-      .filter(item => typeof item === 'string' && item.trim())
-      .map(item => item.trim());
-    if (values.length) {
-      for (const value of values) {
-        const tag = document.createElement('span');
-        tag.className = 'asset-setting-tag';
-        tag.textContent = value;
-        items.append(tag);
-      }
-    } else {
-      const empty = document.createElement('span');
-      empty.className = 'asset-setting-empty';
-      empty.textContent = setting.empty;
-      items.append(empty);
-    }
-
-    card.append(heading, items);
-    assetSettings.append(card);
+  function field(label, control) {
+    const wrapper = document.createElement('label');
+    wrapper.append(label, control);
+    return wrapper;
   }
-}
 
+  function bind(control, key, parse, format) {
+    control.addEventListener('change', async () => {
+      const value = parse(control.value);
+      control.disabled = true;
+      try {
+        const result = await saveCharacterProfile(character.id, { [key]: value });
+        control.value = format(result[key]);
+        showAssetToast(character.name + ' · 资料已保存', 1800);
+      } catch (error) {
+        showAssetToast('未保存 · ' + error.message, 5000);
+        control.value = format(character[key]);
+      } finally {
+        control.disabled = false;
+      }
+    });
+    if (control.tagName === 'INPUT') control.onkeydown = event => {
+      if (event.key === 'Enter' && !event.isComposing) control.blur();
+    };
+  }
+
+  const text = value => value || '';
+  bind(voiceSelect, 'flowVoice', text, text);
+  bind(styleInput, 'flowVoiceStyle', value => value.trim(), text);
+  voiceControls.append(field('音色预设', voiceSelect), field('演出提示词', styleInput));
+  voiceCard.append(voiceHeading, voiceControls);
+
+  const profile = document.createElement('article');
+  profile.className = 'asset-setting-card';
+  const heading = document.createElement('h3');
+  heading.textContent = '角色设定';
+  profile.append(heading);
+  for (const [key, title, example] of [
+    ['personality', '性格', '沉稳、谨慎、重承诺'],
+    ['props', '道具', '铜哨、旧背包'],
+  ]) {
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.placeholder = '例如  ' + example;
+    const format = items => (items || []).join('、');
+    input.value = format(character[key]);
+    bind(input, key, value => value.split(/[、，,]/).map(item => item.trim()).filter(Boolean), format);
+    profile.append(field(title, input));
+  }
+  assetSettings.append(profile, voiceCard);
+}
 
 window.addEventListener('webasset:open-asset', event => {
   const { workspace, id } = event.detail || {};

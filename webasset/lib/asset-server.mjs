@@ -538,9 +538,18 @@ export function createAssetHandler({
       const hasName = input.name !== undefined;
       const hasVoice = input.flowVoice !== undefined;
       const hasVoiceStyle = input.flowVoiceStyle !== undefined;
-      if (!hasName && !hasVoice && !hasVoiceStyle) throw new Error('BAD_BODY');
+      const fields = ['props', 'personality'].filter(key => input[key] !== undefined);
+      if (!hasName && !hasVoice && !hasVoiceStyle && !fields.length) throw new Error('BAD_BODY');
 
       const patch = parseFlowVoicePatch(input);
+      for (const key of fields) {
+        const list = input[key];
+        if (!Array.isArray(list) || list.length > 24 ||
+            list.some(item => typeof item !== 'string' || item.trim().length > 64)) {
+          throw new Error('BAD_PROFILE_LIST');
+        }
+        patch[key] = cleanUniqueStringList(list);
+      }
       if (hasName) {
         const name = typeof input.name === 'string' ? input.name.trim() : '';
         if (!name || name.length > 64 || /[\x00-\x1f\x7f]/.test(name)) throw new Error('BAD_NAME');
@@ -1398,6 +1407,7 @@ export function createAssetHandler({
         } catch (error) {
           const code = error?.message || 'ERROR';
           const errors = {
+            BAD_PROFILE_LIST: [400, '性格和道具各限 24 项，每项最多 64 个字。'],
             TOO_LARGE: [413, '角色资料不能超过 16KB。'],
             BAD_JSON: [400, '角色资料格式不正确。'],
             BAD_BODY: [400, '请填写有效的角色资料。'],

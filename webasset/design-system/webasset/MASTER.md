@@ -15,6 +15,7 @@
 1. Keep 角色、场景、音效、音乐 in the top bar. The project selector stays at the top right and filters characters and scenes together.
 2. Keep search and asset selection in the left rail. Use the remaining space for the active preview.
 3. Character stages follow 设定、高模、精修、动画、序列帧、交付. Keep counts in the header and playback controls near the model.
+   - Use 四列正面全身稿、正面全身、三视图、资料 for character design. Keep reference files in storage without a separate gallery.
 4. Keep music prompts collapsible and audio transport below the waveform.
 5. Stack the rail above the preview on phones. Allow local scrolling within compact toolbars.
 
@@ -47,7 +48,7 @@ Use the tokens in public/css/notebook.css across all four workspaces.
 - Use 2px ink outlines and short hard shadows on panels and key actions. Keep list rows flat until selected.
 - Keep the grid behind content. Preserve image colors and the 3D viewport lighting.
 - Keep the existing system Chinese font stack unless there is a clear, tested reason to change it. Do not load remote fonts for cosmetic reasons.
-- Maintain readable contrast. Secondary text may be quieter, but must remain legible.
+- Set text and background together for every control and state, including native select menus, placeholders and toasts. Check normal text against its rendered background at 4.5:1 or higher. Use ink on paper or white for forms.
 - Use a compact spacing rhythm based on 4, 8, 12, 16, and 24px. Do not add large editorial whitespace to a dense working surface.
 
 ## Interaction and accessibility

@@ -20,7 +20,7 @@ async function withServer(options, callback) {
   finally { await new Promise(resolve => server.close(resolve)); }
 }
 
-test('standalone website shows character references and production stages without generation controls', async t => {
+test('standalone website shows streamlined character production stages without generation controls', async t => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'webasset-character-page-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const imageRoot = path.join(dir, 'images');
@@ -36,7 +36,7 @@ test('standalone website shows character references and production stages withou
     const html = await (await fetch(base)).text();
     assert.match(html, /角色 · WebAsset/);
     assert.match(html, /id="character-list"/);
-    assert.match(html, /id="asset-results"/);
+    assert.doesNotMatch(html, /id="asset-gallery-pane"/);
     assert.doesNotMatch(html, /asset-ai-section|character-image-generate-button|data-mode="(?:default|drama|humanoid)"|AI 生图|六视图/);
     const site = await (await fetch(base + '/js/site.js')).text();
     assert.doesNotMatch(site, /syncCharacterImageGenerationJob|startCharacterImageGeneration|六视图/);
@@ -44,7 +44,8 @@ test('standalone website shows character references and production stages withou
     assert.match(html, /id="asset-model-section"/);
     assert.match(html, /id="asset-stage-body"/);
     assert.match(html, /data-step="high"/);
-    assert.match(html, /data-asset-stage="gallery"/);
+    assert.doesNotMatch(html, /data-asset-stage="gallery"/);
+    assert.match(html, /data-asset-stage="selected"[^>]*>正面全身</);
     assert.match(html, /data-asset-stage="settings"/);
     assert.match(html, /id="asset-settings"/);
     const styles = await (await fetch(base + '/css/site.css')).text();
@@ -594,6 +595,16 @@ test('Google Flow voices API exposes 30 presets and PATCH /api/characters/:id pe
     for (const v of voicesPayload.voices) {
       assert.ok(v.id && ['male', 'female'].includes(v.gender) && v.traitEn && v.traitZh);
     }
+
+    const editProfile = body => fetch(base + '/api/characters/hero-voice', {
+      method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+    });
+    assert.equal((await editProfile({props: 'bad'})).status, 400);
+    const profile = await editProfile({props:[' 铜哨 ', '铜哨'], personality:['沉稳','果断']});
+    assert.equal(profile.status, 200);
+    assert.deepEqual((await profile.json()).character.props, ['铜哨']);
+    const catalog = JSON.parse(await readFile(catalogFile, 'utf8'));
+    assert.deepEqual(catalog.characters[0].personality, ['沉稳','果断']);
 
     const patchRes = await fetch(base + '/api/characters/hero-voice', {
       method: 'PATCH',

@@ -205,3 +205,34 @@ body button:active:not(:disabled) { translate:0 1px; box-shadow:none }
   .character-steps { gap:3px }
   .character-steps button { font-size:12px; padding:5px }
 }
+
+/* Profile fields use paired foreground/background tokens, including native menus. */
+#asset-settings-pane { container-type:inline-size; max-width:940px }
+#asset-settings { grid-template-columns:minmax(0,1fr); gap:18px; padding:3px 6px 10px 1px }
+#asset-settings .asset-setting-card {
+  display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px;
+  padding:18px 20px 21px; border:var(--stroke); border-radius:14px; box-shadow:var(--lift);
+  background:var(--panel); color:var(--ink);
+}
+#asset-settings :is(.asset-setting-card-heading,.asset-voice-controls) { display:contents }
+#asset-settings h3 {
+  grid-column:1/-1; justify-self:start; margin:0; padding:4px 10px;
+  background:var(--yellow); color:var(--ink); font-size:16px; border:var(--stroke); border-radius:7px;
+}
+#asset-settings .asset-setting-card--voice h3 { background:var(--mint) }
+#asset-settings label { display:grid; gap:7px; min-width:0; font-size:14px; font-weight:700; color:var(--ink) }
+#asset-settings :is(input,select) {
+  width:100%; min-width:0; height:42px; padding:8px 11px; border:1.5px solid #526078;
+  border-radius:8px; background:#fff; color:var(--ink); color-scheme:light;
+  font-family:inherit; font-size:15px; font-weight:400;
+}
+#asset-settings :is(option,optgroup) { background:white; color:var(--ink) }
+#asset-settings select { cursor:pointer }
+#asset-settings input::placeholder { color:var(--muted); opacity:1 }
+#asset-settings :is(input,select):focus { outline:3px solid var(--mint); outline-offset:0; border-color:var(--ink) }
+#asset-settings :is(input,select):disabled { background:#edf1f4; color:var(--muted); opacity:1 }
+.asset-toast { color:white; background:var(--ink); font-size:14px }
+.asset-section-heading h2, .asset-character-list-empty { color:var(--ink) }
+@container (max-width:650px) {
+  #asset-settings .asset-setting-card { grid-template-columns:minmax(0,1fr); gap:12px; padding:14px }
+}

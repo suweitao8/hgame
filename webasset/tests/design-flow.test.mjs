@@ -12,9 +12,10 @@ test('only explicitly identified designs count as candidates, selection or views
 });
 test('keep the selected design tab, otherwise open the first documented step', () => {
   const stages = new Set(['views', 'gallery', 'casting']);
+  assert.equal(defaultDesign(stages, 'gallery'), 'casting');
   assert.equal(defaultDesign(stages, ''), 'casting');
   assert.equal(defaultDesign(stages, 'views'), 'views');
   assert.equal(defaultDesign(new Set(['views']), 'legacy-label'), 'views');
-  assert.equal(defaultDesign(new Set(['gallery']), ''), 'gallery');
+  assert.equal(defaultDesign(new Set(['gallery']), ''), 'casting');
   assert.equal(defaultDesign(new Set(), ''), 'casting');
 });
