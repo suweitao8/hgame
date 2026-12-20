@@ -6,6 +6,8 @@
 
 - 引擎库 UnityAsset、Anim58 维护原动作、模型素材、特效、贴花与材质。独立游戏运行不连接 WebAsset。
 
+角色列表上方可按类别筛选，搜索同时匹配姓名、别名、关键词、类别和 ID。分类保存在本机 hgame-assets-cn/raw/shared/categories.json，按角色稳定 ID 映射至分类名。改名后保留归属，未登记的角色归入「未分类」。
+
 ### 复用
 
 通过 `npm run lib -- stats` 清点音频和共享包，`npm run lib -- search campus --type scene` 查场景，`npm run lib -- use character brass-v1 --game <项目> --dry-run` 预查，移除预演参数复制。从同一角色档案查看各版本，导出时按版本 ID 选择。未配帧表的图集仅供参考。确认授权后再跨项目使用。

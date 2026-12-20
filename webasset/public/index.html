@@ -42,6 +42,7 @@
   <script type="module" src="./js/shared-art.js"></script>
   <main id="assets-view" class="workspace-layout assets-layout">
     <aside class="workspace-sidebar asset-sidebar" aria-label="角色列表">
+      <select id="character-category" aria-label="角色分类" hidden></select>
       <div class="asset-sidebar-tools">
         <label class="character-search" for="character-search">
           <span aria-hidden="true">⌕</span>
@@ -58,6 +59,7 @@
       <div class="hgame-stage-header">
         <div class="hgame-stage-title-group">
           <h2 id="asset-character-title">角色</h2>
+          <span id="character-category-label"></span>
           <button id="character-rename-button" class="character-rename-button" type="button" aria-label="改名" title="改名" hidden>✎</button>
           <button id="asset-character-voice-badge" class="asset-voice-badge" type="button" title="Google Flow 音色（点击配置）" hidden></button>
           <form id="character-rename-form" class="character-rename-form" hidden>

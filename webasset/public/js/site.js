@@ -1,3 +1,4 @@
+import { classify, counts, matching } from './character-filter.mjs';
 import { mergeLibrary, showStep } from './character-stages.js';
 import { CharacterModelViewer } from './model-viewer.js';
 import { createSidebarSquareCard } from './hgame-shared.js';
@@ -5,6 +6,8 @@ import { createSidebarSquareCard } from './hgame-shared.js';
 const ASSET_API = '';
 const assetsView = document.querySelector('#assets-view');
 const characterList = document.querySelector('#character-list');
+const categoryFilter = document.querySelector('#character-category');
+const categoryLabel = document.querySelector('#character-category-label');
 const characterSearchInput = document.querySelector('#character-search');
 const characterCreateButton = document.querySelector('#character-create-button');
 const characterCreateDialog = document.querySelector('#character-create-dialog');
@@ -225,7 +228,9 @@ async function loadCharacters() {
 
   try {
     const params = new URLSearchParams({ category: 'characters:all', limit: '120' });
-    const [response, voicesResponse] = await Promise.all([
+    const [categories, response, voicesResponse] = await Promise.all([
+      fetch('/api/hgame/shared/categories.json', {cache: 'no-cache'})
+        .then(r => r.ok ? r.json() : {}).catch(() => ({})),
       fetch(ASSET_API + '/api/assets?' + params),
       flowVoices.length ? Promise.resolve(null) : fetch(ASSET_API + '/api/flow-voices').catch(() => null),
     ]);
@@ -237,13 +242,30 @@ async function loadCharacters() {
     }
     if (requestVersion !== characterRequestVersion) return;
 
-    const sorted = sortCharactersForDisplay(data.items || []);
+    const rows = data.items || [];
+    while (rows.length < data.total) {
+      params.set('offset', String(rows.length));
+      const page = await fetch(ASSET_API + '/api/assets?' + params);
+      if (!page.ok) throw new Error('HTTP ' + page.status);
+      const next = await page.json();
+      if (!next.items?.length) break;
+      rows.push(...next.items);
+      if (requestVersion !== characterRequestVersion) return;
+    }
+    const sorted = sortCharactersForDisplay(rows);
     const merged = await mergeLibrary(sorted).catch(() => sorted);
     if (requestVersion !== characterRequestVersion) return;
-    characters = merged;
-    renderCharacterList();
-    const initialCharacter = characters.find(character => character.id === activeCharacterId)
-      || characters[0];
+    characters = classify(merged, categories);
+    const previous = categoryFilter.value;
+    const groups = [...counts(characters)].sort(([a,n], [b,m]) =>
+      Number(a === '未分类') - Number(b === '未分类') || m - n || a.localeCompare(b, 'zh-CN'));
+    categoryFilter.replaceChildren(new Option(`全部角色（${characters.length}）`, ''),
+      ...groups.map(([name, total]) => new Option(`${name}（${total}）`, name)));
+    categoryFilter.hidden = groups.length < 2;
+    if (!categoryFilter.hidden && groups.some(([key]) => key === previous)) categoryFilter.value = previous;
+    const visible = renderCharacterList();
+    const initialCharacter = visible.find(character => character.id === activeCharacterId)
+      || visible[0] || characters[0];
     if (initialCharacter) {
       selectCharacter(initialCharacter.id);
     } else {
@@ -267,18 +289,15 @@ async function loadCharacters() {
 
 function renderCharacterList() {
   characterList.replaceChildren();
-  const query = characterSearchInput.value.trim().toLocaleLowerCase();
-  const filteredCharacters = query
-    ? characters.filter(character => [character.id, character.name, ...(character.keywords || []), ...(character.aliases || [])]
-      .some(value => String(value).toLocaleLowerCase().includes(query)))
-    : characters;
+  const query = characterSearchInput.value.trim();
+  const filteredCharacters = matching(characters, categoryFilter.value, query);
 
   if (!filteredCharacters.length) {
     const empty = document.createElement('p');
     empty.className = 'asset-character-list-empty';
     empty.textContent = query ? '没有找到匹配的角色' : '还没有角色，点击上方新增';
     characterList.append(empty);
-    return;
+    return [];
   }
 
   for (const character of filteredCharacters) {
@@ -294,9 +313,16 @@ function renderCharacterList() {
     button.dataset.character = character.id;
     characterList.append(button);
   }
+  return filteredCharacters;
 }
 
-characterSearchInput.addEventListener('input', renderCharacterList);
+function filterCharacters() {
+  const visible = renderCharacterList();
+  characterList.scrollTop = 0;
+  if (visible.length && !visible.some(row => row.id === activeCharacterId)) selectCharacter(visible[0].id);
+}
+categoryFilter.addEventListener('change', filterCharacters);
+characterSearchInput.addEventListener('input', filterCharacters);
 characterCreateButton.addEventListener('click', () => {
   characterCreateForm.reset();
   characterCreateError.hidden = true;
@@ -333,6 +359,7 @@ characterCreateForm.addEventListener('submit', async event => {
 
     activeCharacterId = result.character.id;
     characterSearchInput.value = '';
+    categoryFilter.value = '';
     characterCreateDialog.close();
     await loadCharacters();
     showAssetToast(`已新增角色：${result.character.name}`);
@@ -487,6 +514,7 @@ function selectCharacter(characterId) {
   if (!character) return;
 
   activeCharacterId = character.id;
+  categoryLabel.textContent = character.category;
   closeCharacterRename();
   if (assetCharacterTitle) assetCharacterTitle.textContent = character.name || character.id;
   updateCharacterVoiceBadge(character);
@@ -1095,7 +1123,12 @@ window.addEventListener('webasset:open-asset', event => {
   const { workspace, id } = event.detail || {};
   if (workspace !== 'characters' || !id) return;
   activeCharacterId = id;
-  if (characterLibraryLoaded) selectCharacter(id);
+  if (characterLibraryLoaded) {
+    categoryFilter.value = '';
+    characterSearchInput.value = '';
+    renderCharacterList();
+    selectCharacter(id);
+  }
 });
 
 void loadCharacters();

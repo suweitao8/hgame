@@ -22,3 +22,19 @@
 #shared-list button {display:grid;gap:8px;padding:10px;text-align:left}
 #shared-list img {display:block;width:100%;aspect-ratio:3;object-fit:cover;border-radius:6px}
 @media(max-width:640px){.site-header .main-nav{grid-column:1}.character-steps button{padding:8px}}
+#character-category {
+  flex:0 0 auto;
+  margin:0 3px;
+  min-width:0;
+  min-height:36px;
+  padding:0 10px;
+  color:var(--text);
+  background:#1c231c;
+  border:1px solid var(--line);
+  border-radius:9px;
+  font:600 13px system-ui;
+  cursor:pointer;
+  color-scheme:dark;
+}
+#character-category:focus-visible {outline:2px solid var(--accent)}
+#character-category-label {color:#b4c8a5;font-size:12px;white-space:nowrap}
