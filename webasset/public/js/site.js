@@ -62,11 +62,7 @@ function selectAssetStage(tabName) {
   selectedAssetStage = tabName;
   document.querySelector('#stage-files').hidden = tabName !== 'files';
   if (tabName !== 'models') modelViewer.clear();
-  for (const tab of assetStageTabs) {
-    const active = tab.dataset.assetStage === tabName;
-    tab.setAttribute('aria-selected', String(active));
-    tab.tabIndex = active ? 0 : -1;
-  }
+  if (tabName !== 'gallery') assetEmpty.hidden = true;
   if (assetStageBody) assetStageBody.dataset.assetTab = tabName;
   if (assetModelSection) assetModelSection.hidden = tabName !== 'models';
   if (assetGalleryPane) assetGalleryPane.hidden = tabName !== 'gallery';
@@ -76,21 +72,27 @@ function selectAssetStage(tabName) {
   }
 }
 
-assetStageTabs.forEach((tab) => {
-  tab.addEventListener('click', () => {
-    const picker = document.querySelector('#stage-version');
-    picker.selectedIndex = tab.dataset.assetStage === 'settings' ? 1 : 0;
-    picker.onchange();
-  });
+assetStageTabs.forEach(tab => {
+  tab.onclick = () => openStep('design', tab.dataset.assetStage);
+  tab.onkeydown = event => {
+    const visible = assetStageTabs.filter(item => !item.hidden);
+    const i = visible.indexOf(tab);
+    const next = {ArrowLeft:i-1, ArrowRight:i+1, Home:0, End:visible.length-1}[event.key];
+    if (!Number.isInteger(next)) return;
+    event.preventDefault();
+    const target = visible[(next + visible.length) % visible.length];
+    target.focus();
+    target.click();
+  };
 });
-function openStep(step) {
+function openStep(step, design) {
   const actor = characters.find(item => item.id === activeCharacterId);
   if (!actor) return;
   showStep(actor, step, selectAssetStage, (view, override) => {
     selectAssetStage('models');
     selectedModelView = view;
     renderCharacterModels(override ? {models:{low: override}} : actor);
-  });
+  }, design);
 }
 document.querySelectorAll('[data-step]').forEach(btn => btn.onclick = () => openStep(btn.dataset.step));
 window.addEventListener('webasset:workspace-change', e => {
@@ -468,10 +470,7 @@ function updateCharacterVoiceBadge(character) {
 }
 
 assetCharacterVoiceBadge?.addEventListener('click', () => {
-  openStep('design');
-  const picker = document.querySelector('#stage-version');
-  picker.selectedIndex = 1;
-  picker.onchange();
+  openStep('design', 'settings');
 });
 
 function selectCharacter(characterId) {
@@ -519,7 +518,7 @@ function selectCharacter(characterId) {
     fitCharacterReferenceImage(image, link);
     image.addEventListener('error', () => {
       card.remove();
-      if (!assetResults.querySelector('.asset-character-image')) {
+      if (selectedAssetStage === 'gallery' && !assetResults.querySelector('.asset-character-image')) {
         assetEmpty.textContent = '该角色的参考图片暂时无法读取。';
         assetEmpty.hidden = false;
       }
@@ -556,7 +555,7 @@ function selectCharacter(characterId) {
   renderCharacterSettings(character);
   openStep(step || 'design');
 
-  if (!assets.length) {
+  if (!assets.length && selectedAssetStage === 'gallery') {
     assetEmpty.textContent = '该角色还没有登记参考图片。';
     assetEmpty.hidden = false;
   }

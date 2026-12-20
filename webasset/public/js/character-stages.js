@@ -1,3 +1,4 @@
+import { designStage, defaultDesign } from './design-flow.mjs';
 import { recall, remember } from './library-state.mjs';
 const base = '/api/hgame/shared/';
 const panel = document.querySelector('#stage-files');
@@ -24,11 +25,11 @@ export async function mergeLibrary(records) {
   return [...byId.values()].sort((a,b) => Number(!!b.packFiles) - Number(!!a.packFiles));
 }
 
-export function showStep(character, step, showPane, showModel) {
+export function showStep(character, step, showPane, showModel, requestedDesign) {
   panel.querySelector('video')?.pause();
   panel.replaceChildren();
   remember('step.' + character.id, step);
-  const versionKey = 'version.' + character.id + '.' + step;
+  let versionKey = 'version.' + character.id + '.' + step;
   const files = character.packFiles || [];
   const hasDesign = character.assets?.length || character.generatedAssets?.length;
   const present = new Set(files.map(f => f.stage));
@@ -40,10 +41,30 @@ export function showStep(character, step, showPane, showModel) {
     button.classList.toggle('populated', present.has(button.dataset.step));
   }
   const tabs = document.querySelector('#design-tabs');
-  tabs.hidden = step !== 'design' || character.readonly;
+  tabs.hidden = step !== 'design';
   const options = [];
-  if (step === 'design' && !character.readonly) {
-    options.push(['参考图', () => showPane('gallery')], ['角色资料', () => showPane('settings')]);
+  let staged = files.filter(f => f.stage === step);
+  let design;
+  if (step === 'design') {
+    const available = new Set(staged.map(designStage));
+    if (!character.readonly) {
+      available.add('gallery');
+      available.add('settings');
+    }
+    const key = 'design.' + character.id;
+    design = defaultDesign(available, requestedDesign || recall(key));
+    remember(key, design);
+    versionKey += '.' + design;
+    staged = staged.filter(f => designStage(f) === design);
+    for (const tab of tabs.querySelectorAll('[data-asset-stage]')) {
+      const id = tab.dataset.assetStage;
+      tab.hidden = ['gallery','settings'].includes(id) && !available.has(id);
+      tab.classList.toggle('populated', available.has(id));
+      tab.setAttribute('aria-selected', String(id === design));
+      tab.tabIndex = id === design ? 0 : -1;
+    }
+    if (!character.readonly && design === 'gallery') options.push(['参考图', () => showPane('gallery')]);
+    if (design === 'settings') options.push(['资料', () => showPane('settings')]);
   }
   if (step === 'high' && character.models?.high) options.push(['原始高模', () => showModel('high')]);
   if (step === 'refine' && character.models?.low) options.push(['低模', () => showModel('low')], ['UV', () => showModel('uv')]);
@@ -53,9 +74,9 @@ export function showStep(character, step, showPane, showModel) {
     if (f.ext === 'zip') return 2;
     return 1;
   };
-  const staged = files.filter(f => f.stage === step).sort((a,b) => priority(a) - priority(b));
+  staged.sort((a,b) => priority(a) - priority(b));
   for (const f of staged) {
-    const label = f.version + ' · ' + f.name;
+    const label = f.caption || f.version + ' · ' + f.name;
     options.push([label, () => {
       if (f.ext === 'glb') return showModel('low', f);
       showPane('files');
@@ -63,7 +84,7 @@ export function showStep(character, step, showPane, showModel) {
       content.className = 'stage-media';
       if (['png','webp','jpg','jpeg'].includes(f.ext)) {
         const img = new Image();
-        img.alt = f.name;
+        img.alt = label;
         img.src = f.url;
         img.onclick = () => content.classList.toggle('native-size');
         content.append(img);
@@ -89,8 +110,9 @@ export function showStep(character, step, showPane, showModel) {
   }
   const picker = document.querySelector('#stage-version');
   picker.replaceChildren(...options.map(([name],i) => new Option(name,String(i))));
-  picker.hidden = options.length < 2 || (step === 'design' && !staged.length);
-  tabs.hidden ||= staged.length > 0;
+  picker.hidden = options.length < 2;
+  const note = document.querySelector('#design-note');
+  note.hidden = true;
   const saved = recall(versionKey);
   const index = options.findIndex(([name]) => name === saved);
   if (index >= 0) picker.selectedIndex = index;
@@ -98,11 +120,16 @@ export function showStep(character, step, showPane, showModel) {
     remember(versionKey, options[picker.selectedIndex]?.[0]);
     panel.querySelector('video')?.pause();
     panel.replaceChildren();
+    if (design && picker.hidden && staged[0]?.caption) {
+      note.textContent = staged[0].caption;
+      note.hidden = false;
+    }
     options[picker.selectedIndex]?.[1]();
   };
   if (options.length) picker.onchange();
   else {
     showPane('files');
-    panel.textContent = step === 'delivery' ? '暂无实机交付记录' : '暂无阶段产物';
+    const empty = {casting:'暂无四列正面全身稿', selected:'尚未登记选定方案', views:'暂无三视图'};
+    panel.textContent = empty[design] || (step === 'delivery' ? '暂无实机交付记录' : '暂无阶段产物');
   }
 }

@@ -1,0 +1,20 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { designStage, defaultDesign } from '../public/js/design-flow.mjs';
+
+test('only explicitly identified designs count as candidates, selection or views', () => {
+  assert.equal(designStage({name:'sheet.png'}), 'gallery');
+  assert.equal(designStage({avatar:true}), 'gallery');
+  assert.equal(designStage({designStage:'selected',column:5}), 'gallery');
+  assert.equal(designStage({designStage:'selected',column:2}), 'selected');
+  assert.equal(designStage({designStage:'casting'}), 'casting');
+  assert.equal(designStage({designStage:'views'}), 'views');
+});
+test('keep the selected design tab, otherwise open the first documented step', () => {
+  const stages = new Set(['views', 'gallery', 'casting']);
+  assert.equal(defaultDesign(stages, ''), 'casting');
+  assert.equal(defaultDesign(stages, 'views'), 'views');
+  assert.equal(defaultDesign(new Set(['views']), 'legacy-label'), 'views');
+  assert.equal(defaultDesign(new Set(['gallery']), ''), 'gallery');
+  assert.equal(defaultDesign(new Set(), ''), 'casting');
+});

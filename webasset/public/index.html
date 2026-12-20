@@ -68,11 +68,8 @@
             <button type="button" class="character-rename-cancel" aria-label="取消改名" title="取消">✕</button>
           </form>
         </div>
+        <span id="design-note" hidden></span>
         <select id="stage-version" aria-label="阶段文件与版本" hidden></select>
-        <div id="design-tabs" class="character-mode-tabs" role="tablist" aria-label="设定">
-          <button class="character-mode-tab asset-stage-tab" data-asset-stage="gallery" role="tab">参考图</button>
-          <button class="character-mode-tab asset-stage-tab" data-asset-stage="settings" role="tab">资料</button>
-        </div>
       </div>
       <nav class="character-steps" aria-label="角色制作阶段">
         <button type="button" data-step="design">设定</button>
@@ -83,6 +80,13 @@
         <button type="button" data-step="bake">序列帧</button>
         <button type="button" data-step="delivery">交付</button>
       </nav>
+      <div id="design-tabs" class="character-steps" role="tablist" aria-label="设定阶段" hidden>
+        <button class="asset-stage-tab" data-asset-stage="casting" role="tab">四列正面全身稿</button>
+        <button class="asset-stage-tab" data-asset-stage="selected" role="tab">选定方案</button>
+        <button class="asset-stage-tab" data-asset-stage="views" role="tab">三视图</button>
+        <button class="asset-stage-tab" data-asset-stage="gallery" role="tab">参考图</button>
+        <button class="asset-stage-tab" data-asset-stage="settings" role="tab">资料</button>
+      </div>
       <div id="asset-stage-body" class="assets-stage-body" data-asset-tab="models">
         <section id="stage-files" hidden></section>
         <section id="asset-model-section" class="asset-model-section" aria-labelledby="asset-model-heading">
