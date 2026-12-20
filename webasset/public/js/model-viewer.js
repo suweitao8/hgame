@@ -1,3 +1,4 @@
+import { solidWire } from './solid-wire.mjs';
 import { meshStats, previewIndex } from './preview-data.mjs';
 import { matchedClips } from './action-playback.mjs';
 import { remember, recall } from './library-state.mjs';
@@ -33,6 +34,8 @@ export class CharacterModelViewer {
       control.onchange = control.oninput = control.onclick = null;
     }
     this.clip.replaceChildren();
+    this.wireView?.dispose();
+    this.wireView = null;
     this.helper?.dispose();
     this.helper = null;
     this.mixer?.stopAllAction();
@@ -162,7 +165,8 @@ export class CharacterModelViewer {
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.target.copy(center);
     controls.enableDamping = true;
-    controls.minDistance = size * 0.25;
+    controls.minDistance = size * 0.1;
+    controls.zoomToCursor = true;
     controls.maxDistance = size * 12;
     controls.update();
     controls.saveState();
@@ -209,11 +213,8 @@ export class CharacterModelViewer {
         apply(on);
       };
     };
-    toggle(this.wire, on => {
-      for (const mesh of meshes) {
-        for (const material of [mesh.material].flat()) material.wireframe = on;
-      }
-    });
+    this.wireView = solidWire(meshes);
+    toggle(this.wire, this.wireView.set);
     if (meshes.some(mesh => mesh.skeleton?.bones.length)) {
       this.helper = new THREE.SkeletonHelper(this.gltf.scene);
       this.helper.visible = false;
@@ -276,6 +277,8 @@ export class CharacterModelViewer {
           this.seek.value = 1000 * this.runAction.time / (this.runAction.getClip().duration || 1);
         }
         controls.update();
+        const depth = camera.isPerspectiveCamera ? controls.getDistance() : 1;
+        this.wireView.update(renderer.domElement.height * size * camera.projectionMatrix.elements[5] / (2 * depth));
         renderer.render(scene, camera);
       }
     };

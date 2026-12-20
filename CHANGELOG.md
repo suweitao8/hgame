@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- WebAsset overlays depth-tested wire edges on shaded gray models with zoom-dependent contrast and pointer-centered zoom.
+
 - WebAsset replaces combat stats and tag inputs with narrative profiles for 26 KaisenPK characters.
 
 - WebAsset hides generic master voice scripts and synthesis settings while retaining dialogue captions and reference sources.

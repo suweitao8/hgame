@@ -1,0 +1,34 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as THREE from 'three';
+import { solidWire } from '../public/js/solid-wire.mjs';
+
+test('solid wire keeps depth, follows skin and morphs, and restores original materials', () => {
+  const mesh = new THREE.SkinnedMesh(new THREE.BoxGeometry(), [new THREE.MeshStandardMaterial()]);
+  mesh.skeleton = new THREE.Skeleton([]);
+  mesh.position.set(1,2,3);
+  mesh.morphTargetInfluences = [0.25];
+  const original = mesh.material;
+  const view = solidWire([mesh]);
+  view.set(true);
+  view.set(true);
+  assert.equal(mesh.children.length,1);
+  const [lines] = mesh.children;
+  mesh.updateMatrixWorld();
+  assert.ok(lines.matrixWorld.equals(mesh.matrixWorld));
+  assert.equal(lines.skeleton,mesh.skeleton);
+  assert.equal(lines.morphTargetInfluences,mesh.morphTargetInfluences);
+  assert.equal(lines.geometry,mesh.geometry);
+  assert.equal(lines.material.wireframe,true);
+  assert.equal(lines.material.depthTest,true);
+  assert.equal(mesh.material.transparent,false);
+  assert.equal(mesh.material.depthWrite,true);
+  assert.equal(mesh.material.polygonOffset,true);
+  view.set(false);
+  assert.equal(mesh.material,original);
+  assert.equal(mesh.children.length,0);
+  view.set(true);
+  view.dispose();
+  assert.equal(mesh.material,original);
+  assert.equal(mesh.children.length,0);
+});
