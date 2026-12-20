@@ -3,6 +3,7 @@ import { createReadStream, existsSync } from 'node:fs';
 import { mkdir, readFile, realpath, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { openAssetDb, resolveDefaultDbPath } from './asset-db.mjs';
+import { createStaticHandler } from './server-core.mjs';
 import { isMediaType, serveMediaFile } from './media-file.mjs';
 
 const MAX_AUDIO_BYTES = 50 * 1024 * 1024;
@@ -203,11 +204,25 @@ export function createHGameAssetHandler({
     createReadStream(absPath).on('error', () => response.destroy()).pipe(response);
   }
 
+  const mounts = new Map();
+  const raw = path.join(siteRoot, 'hgame-assets-cn', 'raw');
   const handler = async (request, response) => {
     const url = new URL(request.url || '/', 'http://127.0.0.1');
     const pathname = url.pathname;
 
     try {
+      for (const dir of ['universal-sound-fx', 'shared']) {
+        const prefix = '/api/hgame/' + dir;
+        if (!pathname.startsWith(prefix + '/')) continue;
+        const folder = path.join(raw, dir);
+        if (!existsSync(folder) || (dir === 'universal-sound-fx' && !/\.wav$/i.test(pathname) && pathname !== prefix + '/manifest.json')) {
+          sendJson(response, 404, { error: 'NOT_FOUND' });
+          return;
+        }
+        if (!mounts.has(dir)) mounts.set(dir, createStaticHandler(folder, { basePath: prefix }));
+        await mounts.get(dir)(request, response, () => sendJson(response, 404, { error: 'NOT_FOUND' }));
+        return;
+      }
       if (pathname === '/api/hgame/assets' && request.method === 'GET') {
         const index = await loadIndex();
         sendJson(response, 200, {

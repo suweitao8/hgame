@@ -115,7 +115,7 @@ async function buildFixtureWebAsset(baseDir) {
   return wa;
 }
 
-test('lib-assets indexes, searches, and dependency-imports only audio types cleanly', async () => {
+test('lib-assets indexes, searches, and dependency-imports audio and shared types cleanly', async () => {
   const tmp = await mkdtemp(path.join(os.tmpdir(), 'hgame-lib-assets-'));
   try {
     const wa = await buildFixtureWebAsset(tmp);
@@ -127,6 +127,7 @@ test('lib-assets indexes, searches, and dependency-imports only audio types clea
     const lib = loadLibraryIndex(wa);
     const summary = summarizeLibrary(lib);
     assert.deepEqual(summary.counts, {
+      character: 0, scene: 0,
       sfx: 1,
       music: 1,
       stream: 1,
@@ -134,7 +135,7 @@ test('lib-assets indexes, searches, and dependency-imports only audio types clea
 
     // Search works across English, Chinese, and type filters.
     assert.equal(searchLibrary(lib, 'sword', { type: 'sfx' }).results[0].id, 'sword_hit');
-    for (const type of ['model','material','vfx','character','animation','decal']) {
+    for (const type of ['model','material','vfx','animation','decal']) {
       assert.equal(searchLibrary(lib, '', { type }).results.length, 0);
       await assert.rejects(importAssetToGame(lib, type, 'test', { gameDir }), /Unsupported asset type/);
     }

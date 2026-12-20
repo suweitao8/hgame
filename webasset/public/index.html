@@ -7,6 +7,7 @@
   <title>音效 · WebAsset</title>
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./css/site.css">
+  <link rel="stylesheet" href="./css/library.css">
   <script type="importmap">{"imports":{"three":"/vendor/three/build/three.module.js","three/addons/":"/vendor/three/examples/jsm/","three/examples/jsm/":"/vendor/three/examples/jsm/"}}</script>
   <script type="module" src="./js/hgame-ui-shell.js"></script>
   <script type="module" src="./js/games.js"></script>
@@ -22,14 +23,33 @@
       <span>WEB ASSET</span>
     </a>
     <nav class="main-nav" aria-label="工作区" role="tablist">
-      <button type="button" class="nav-tab" id="nav-games" data-workspace="games" role="tab" aria-controls="games-view" aria-selected="false" tabindex="-1">游戏</button>
+      <button type="button" class="nav-tab" id="nav-characters" data-workspace="characters" role="tab" aria-controls="assets-view" aria-selected="false" tabindex="-1">角色</button>
+      <button type="button" class="nav-tab" id="nav-scenes" data-workspace="scenes" role="tab" aria-controls="shared-view" aria-selected="false" tabindex="-1">场景</button>
       <button type="button" class="nav-tab" id="nav-audio" data-workspace="audio" role="tab" aria-controls="audio-view" aria-selected="true" tabindex="0">音效</button>
       <button type="button" class="nav-tab" id="nav-music" data-workspace="music" role="tab" aria-controls="music-view" aria-selected="false" tabindex="-1">音乐</button>
+      <button type="button" class="nav-tab" id="nav-bundles" data-workspace="bundles" role="tab" aria-controls="shared-view" aria-selected="false" tabindex="-1">角色包</button>
+      <button type="button" class="nav-tab" id="nav-games" data-workspace="games" role="tab" aria-controls="games-view" aria-selected="false" tabindex="-1">游戏预览</button>
       <button type="button" class="nav-tab" id="nav-studio" data-workspace="studio" role="tab" aria-controls="studio-view" aria-selected="false" tabindex="-1">生成</button>
       <button type="button" class="nav-tab" id="nav-drama" data-workspace="drama" role="tab" aria-controls="drama-view" aria-selected="false" tabindex="-1">漫剧</button>
     </nav>
+    <div class="library-mode" role="group" aria-label="工作用途">
+      <button type="button" data-purpose="film">影视解说</button>
+      <button type="button" data-purpose="game">游戏开发</button>
+    </div>
   </header>
 
+  <main id="shared-view" class="workspace-layout hgame-layout" hidden>
+    <aside class="workspace-sidebar hgame-sidebar">
+      <input id="shared-search" type="search" placeholder="搜索名称或项目" aria-label="搜索名称或项目">
+      <nav id="shared-list" style="overflow:auto"></nav>
+    </aside>
+    <section style="display:grid;grid-template-rows:auto 1fr auto;min-width:0;min-height:0;padding:16px;gap:12px">
+      <h2 id="shared-title"></h2>
+      <div id="shared-preview" style="display:flex;align-items:center;min-height:0;overflow:auto"></div>
+      <div id="shared-details"></div>
+    </section>
+  </main>
+  <script type="module" src="./js/shared-art.js"></script>
   <main id="assets-view" class="workspace-layout assets-layout" hidden>
     <aside class="workspace-sidebar asset-sidebar" aria-label="角色列表">
       <div class="asset-sidebar-tools">

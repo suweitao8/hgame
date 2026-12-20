@@ -2,7 +2,7 @@
 // Zero-blind-scan WebAsset library search & one-command dependency-complete importer for HGame projects.
 // Usage:
 //   npm run lib -- stats [--json]
-//   npm run lib -- search <query> [--type sfx|music|stream|all] [--limit 12] [--json]
+//   npm run lib -- search <query> [--type sfx|music|stream|character|scene|all] [--limit 12] [--json]
 //   npm run lib -- use <type> <id> [--game <dir>] [--max-variants 3] [--dry-run] [--json]
 import { copyFile, mkdir } from 'node:fs/promises';
 import fs from 'node:fs';
@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(scriptDir, '..');
 
-export const ASSET_TYPES = Object.freeze(['sfx', 'music', 'stream']);
+export const ASSET_TYPES = Object.freeze(['sfx', 'music', 'stream', 'character', 'scene']);
 function readJsonSync(filePath) {
   try {
     if (!fs.existsSync(filePath)) return null;
@@ -75,6 +75,13 @@ function loadSfxItems(webassetDir) {
   const file = path.join(webassetDir, 'hgame-assets-cn', 'built', 'audio', 'cue_table.json');
   const data = readJsonSync(file);
   const cues = Array.isArray(data?.cues) ? data.cues : Object.values(data?.cues || {});
+  const raw = path.join(webassetDir, 'hgame-assets-cn', 'raw', 'universal-sound-fx');
+  for (const row of readJsonSync(path.join(raw, 'manifest.json')) || []) {
+    if (!row.duration) continue;
+    const name = path.basename(row.path, '.wav').replace(/[^a-z0-9_-]/gi, '_');
+    cues.push({ cueName: 'usfx_' + row.sha256.slice(0, 12) + '_' + name, category: row.category,
+      variants: [{ path: row.path, duration: row.duration, universal: true }] });
+  }
   return cues.map((c) => {
     const variants = Array.isArray(c.variants) ? c.variants : [];
     const firstDur = variants[0]?.duration ?? null;
@@ -131,8 +138,11 @@ function loadStreamItems(webassetDir) {
 }
 
 export function loadLibraryIndex(webassetDir) {
+  const shared = readJsonSync(path.join(webassetDir, 'hgame-assets-cn/raw/shared/index.json')) || [];
   return {
     webassetDir,
+    ...Object.fromEntries(['character', 'scene'].map(type => [type, shared.filter(x => x.type === type)
+      .map(x => ({ ...x, searchText: JSON.stringify(x).toLowerCase() }))])),
     sfx: loadSfxItems(webassetDir),
     music: loadMusicItems(webassetDir),
     stream: loadStreamItems(webassetDir),
@@ -147,6 +157,7 @@ export function summarizeLibrary(lib) {
   const musicCategories = new Set(lib.music.map((x) => x.category));
   return {
     counts: {
+      character: lib.character.length, scene: lib.scene.length,
       sfx: lib.sfx.length,
       music: lib.music.length,
       stream: lib.stream.length,
@@ -198,6 +209,9 @@ export function searchLibrary(lib, query, { type = 'all', limit = 12 } = {}) {
 
 function formatSearchHit(item) {
   switch (item.type) {
+    case 'scene':
+    case 'character':
+      return { type: item.type, id: item.id, name: item.name, project: item.project, files: item.files.length };
     case 'sfx':
       return { type: 'sfx', id: item.id, category: item.category, variants: item.variantCount, durationSec: item.durationSec };
     case 'music':
@@ -248,6 +262,19 @@ export async function importAssetToGame(lib, type, id, { gameDir, maxVariants = 
   const copied = [];
   const audioBuiltDir = path.join(lib.webassetDir, 'hgame-assets-cn', 'built', 'audio');
 
+  if (type === 'character' || type === 'scene') {
+    const item = lib[type].find(x => x.id === id);
+    if (!item || !/^[a-z0-9_-]+$/i.test(id)) throw new Error('Unknown shared asset');
+    const root = path.join(lib.webassetDir, 'hgame-assets-cn/raw/shared', type, id);
+    const output = path.join(absGameDir, 'assets', 'shared', type, id);
+    for (const f of item.files) {
+      if (!/^[a-z0-9_-][a-z0-9_.-]*$/i.test(f.name) || !fs.existsSync(path.join(root, f.name)) ||
+          fs.existsSync(path.join(output, f.name))) throw new Error('Unsafe, missing or existing file: ' + f.name);
+    }
+    for (const f of item.files) await copyIfPlanned(path.join(root,f.name), path.join(output,f.name), absGameDir, copied, dryRun);
+    return { ok: true, type, id, dryRun, files: copied, snippet: '' };
+  }
+
   if (type === 'sfx') {
     const item = lib.sfx.find((x) => x.id === id) || lib.sfx.find((x) => x.id.toLowerCase() === id.toLowerCase());
     if (!item) throw new Error(`SFX cue not found: "${id}". Run "npm run lib -- search <keyword> --type sfx" first.`);
@@ -256,7 +283,7 @@ export async function importAssetToGame(lib, type, id, { gameDir, maxVariants = 
     const urls = [];
     for (let i = 0; i < takeCount; i++) {
       const v = item.variants[i];
-      const src = path.join(audioBuiltDir, v.path);
+      const src = path.join(v.universal ? path.join(lib.webassetDir, 'hgame-assets-cn/raw/universal-sound-fx') : audioBuiltDir, v.path);
       const ext = path.extname(v.path) || '.mp3';
       const dest = path.join(absGameDir, 'assets', 'audio', 'sfx', safeCue, `${safeCue}_${String(i + 1).padStart(2, '0')}${ext}`);
       urls.push(await copyIfPlanned(src, dest, absGameDir, copied, dryRun));
@@ -348,7 +375,7 @@ function printHelp() {
     '',
     'Usage:',
     '  npm run lib -- stats [--json]',
-    '  npm run lib -- search <query> [--type sfx|music|stream|all] [--limit 12] [--json]',
+    '  npm run lib -- search <query> [--type sfx|music|stream|character|scene|all] [--limit 12] [--json]',
     '  npm run lib -- use <type> <id> [--game <dir>] [--max-variants 3] [--dry-run] [--json]',
     '',
     'Examples:',
@@ -377,6 +404,7 @@ async function main() {
     } else {
       const c = summary.counts;
       console.log(`HGame Shared Asset Library (WebAsset)`);
+      console.log(`  character: ${c.character}  scene: ${c.scene}`);
       console.log(`  sfx:       ${c.sfx} cues`);
       console.log(`  music:     ${c.music} tracks (${summary.musicCategories.slice(0, 8).join(', ')})`);
       console.log(`  stream:    ${c.stream} loops`);

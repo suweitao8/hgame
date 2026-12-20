@@ -1,8 +1,16 @@
-# WebAsset · 音频库
+# WebAsset · 影视解说与游戏开发
 
-在 HGame 根目录运行 `npm run webasset`，打开 [音效](http://127.0.0.1:4174/) 或 [音乐](http://127.0.0.1:4174/#music)。游戏预览独立保留。
+在 HGame 根目录运行 `npm run webasset`。两个用途共用角色、场景、音效和音乐，切换只改变入口和角色默认视图。
 
-共享库命令 `npm run lib -- stats`、`search` 和 `use` 仅处理 sfx、music 和 stream。示例为 `npm run lib -- search sword --type sfx`。模型、动画、特效、材质和贴花统一在 UnityAsset 与 Anim58 查找。常规数据库同步和查询只处理音频目录，完整备份继续保留历史文件。已导入项目的素材不受影响。
+- [影视解说](http://127.0.0.1:4174/#film) 默认打开角色图库，可看设定、音色、场景和听音。外部制作的音乐与音效分别通过音乐管线和音效库管理。
+- [游戏开发](http://127.0.0.1:4174/#game) 默认打开角色包，另有角色模型、场景分片与游戏预览。点击场景切换原尺寸与适配。保持明亮卡通三渲二、128 px/m、点采样。历史试片与素材先查实际尺寸和缺失的配套数据。
+- 引擎库 UnityAsset、Anim58 维护原动作、模型素材、特效、贴花与材质。独立游戏运行不连接 WebAsset。
+
+### 复用
+
+通过 `npm run lib -- stats` 清点音频和共享包，`npm run lib -- search campus --type scene` 查场景，`npm run lib -- use character brass-v1 --game <项目> --dry-run` 预查，移除预演参数复制。角色档案和可导出的版本包分别管理。未配帧表的图集仅供参考。确认授权后再跨项目使用。
+
+共享包在本机 hgame-assets-cn/raw/shared/ 下。index.json 为数组，单条含 type（character 或 scene）、id、name、project 和 files。目录按 type/id/文件名放置。每个文件记 name、sha256，预览图另记 size 为宽高数组，左右片依次排列。新版本用新 ID，文件名限英文数字、下划线、点、连字符。保留授权说明、原稿、配套数据和未验证项。共享目录不入 Git。Universal Sound FX 的独立 WAV、Unity 元数据与 manifest.json 位于 raw/universal-sound-fx/，不依赖原 Unity 工程。音乐、长音轨和短音效通过 music、stream 和 sfx 检索。
 
 ### 游戏工作区
 

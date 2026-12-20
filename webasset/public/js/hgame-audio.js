@@ -97,7 +97,7 @@ function buildActiveList(modeOverride = null) {
       category: f.preload === 'stream' ? '长音轨' : '单条音效',
       preload: f.preload || 'buffer',
       url: f.url,
-      fileName: `${f.name || f.id}.mp3`,
+      fileName: f.pack === 'Universal Sound FX' ? f.name + '.wav' : `${f.name || f.id}.mp3`,
       item: f,
     }));
     return [...uploaded, ...fullMapped];
@@ -107,12 +107,12 @@ function buildActiveList(modeOverride = null) {
     .map((c) => ({
       type: 'cue',
       id: c.cueName,
-      name: c.cueName,
+      name: c.name || c.cueName,
       pack: c.pack || (c.surfaceType ? `材质:${c.surfaceType}` : 'SFX'),
       category: c.category || 'sfx',
       preload: 'buffer',
       url: c.variants?.[0]?.url || '',
-      fileName: `${c.cueName}.mp3`,
+      fileName: c.pack === 'Universal Sound FX' ? c.name + '.wav' : `${c.cueName}.mp3`,
       item: c,
     }));
 }
@@ -150,7 +150,7 @@ function populateFilterOptions() {
 function getFilteredList() {
   const query = searchInput.value.trim().toLowerCase();
   const fval = filterSelect?.value || 'all';
-  return buildActiveList().filter((entry) => {
+  const matches = buildActiveList().filter((entry) => {
     if (fval === 'surface' && entry.category !== 'footstep_surface' && entry.category !== 'impact_surface') return false;
     if (fval.startsWith('pack:') && entry.pack !== fval.slice(5)) return false;
     if (!query) return true;
@@ -159,6 +159,9 @@ function getFilteredList() {
       || (entry.pack || '').toLowerCase().includes(query)
       || (entry.category || '').toLowerCase().includes(query);
   });
+  if (!query) return matches;
+  const rank = item => item.name.toLowerCase().startsWith(query) ? 0 : item.name.toLowerCase().includes('_' + query) ? 1 : 2;
+  return matches.sort((a,b) => rank(a) - rank(b));
 }
 
 function getSelectedEntry() {
@@ -253,7 +256,8 @@ function renderList() {
     const subEl = document.createElement('span');
     subEl.className = 'hgame-music-row-sub';
     const subParts = [];
-    if (entry.type === 'cue') subParts.push(`${entry.item?.variants?.length || 1} 变体`);
+    if (entry.pack === 'Universal Sound FX') subParts.push(entry.category, entry.item.duration.toFixed(2) + ' s');
+    else if (entry.type === 'cue') subParts.push(`${entry.item?.variants?.length || 1} 变体`);
     if (loud.rmsDb !== null) subParts.push(`${loud.rmsDb.toFixed(1)} dB`);
     if (loud.peakDb !== null) subParts.push(`PK ${loud.peakDb.toFixed(1)}`);
     subEl.textContent = subParts.join(' · ') || entry.pack || 'SFX';
@@ -511,12 +515,12 @@ async function selectCurrentAudio() {
       const bufs = await Promise.all(variants.map((v) => decodeCachedUrl(v.url)));
       if (token !== loadToken) return;
       const mgr = getAudioManager();
-      if (!registeredCues.has(entry.name)) {
-        mgr.registerCue(entry.name, bufs, {
+      if (!registeredCues.has(entry.id)) {
+        mgr.registerCue(entry.id, bufs, {
           bus: entry.item.bus || 'combat',
           gainDb: Number(entry.item.gainDb) || 0,
         });
-        registeredCues.add(entry.name);
+        registeredCues.add(entry.id);
       }
       currentDecoded = bufs[0] || null;
       currentAnalysis = currentDecoded ? analyzeAudioBuffer(currentDecoded) : null;
@@ -585,14 +589,14 @@ async function startPlayback() {
   if (entry.type === 'cue') {
     const variants = entry.item.variants || [];
     const bufs = await Promise.all(variants.map((v) => decodeCachedUrl(v.url)));
-    if (!registeredCues.has(entry.name)) {
-      mgr.registerCue(entry.name, bufs, {
+    if (!registeredCues.has(entry.id)) {
+      mgr.registerCue(entry.id, bufs, {
         bus: entry.item.bus || 'combat',
         gainDb: Number(entry.item.gainDb) || 0,
       });
-      registeredCues.add(entry.name);
+      registeredCues.add(entry.id);
     }
-    const voice = await mgr.playCue(entry.name, { loop: loopInput.checked, volume: 1 });
+    const voice = await mgr.playCue(entry.id, { loop: loopInput.checked, volume: 1 });
     activeVoice = voice;
     const vIdx = Number.isInteger(voice?.variant) && voice.variant >= 0 ? voice.variant : 0;
     const pickedBuf = bufs[vIdx] || bufs[0];
@@ -775,17 +779,26 @@ async function initAudioView() {
 
   syncOutputs();
   try {
-    const [data, cueRes, streamRes, fullRes, reportRes] = await Promise.all([
+    const [data, cueRes, streamRes, fullRes, reportRes, universal] = await Promise.all([
       fetchHGameAssets(),
       fetch('/assets/cn/audio/cue_table.json', { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : { cues: [] })).catch(() => ({ cues: [] })),
       fetch('/assets/cn/audio/streams_table.json', { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : { streams: [] })).catch(() => ({ streams: [] })),
       fetch('/assets/cn/audio/audio_library_full.json', { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : { items: [] })).catch(() => ({ items: [] })),
       fetch('/assets/cn/audio/audio_loudness_report.json', { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+      fetch('/api/hgame/universal-sound-fx/manifest.json').then(r => r.ok ? r.json() : []).catch(() => []),
     ]);
     uploadedAudio = Array.isArray(data.audio) ? data.audio : [];
     cueEntries = Array.isArray(cueRes.cues) ? cueRes.cues : [];
     streamEntries = Array.isArray(streamRes.streams) ? streamRes.streams : [];
     fullEntries = Array.isArray(fullRes.items) ? fullRes.items : [];
+    for (const row of universal) {
+      if (!row.duration) continue;
+      const id = 'usfx_' + row.sha256.slice(0, 12) + '_' + row.path.split('/').pop().slice(0, -4).replace(/[^a-z0-9_-]/gi, '_');
+      const url = '/api/hgame/universal-sound-fx/' + row.path.split('/').map(encodeURIComponent).join('/');
+      const item = { id, name: row.path.split('/').pop().slice(0,-4), pack: 'Universal Sound FX', category: row.category, url, duration: row.duration };
+      fullEntries.push(item);
+      cueEntries.push({ ...item, cueName: id, variants: [item] });
+    }
     spreadAnomalyCues = new Set((reportRes?.cueSpreadAlerts || []).map((a) => a.cueName));
   } catch (error) {
     statusEl.textContent = error.message || '读取失败';

@@ -3,6 +3,8 @@ import { createGameHostBridge } from '../runtime/hgame/platform/engine.js';
 import { createSidebarSquareCard } from './hgame-shared.js';
 
 const WORKSPACE_VIEWS = {
+  bundles: document.querySelector('#shared-view'),
+  scenes: document.querySelector('#shared-view'),
   characters: document.querySelector('#assets-view'),
   games: document.querySelector('#games-view'),
   audio: document.querySelector('#audio-view'),
@@ -38,17 +40,28 @@ function activeGame() {
 
 function workspaceFromHash() {
   const slug = location.hash.replace(/^#/, '');
+  if (slug === 'film' || slug === 'game') {
+    setPurpose(slug);
+    return slug === 'film' ? 'characters' : 'bundles';
+  }
   return Object.hasOwn(WORKSPACE_VIEWS, slug) ? slug : 'audio';
 }
 
 function setWorkspace(name) {
   const resolved = Object.hasOwn(WORKSPACE_VIEWS, name) ? name : 'audio';
   // Existing bookmarks for standalone tools remain usable without loading them in the audio library.
-  if (resolved === 'characters') void import('./site.js');
+  if (['games','bundles'].includes(resolved)) setPurpose('game');
+  const label = navButtons.find(tab => tab.dataset.workspace === resolved)?.textContent;
+  document.title = [label, purpose === 'film' ? '影视解说' : '游戏开发', 'WebAsset'].filter(Boolean).join(' · ');
+  if (resolved === 'characters') void import('./site.js').then(() => {
+    if (WORKSPACE_VIEWS.characters.hidden) return;
+    const stage = purpose === 'film' ? 'gallery' : 'models';
+    document.querySelector('[data-asset-stage="' + stage + '"]')?.click();
+  });
   if (resolved === 'tests') void import('./hgame-tests.js');
   const showGames = resolved === 'games';
   for (const [key, element] of Object.entries(WORKSPACE_VIEWS)) {
-    if (element) element.hidden = key !== resolved;
+    if (element) element.hidden = element !== WORKSPACE_VIEWS[resolved];
   }
   for (const button of navButtons) {
     const active = button.dataset.workspace === resolved;
@@ -65,21 +78,39 @@ function setWorkspace(name) {
   window.dispatchEvent(new CustomEvent('webasset:workspace-change', { detail: { workspace: resolved } }));
 }
 
-navButtons.forEach((button, index) => {
+const purposes = document.querySelectorAll('[data-purpose]');
+let purpose = localStorage.getItem('webasset-purpose') === 'film' ? 'film' : 'game';
+function setPurpose(next) {
+  purpose = next;
+  localStorage.setItem('webasset-purpose', next);
+  for (const button of purposes) button.setAttribute('aria-pressed', String(button.dataset.purpose === next));
+  for (const tab of navButtons) {
+    tab.hidden = next === 'film' && ['bundles','games'].includes(tab.dataset.workspace);
+  }
+}
+function navigate(workspace) {
+  history.replaceState(null, '', '#' + workspace);
+  setWorkspace(workspace);
+}
+for (const button of purposes) button.onclick = () => {
+  setPurpose(button.dataset.purpose);
+  navigate(purpose === 'film' ? 'characters' : 'bundles');
+};
+navButtons.forEach(button => {
   button.addEventListener('click', () => {
-    const workspace = button.dataset.workspace;
-    history.replaceState(null, '', workspace === 'audio' ? location.pathname + location.search : '#' + workspace);
-    setWorkspace(workspace);
+    navigate(button.dataset.workspace);
   });
   button.addEventListener('keydown', event => {
-    const count = navButtons.length;
+    const visible = navButtons.filter(tab => !tab.hidden);
+    const index = visible.indexOf(button);
+    const count = visible.length;
     const nextIndex = event.key === 'ArrowRight' ? (index + 1) % count
       : event.key === 'ArrowLeft' ? (index + count - 1) % count
         : event.key === 'Home' ? 0 : event.key === 'End' ? count - 1 : -1;
     if (nextIndex < 0) return;
     event.preventDefault();
-    navButtons[nextIndex].focus();
-    navButtons[nextIndex].click();
+    visible[nextIndex].focus();
+    visible[nextIndex].click();
   });
 });
 window.addEventListener('hashchange', () => setWorkspace(workspaceFromHash()));
@@ -154,4 +185,5 @@ async function loadGames(preferredId) {
   }
 }
 
+setPurpose(purpose);
 setWorkspace(workspaceFromHash());

@@ -375,9 +375,11 @@ async function runWithHGameServer(callback, { cnFixture = false } = {}) {
   }
 }
 
-test('WebAsset starts on audio and omits art libraries', async () => {
+test('WebAsset routes shared media and omits raw engine libraries', async () => {
   await runWithHGameServer(async base => {
     const html = await (await fetch(base)).text();
+    for (const tab of ['characters', 'scenes', 'bundles', 'games', 'music']) assert.ok(html.includes('data-workspace="' + tab + '"'));
+    for (const mode of ['film', 'game']) assert.ok(html.includes('data-purpose="' + mode + '"'));
     assert.match(html, /data-workspace="audio"[^>]*aria-selected="true"/);
     assert.doesNotMatch(html, /(?:data-workspace="|hgame-)(animations|vfx|materials|decals|models)(?:"|\.js)/);
     for (const route of ['anim23/catalog','vfx/catalog','materials/curated','decals/catalog']) {

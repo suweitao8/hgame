@@ -9,17 +9,20 @@ const ART_EXTENSIONS = new Set([
   '.png', '.jpg', '.jpeg', '.webp', '.avif', '.gif', '.svg', '.hdr', '.exr', '.ktx2',
   '.glb', '.gltf', '.bin', '.fbx', '.obj', '.mtl', '.blend',
   '.wav', '.mp3', '.ogg', '.flac', '.opus',
-  '.json',
+  '.json', '.zip', '.mp4', '.meta', '.txt',
 ]);
 
 const SKIP_FILENAMES = new Set(['.ds_store', 'thumbs.db']);
 
-// Legacy files stay in full backups. Discovery is restricted to audio, including pre-migration databases.
+// Legacy files stay in full backups. Discovery is restricted to reusable assets, including pre-migration databases.
 export const ART_SCAN_ROOTS = Object.freeze([
-  'assets/hgame/audio', 'hgame-assets-cn/built/audio',
+  'hgame-assets-cn/raw/universal-sound-fx', 'assets/hgame/audio', 'hgame-assets-cn/built/audio',
   'hgame-assets-cn/raw/audio_ai_staging', 'hgame-assets-cn/raw/audio_curated_packs',
-].map(rel => ({ rel, domain: 'audio' })));
-const audioScope = '(' + ART_SCAN_ROOTS.map(({rel}) => `instr(rel_path, '${rel}/') = 1`).join(' OR ') + ')';
+].map(rel => ({ rel, domain: 'audio' })).concat([
+  { rel: 'hgame-assets-cn/raw/shared/character', domain: 'character' },
+  { rel: 'hgame-assets-cn/raw/shared/scene', domain: 'scene' },
+]));
+const libraryScope = '(' + ART_SCAN_ROOTS.map(({rel}) => `instr(rel_path, '${rel}/') = 1`).join(' OR ') + ')';
 export const BACKUP_ROOTS = Object.freeze([
   { rel: 'assets/characters', domain: 'character' },
   { rel: 'assets/hgame', domain: 'hgame-media' },
@@ -744,7 +747,7 @@ export function openAssetDb(dbPath) {
 
   async function syncArtCatalog({ webassetRoot, rehash = false, roots = ART_SCAN_ROOTS } = {}) {
     const rootAbs = path.resolve(webassetRoot);
-    const existingRows = db.prepare(`SELECT rel_path, sha256, bytes, mtime_ms, status FROM art_catalog_assets ${roots === ART_SCAN_ROOTS ? 'WHERE ' + audioScope : ''}`).all();
+    const existingRows = db.prepare(`SELECT rel_path, sha256, bytes, mtime_ms, status FROM art_catalog_assets ${roots === ART_SCAN_ROOTS ? 'WHERE ' + libraryScope : ''}`).all();
     const existingMap = new Map(existingRows.map(r => [r.rel_path, r]));
     const seen = new Set();
     const now = new Date().toISOString();
@@ -755,8 +758,8 @@ export function openAssetDb(dbPath) {
       const files = await collectArtFiles(absDir, rootAbs);
       for (const f of files) {
         if (roots === BACKUP_ROOTS) {
-          const audio = ART_SCAN_ROOTS.some(({rel}) => f.relPosix.startsWith(rel + '/'));
-          collected.push({ ...f, domain: audio ? 'audio' : spec.domain });
+          const source = ART_SCAN_ROOTS.find(({rel}) => f.relPosix.startsWith(rel + '/'));
+          collected.push({ ...f, domain: source?.domain ?? spec.domain });
         } else collected.push({ ...f, domain: spec.domain });
       }
     }
@@ -846,7 +849,7 @@ export function openAssetDb(dbPath) {
 
   async function verifyArtCatalog({ webassetRoot, deep = false } = {}) {
     const rootAbs = path.resolve(webassetRoot);
-    const rows = db.prepare(`SELECT rel_path, sha256, bytes FROM art_catalog_assets WHERE status = 'active' AND ${audioScope} ORDER BY rel_path ASC`).all();
+    const rows = db.prepare(`SELECT rel_path, sha256, bytes FROM art_catalog_assets WHERE status = 'active' AND ${libraryScope} ORDER BY rel_path ASC`).all();
     let okCount = 0;
     const missingFiles = [];
     const mismatchFiles = [];
@@ -889,7 +892,7 @@ export function openAssetDb(dbPath) {
   }
 
   function searchArtAssets({ query = '', domain = '', category = '', ext = '', status = 'active', limit = 100, offset = 0 } = {}) {
-    const clauses = [audioScope];
+    const clauses = [libraryScope];
     const params = [];
     if (status) {
       clauses.push('status = ?');
@@ -928,13 +931,13 @@ export function openAssetDb(dbPath) {
   function getArtSummary() {
     const byDomain = db.prepare(`
       SELECT domain, status, COUNT(*) AS files, COALESCE(SUM(bytes), 0) AS bytes
-      FROM art_catalog_assets WHERE ${audioScope}
+      FROM art_catalog_assets WHERE ${libraryScope}
       GROUP BY domain, status
       ORDER BY domain ASC
     `).all();
     const totals = db.prepare(`
       SELECT COUNT(*) AS files, COALESCE(SUM(bytes), 0) AS bytes
-      FROM art_catalog_assets WHERE status = 'active' AND ${audioScope}
+      FROM art_catalog_assets WHERE status = 'active' AND ${libraryScope}
     `).get();
     const characterCount = countCharacters();
     const characterAssetCount = db.prepare('SELECT COUNT(*) AS count FROM character_assets').get().count;
