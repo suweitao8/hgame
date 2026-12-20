@@ -65,7 +65,7 @@ export function showStep(character, step, showPane, showModel, requestedDesign) 
   const hasModel = !!embedded || present.has('motion');
   const hasSequence = present.has('bake');
   if (hasModel || hasSequence) present.add('motion');
-  if (hasDesign || !character.readonly) present.add('design');
+  if (hasDesign || character.projectProfile || !character.readonly) present.add('design');
   if (character.models?.high) present.add('high');
   if (character.models?.low) present.add('refine');
   for (const button of steps) {

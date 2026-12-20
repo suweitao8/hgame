@@ -1,0 +1,27 @@
+#asset-settings .asset-setting-card--voice {
+  grid-template-columns:minmax(0,1fr); gap:10px;
+}
+#asset-settings .asset-setting-card--voice header, .voice-choices {
+  display:flex; align-items:center; flex-wrap:wrap; gap:8px;
+}
+#asset-settings .asset-setting-card--voice header { justify-content:space-between }
+#asset-settings .asset-setting-card--voice audio { width:100%; height:42px }
+#asset-settings .asset-setting-card--voice [role=status]:empty { display:none }
+#asset-settings .voice-choices button {
+  color:var(--ink); background:white; font:inherit; font-weight:700;
+  border:var(--stroke); border-radius:9px; padding:6px 10px;
+}
+#asset-settings .voice-choices button:hover { background:var(--yellow) }
+#asset-settings .voice-choices button[aria-pressed=true] { background:var(--mint); box-shadow:2px 2px var(--ink) }
+#asset-settings .project-traits { grid-column:1/-1 }
+#asset-settings :is(.project-traits,.asset-setting-card--voice) { font-size:14px; line-height:1.55; overflow-wrap:anywhere }
+#asset-settings :is(.project-traits,.asset-setting-card--voice) p { margin:3px 0; color:var(--ink) }
+#asset-settings summary { font-weight:700; cursor:pointer; padding:5px 0 }
+#asset-settings details { border-top:1px solid var(--line); padding-top:3px }
+#asset-settings details[open] summary { margin-bottom:5px }
+
+@media(min-width:761px) {
+  #asset-settings-pane { grid-template-rows:minmax(0,1fr); min-height:0 }
+  #asset-settings-pane .asset-settings-section { height:100%; overflow:auto; scrollbar-gutter:stable }
+  #asset-settings-pane #profile-front { min-height:0 }
+}

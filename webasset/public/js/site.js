@@ -1,3 +1,4 @@
+import { mergeProfiles, renderVoice, addProjectInfo } from './project-voices.mjs';
 import { addProjects, categoriesReady, projectReady, projectKey, setProject } from './projects.js';
 import { recall, remember } from './library-state.mjs';
 import { classify, counts, matching } from './character-filter.mjs';
@@ -22,7 +23,7 @@ const assetToast = document.querySelector('#asset-toast');
 const assetStageTabs = [...document.querySelectorAll('#assets-view .asset-stage-tab')];
 const assetStageBody = document.querySelector('#asset-stage-body');
 const assetCharacterTitle = document.querySelector('#asset-character-title');
-const assetCharacterVoiceBadge = document.querySelector('#asset-character-voice-badge');
+
 const characterRenameButton = document.querySelector('#character-rename-button');
 const characterRenameForm = document.querySelector('#character-rename-form');
 const characterRenameInput = document.querySelector('#character-rename-input');
@@ -46,7 +47,9 @@ const modelViewer = new CharacterModelViewer({
 let characterLibraryLoaded = false;
 let characterRequestVersion = 0;
 let characters = [];
-let flowVoices = [];
+const profilesReady = fetch('/api/hgame/shared/profiles/KaisenPK.json',{cache:'no-cache'})
+  .then(r => r.ok ? r.json() : null).catch(() => null);
+function pauseVoice() { assetSettings.querySelector('audio')?.pause(); }
 let activeCharacterId = recall('character.id', null);
 characterSearchInput.value = recall('character.search');
 let assetToastTimer = 0;
@@ -56,6 +59,7 @@ let selectedAssetStage = 'models';
 
 function selectAssetStage(tabName) {
   if (!['models', 'settings', 'files'].includes(tabName)) return;
+  if (tabName !== 'settings') pauseVoice();
   selectedAssetStage = tabName;
   document.querySelector('#stage-files').hidden = tabName !== 'files';
   if (tabName !== 'models') modelViewer.clear();
@@ -97,8 +101,10 @@ function openStep(step, design) {
 }
 document.querySelectorAll('[data-step]').forEach(btn => btn.onclick = () => openStep(btn.dataset.step));
 window.addEventListener('webasset:workspace-change', e => {
-  if (e.detail.workspace !== 'characters') document.querySelector('#stage-files video')?.pause();
-  else if (selectedAssetStage === 'models') modelViewer.resize?.();
+  if (e.detail.workspace !== 'characters') {
+    pauseVoice();
+    document.querySelector('#stage-files video')?.pause();
+  } else if (selectedAssetStage === 'models') modelViewer.resize?.();
 });
 
 assetModelUvSource.addEventListener('change', () => {
@@ -183,17 +189,13 @@ async function loadCharacters() {
 
   try {
     const params = new URLSearchParams({ category: 'characters:all', limit: '120' });
-    const [categories, response, voicesResponse] = await Promise.all([
+    const [categories, response, profiles] = await Promise.all([
       categoriesReady,
       fetch(ASSET_API + '/api/assets?' + params),
-      flowVoices.length ? Promise.resolve(null) : fetch(ASSET_API + '/api/flow-voices').catch(() => null),
+      profilesReady,
     ]);
     if (!response.ok) throw new Error('HTTP ' + response.status);
     const data = await response.json();
-    if (voicesResponse?.ok) {
-      const voicesData = await voicesResponse.json().catch(() => null);
-      if (Array.isArray(voicesData?.voices)) flowVoices = voicesData.voices;
-    }
     if (requestVersion !== characterRequestVersion) return;
 
     const rows = data.items || [];
@@ -209,7 +211,7 @@ async function loadCharacters() {
     const sorted = sortCharactersForDisplay(rows);
     const merged = await mergeLibrary(sorted).catch(() => sorted);
     if (requestVersion !== characterRequestVersion) return;
-    characters = classify(merged, categories);
+    characters = mergeProfiles(classify(merged, categories),profiles);
     await projectReady;
     addProjects(counts(characters).keys());
     if (!characterLibraryLoaded) restoreProject();
@@ -236,7 +238,9 @@ function renderProfileFront(character) {
   const panel = document.querySelector('#profile-front');
   const picture = panel.querySelector('img');
   const caption = panel.querySelector('figcaption');
-  const url = frontImage(character);
+  const front = frontImage(character);
+  const url = front || character.projectProfile?.portrait;
+  picture.alt = front ? '正面全身' : '图鉴立绘';
   picture.hidden = !url;
   caption.hidden = !!url;
   picture.onerror = () => {
@@ -304,7 +308,7 @@ function clearSelection() {
   assetCharacterTitle.textContent = '角色';
   categoryLabel.textContent = '';
   characterRenameButton.hidden = true;
-  assetCharacterVoiceBadge.hidden = true;
+
   document.querySelector('#design-tabs').hidden = true;
   document.querySelector('#design-note').hidden = true;
   document.querySelector('#stage-version').hidden = true;
@@ -468,24 +472,6 @@ characterRenameForm?.addEventListener('submit', async event => {
   if (characterRenameCancelButton) characterRenameCancelButton.disabled = false;
 });
 
-function updateCharacterVoiceBadge(character) {
-  if (!assetCharacterVoiceBadge) return;
-  const voiceId = character?.flowVoice || '';
-  if (!voiceId) {
-    assetCharacterVoiceBadge.hidden = true;
-    assetCharacterVoiceBadge.textContent = '';
-    return;
-  }
-  const meta = flowVoices.find(item => item.id === voiceId);
-  assetCharacterVoiceBadge.textContent = meta ? `Flow · ${meta.id} (${meta.traitZh})` : `Flow · ${voiceId}`;
-  assetCharacterVoiceBadge.title = character?.flowVoiceStyle || 'Google Flow 音色';
-  assetCharacterVoiceBadge.hidden = false;
-}
-
-assetCharacterVoiceBadge?.addEventListener('click', () => {
-  openStep('design', 'settings');
-});
-
 function selectCharacter(characterId) {
   const character = characters.find(item => item.id === characterId);
   if (!character) return;
@@ -499,20 +485,16 @@ function selectCharacter(characterId) {
   categoryLabel.textContent = character.category;
   closeCharacterRename();
   if (assetCharacterTitle) assetCharacterTitle.textContent = character.name || character.id;
-  updateCharacterVoiceBadge(character);
+
   if (characterRenameButton) characterRenameButton.hidden = !!character.readonly;
   for (const button of characterList.querySelectorAll('.asset-character-item')) {
     button.setAttribute('aria-current', String(button.dataset.character === character.id));
   }
 
   renderProfileFront(character);
-  if (character.readonly) {
-    assetSettings.replaceChildren();
-    openStep(step || (character.packFiles.some(f => f.stage === 'design') ? 'design' : 'motion'));
-    return;
-  }
   renderCharacterSettings(character);
-  openStep(step || 'design');
+  if (character.readonly && character.projectProfile && !character.packFiles.length) showStep(character,'design',selectAssetStage,null,'settings');
+  else openStep(step || (character.readonly && !character.packFiles.some(f => f.stage === 'design') ? 'motion' : 'design'));
 
 }
 
@@ -536,67 +518,17 @@ async function saveCharacterProfile(characterId, patch) {
   const current = characters.find(item => item.id === characterId);
   if (current) {
     for (const field of Object.keys(patch)) current[field] = updated[field];
-    if (activeCharacterId === characterId) updateCharacterVoiceBadge(current);
+
   }
   return updated;
 }
 
 function renderCharacterSettings(character) {
+  pauseVoice();
+  assetSettingsPane.querySelector('.asset-settings-section').scrollTop = 0;
   assetSettings.replaceChildren();
 
-  const voiceCard = document.createElement('article');
-  voiceCard.className = 'asset-setting-card asset-setting-card--voice';
-
-  const voiceHeading = document.createElement('div');
-  voiceHeading.className = 'asset-setting-card-heading';
-  const voiceTitle = document.createElement('h3');
-  voiceTitle.textContent = 'Google Flow 音色';
-  voiceHeading.append(voiceTitle);
-
-  const voiceControls = document.createElement('div');
-  voiceControls.className = 'asset-voice-controls';
-
-  const voiceSelect = document.createElement('select');
-  voiceSelect.className = 'asset-voice-select';
-  voiceSelect.setAttribute('aria-label', 'Google Flow 音色');
-
-  const unsetOpt = document.createElement('option');
-  unsetOpt.value = '';
-  unsetOpt.textContent = '未配置';
-  voiceSelect.append(unsetOpt);
-
-  const groups = [
-    { label: '女声 (14)', items: flowVoices.filter(v => v.gender === 'female') },
-    { label: '男声 (16)', items: flowVoices.filter(v => v.gender === 'male') },
-  ];
-  for (const group of groups) {
-    if (!group.items.length) continue;
-    const optgroup = document.createElement('optgroup');
-    optgroup.label = group.label;
-    for (const voice of group.items) {
-      const option = document.createElement('option');
-      option.value = voice.id;
-      option.textContent = `${voice.id} · ${voice.traitZh}`;
-      optgroup.append(option);
-    }
-    voiceSelect.append(optgroup);
-  }
-  if (character.flowVoice && !flowVoices.some(v => v.id === character.flowVoice)) {
-    const customOpt = document.createElement('option');
-    customOpt.value = character.flowVoice;
-    customOpt.textContent = character.flowVoice;
-    voiceSelect.append(customOpt);
-  }
-  voiceSelect.value = character.flowVoice || '';
-
-  const styleInput = document.createElement('input');
-  styleInput.type = 'text';
-  styleInput.className = 'asset-voice-style-input';
-  styleInput.maxLength = 240;
-  styleInput.placeholder = '例如  语速偏慢，语气沉稳，句尾轻收';
-  styleInput.setAttribute('aria-label', 'Flow 演出提示词');
-  styleInput.value = character.flowVoiceStyle || '';
-
+  const voiceCard = renderVoice(character.projectProfile?.voice);
   function field(label, control) {
     const wrapper = document.createElement('label');
     wrapper.append(label, control);
@@ -623,17 +555,17 @@ function renderCharacterSettings(character) {
     };
   }
 
-  const text = value => value || '';
-  bind(voiceSelect, 'flowVoice', text, text);
-  bind(styleInput, 'flowVoiceStyle', value => value.trim(), text);
-  voiceControls.append(field('音色预设', voiceSelect), field('演出提示词', styleInput));
-  voiceCard.append(voiceHeading, voiceControls);
-
   const profile = document.createElement('article');
   profile.className = 'asset-setting-card';
   const heading = document.createElement('h3');
   heading.textContent = '角色设定';
   profile.append(heading);
+  addProjectInfo(profile,character.projectProfile);
+  if (character.readonly) {
+    if (character.projectProfile) assetSettings.append(profile);
+    assetSettings.append(voiceCard);
+    return;
+  }
   for (const [key, title, example] of [
     ['personality', '性格', '沉稳、谨慎、重承诺'],
     ['props', '道具', '铜哨、旧背包'],
