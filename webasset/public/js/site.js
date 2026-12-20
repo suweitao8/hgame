@@ -505,79 +505,18 @@ function showAssetToast(message, duration = 3000) {
   assetToastTimer = setTimeout(() => { assetToast.hidden = true; }, duration);
 }
 
-async function saveCharacterProfile(characterId, patch) {
-  const response = await fetch(ASSET_API + '/api/characters/' + encodeURIComponent(characterId), {
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(patch),
-  });
-  const result = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(result.message || `HTTP ${response.status}`);
-  const updated = result.character;
-  if (!updated) throw new Error('未收到角色资料');
-  const current = characters.find(item => item.id === characterId);
-  if (current) {
-    for (const field of Object.keys(patch)) current[field] = updated[field];
-
-  }
-  return updated;
-}
-
 function renderCharacterSettings(character) {
   pauseVoice();
   assetSettingsPane.querySelector('.asset-settings-section').scrollTop = 0;
   assetSettings.replaceChildren();
 
   const voiceCard = renderVoice(character.projectProfile?.voice);
-  function field(label, control) {
-    const wrapper = document.createElement('label');
-    wrapper.append(label, control);
-    return wrapper;
-  }
-
-  function bind(control, key, parse, format) {
-    control.addEventListener('change', async () => {
-      const value = parse(control.value);
-      control.disabled = true;
-      try {
-        const result = await saveCharacterProfile(character.id, { [key]: value });
-        control.value = format(result[key]);
-        showAssetToast(character.name + ' · 资料已保存', 1800);
-      } catch (error) {
-        showAssetToast('未保存 · ' + error.message, 5000);
-        control.value = format(character[key]);
-      } finally {
-        control.disabled = false;
-      }
-    });
-    if (control.tagName === 'INPUT') control.onkeydown = event => {
-      if (event.key === 'Enter' && !event.isComposing) control.blur();
-    };
-  }
-
   const profile = document.createElement('article');
   profile.className = 'asset-setting-card';
   const heading = document.createElement('h3');
   heading.textContent = '角色设定';
   profile.append(heading);
   addProjectInfo(profile,character.projectProfile);
-  if (character.readonly) {
-    if (character.projectProfile) assetSettings.append(profile);
-    assetSettings.append(voiceCard);
-    return;
-  }
-  for (const [key, title, example] of [
-    ['personality', '性格', '沉稳、谨慎、重承诺'],
-    ['props', '道具', '铜哨、旧背包'],
-  ]) {
-    const input = document.createElement('input');
-    input.type = 'text';
-    input.placeholder = '例如  ' + example;
-    const format = items => (items || []).join('、');
-    input.value = format(character[key]);
-    bind(input, key, value => value.split(/[、，,]/).map(item => item.trim()).filter(Boolean), format);
-    profile.append(field(title, input));
-  }
   assetSettings.append(profile, voiceCard);
 }
 

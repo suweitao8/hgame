@@ -25,3 +25,4 @@
   #asset-settings-pane .asset-settings-section { height:100%; overflow:auto; scrollbar-gutter:stable }
   #asset-settings-pane #profile-front { min-height:0 }
 }
+#asset-settings .project-traits p { margin:8px 0 0; font-size:15px; line-height:1.8 }

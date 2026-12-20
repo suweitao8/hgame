@@ -5,6 +5,7 @@ export function mergeProfiles(rows, bank) {
     const id = 'project:KaisenPK:' + profile.id;
     let index = result.findIndex(c => c.id === id || (profile.characterId && c.id === profile.characterId));
     if (index < 0) index = result.findIndex(c => c.category === bank.project && c.name === profile.name);
+    if (index < 0 && profile.sharedOnly) continue;
     const row = result[index] ?? {id, name:profile.name, category:bank.project, readonly:true,
       packFiles:[], models:{}, assets:[], generatedAssets:[]};
     result[index < 0 ? result.length : index] = {...row, projectProfile:profile, avatarUrl:row.avatarUrl || profile.portrait};
@@ -79,18 +80,11 @@ export function renderVoice(voice) {
 }
 
 export function addProjectInfo(card,profile) {
-  if (!profile) return;
   const info = el('div');
   info.className = 'project-traits';
-  const title = profile.grade?.startsWith(profile.faction) ? profile.grade :
-    [profile.faction,profile.grade].filter(Boolean).join(' · ');
-  info.append(el('strong',title));
-  if (profile.trait) info.append(el('p',profile.trait));
-  if (profile.skills?.length) {
-    const skills=el('details');
-    skills.append(el('summary','技能 · '+profile.skills.length));
-    for (const [key,name,desc] of profile.skills) skills.append(el('p',[key,name,desc].filter(Boolean).join(' · ')));
-    info.append(skills);
+  if (profile?.identity) info.append(el('strong',profile.identity));
+  for (const paragraph of (profile?.description || '暂无角色简介').split('\n')) {
+    info.append(el('p',paragraph));
   }
   card.append(info);
 }

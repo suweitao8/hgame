@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- WebAsset replaces combat stats and tag inputs with narrative profiles for 26 KaisenPK characters.
+
 - WebAsset hides generic master voice scripts and synthesis settings while retaining dialogue captions and reference sources.
 
 - WebAsset character profiles show project traits, skills and generated voice tracks. Sync existing KaisenPK audio and roster data with `node webasset/scripts/import-kaisen-profiles.mjs <KaisenPK-root>`.
