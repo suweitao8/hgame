@@ -20,7 +20,7 @@ async function withServer(options, callback) {
   finally { await new Promise(resolve => server.close(resolve)); }
 }
 
-test('standalone website preserves the full character UI and its catalogued references', async t => {
+test('standalone website shows character references and production stages without generation controls', async t => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'webasset-character-page-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const imageRoot = path.join(dir, 'images');
@@ -36,11 +36,10 @@ test('standalone website preserves the full character UI and its catalogued refe
     const html = await (await fetch(base)).text();
     assert.match(html, /角色 · WebAsset/);
     assert.match(html, /id="character-list"/);
-    assert.match(html, /data-mode="default"/);
-    assert.match(html, /data-mode="humanoid"/);
-    assert.match(html, /data-mode="default"[^>]*>影视<\/button>/);
-    assert.match(html, /data-mode="humanoid"[^>]*>模型<\/button>/);
-    assert.doesNotMatch(html, /默认形态 · 六视图|人形态 · 双视图|>人形<\/button>/);
+    assert.match(html, /id="asset-results"/);
+    assert.doesNotMatch(html, /asset-ai-section|character-image-generate-button|data-mode="(?:default|drama|humanoid)"|AI 生图|六视图/);
+    const site = await (await fetch(base + '/js/site.js')).text();
+    assert.doesNotMatch(site, /syncCharacterImageGenerationJob|startCharacterImageGeneration|六视图/);
     assert.doesNotMatch(html, /id="games-view"/);
     assert.match(html, /id="asset-model-section"/);
     assert.match(html, /id="asset-stage-body"/);

@@ -20,10 +20,6 @@ const assetResults = document.querySelector('#asset-results');
 const assetSettings = document.querySelector('#asset-settings');
 const assetEmpty = document.querySelector('#asset-empty');
 const assetToast = document.querySelector('#asset-toast');
-const assetAiResults = document.querySelector('#asset-ai-results');
-const characterImageGenerateButton = document.querySelector('#character-image-generate-button');
-const characterImageGeneratedAt = document.querySelector('#character-image-generated-at');
-const characterModeTabs = [...document.querySelectorAll('#assets-view .asset-ai-mode-tab')];
 const assetStageTabs = [...document.querySelectorAll('#assets-view .asset-stage-tab')];
 const assetStageBody = document.querySelector('#asset-stage-body');
 const assetCharacterTitle = document.querySelector('#asset-character-title');
@@ -57,10 +53,6 @@ let flowVoices = [];
 let activeCharacterId = recall('character.id', null);
 characterSearchInput.value = recall('character.search');
 let assetToastTimer = 0;
-let characterImageGenerationJob = null;
-let characterImageGenerationPollTimer = 0;
-let characterImageGenerationPollVersion = 0;
-let selectedCharacterMode = 'default';
 let selectedModelView = 'high';
 let selectedUvSource = recall('character.uv', 'low');
 let selectedAssetStage = 'models';
@@ -174,44 +166,6 @@ function renderCharacterModels(character) {
   }
   void modelViewer.open(model.url, mode);
 }
-
-characterImageGenerateButton.addEventListener('click', () => {
-  void startCharacterImageGeneration();
-});
-
-function currentGeneratedAsset(character) {
-  return (Array.isArray(character?.generatedAssets) ? character.generatedAssets : [])
-    .findLast(asset => ((asset.mode || 'default') === selectedCharacterMode));
-}
-
-function selectCharacterMode(mode) {
-  if (!['default', 'drama', 'humanoid'].includes(mode)) return;
-  selectedCharacterMode = mode;
-  remember('character.mode', mode);
-  for (const tab of characterModeTabs) {
-    const selected = tab.dataset.mode === mode;
-    tab.setAttribute('aria-selected', String(selected));
-    tab.tabIndex = selected ? 0 : -1;
-  }
-  const character = characters.find(item => item.id === activeCharacterId);
-  if (character) renderCharacterGeneratedAssets(character);
-  renderCharacterGenerationControls();
-}
-
-characterModeTabs.forEach((tab, index) => {
-  tab.addEventListener('click', () => selectCharacterMode(tab.dataset.mode));
-  tab.addEventListener('keydown', event => {
-    let nextIndex;
-    if (event.key === 'ArrowRight') nextIndex = (index + 1) % characterModeTabs.length;
-    else if (event.key === 'ArrowLeft') nextIndex = (index + characterModeTabs.length - 1) % characterModeTabs.length;
-    else if (event.key === 'Home') nextIndex = 0;
-    else if (event.key === 'End') nextIndex = characterModeTabs.length - 1;
-    else return;
-    event.preventDefault();
-    characterModeTabs[nextIndex].focus();
-    selectCharacterMode(characterModeTabs[nextIndex].dataset.mode);
-  });
-});
 
 function sortCharactersForDisplay(list) {
   return [...list].sort((a, b) => {
@@ -545,7 +499,6 @@ function selectCharacter(characterId) {
   assetReferenceCount.textContent = `${assets.length}/4 张`;
   assetResults.replaceChildren();
   assetSettings.replaceChildren();
-  assetAiResults.replaceChildren();
   assetEmpty.hidden = true;
 
   for (const asset of assets) {
@@ -602,233 +555,11 @@ function selectCharacter(characterId) {
 
   renderCharacterSettings(character);
   openStep(step || 'design');
-  selectCharacterMode(recall('character.mode', 'default'));
-  void syncCharacterImageGenerationJob();
 
   if (!assets.length) {
     assetEmpty.textContent = '该角色还没有登记参考图片。';
     assetEmpty.hidden = false;
   }
-}
-
-function renderCharacterGeneratedAssets(character) {
-  assetAiResults.replaceChildren();
-  const asset = currentGeneratedAsset(character);
-  if (!asset) {
-    const empty = document.createElement('div');
-    empty.className = 'asset-ai-form-empty';
-    empty.textContent = selectedCharacterMode === 'humanoid'
-      ? '暂无模型参考图。请先生成影视图，再以影视定稿为唯一标准生成模型前视图和侧视图。'
-      : selectedCharacterMode === 'drama'
-        ? '暂无漫剧三视图（单图三列：3/4 全身主卡 + 正脸胸像 + 3/4 脸胸像），点击「AI 生图」生成。'
-        : '暂无默认形态六视图，点击「AI 生图」生成角色设定稿。';
-    assetAiResults.append(empty);
-    return;
-  }
-
-  const card = document.createElement('article');
-  card.className = 'asset-ai-card';
-
-  const link = document.createElement('a');
-  link.className = 'asset-ai-image-link';
-  link.href = ASSET_API + asset.url;
-  link.target = '_blank';
-  link.rel = 'noopener';
-  link.title = asset.name;
-
-  const image = document.createElement('img');
-  image.src = ASSET_API + asset.url;
-  image.alt = `${character.name}${selectedCharacterMode === 'humanoid' ? '人形态双视图' : selectedCharacterMode === 'drama' ? '漫剧三列三视图' : '默认形态六视图'}`;
-  image.loading = 'lazy';
-  image.decoding = 'async';
-  link.append(image);
-
-  card.append(link);
-  assetAiResults.append(card);
-}
-
-function isCharacterImageGenerationActive(job) {
-  return Boolean(job && ['queued', 'running'].includes(job.status));
-}
-
-function getCharacterImageGenerationPresentation(job, characterId) {
-  const isActive = isCharacterImageGenerationActive(job);
-  const isCurrentCharacterGenerating = Boolean(isActive && characterId && job.characterId === characterId);
-
-  return {
-    showStatus: isCurrentCharacterGenerating,
-    disableGenerateButton: isActive,
-    statusText: !isCurrentCharacterGenerating ? '' : job.status === 'queued' ? '排队中……' : '正在生成中……',
-  };
-}
-
-function renderCharacterGenerationControls() {
-  const job = characterImageGenerationJob;
-  const generationPresentation = getCharacterImageGenerationPresentation(job, activeCharacterId);
-  const character = characters.find(item => item.id === activeCharacterId);
-  const generatedAsset = currentGeneratedAsset(character);
-  const hasGeneratedImage = Boolean(generatedAsset);
-  characterImageGeneratedAt.hidden = !generatedAsset?.createdAt;
-  characterImageGeneratedAt.textContent = generatedAsset?.createdAt
-    ? new Date(generatedAsset.createdAt).toLocaleString('zh-CN', {
-      year: 'numeric', month: 'numeric', day: 'numeric',
-      hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
-    })
-    : '';
-  const requiresFilm = selectedCharacterMode === 'humanoid'
-    && !(character?.generatedAssets || []).some(asset => (asset.mode || 'default') === 'default');
-  characterImageGenerateButton.disabled = generationPresentation.disableGenerateButton || requiresFilm;
-  characterImageGenerateButton.title = requiresFilm
-    ? '请先生成「影视」AI 图'
-    : selectedCharacterMode === 'drama'
-      ? '生成漫剧单图三列三视图（3/4 全身主卡 + 正脸胸像 + 3/4 脸胸像）'
-      : '使用 Codex imagegen 生成当前视图';
-  characterImageGenerateButton.textContent = generationPresentation.disableGenerateButton
-    ? '正在生成…'
-    : hasGeneratedImage ? '✦ 重新生图' : '✦ AI 生图';
-
-  assetAiResults.querySelector('.asset-ai-generation-status')?.remove();
-  if (generationPresentation.showStatus) {
-    const status = document.createElement('div');
-    status.className = 'asset-ai-generation-status';
-    status.dataset.state = job.status;
-    status.setAttribute('role', 'status');
-    status.setAttribute('aria-live', 'polite');
-    status.textContent = generationPresentation.statusText;
-    assetAiResults.append(status);
-  }
-}
-
-async function syncCharacterImageGenerationJob() {
-  if (isCharacterImageGenerationActive(characterImageGenerationJob)) {
-    renderCharacterGenerationControls();
-    return;
-  }
-  try {
-    const response = await fetch(ASSET_API + '/api/character-images/generate');
-    const result = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(result.message || `HTTP ${response.status}`);
-    if (result.job) {
-      characterImageGenerationJob = result.job;
-      renderCharacterGenerationControls();
-      if (isCharacterImageGenerationActive(result.job)) {
-        void pollCharacterImageGeneration(result.job.id);
-      }
-    } else {
-      renderCharacterGenerationControls();
-    }
-  } catch (error) {
-    console.warn('Unable to sync Codex image generation status:', error);
-  }
-}
-
-async function startCharacterImageGeneration() {
-  const character = characters.find(item => item.id === activeCharacterId);
-  if (!character) {
-    showAssetToast('请先选择一个角色。');
-    return;
-  }
-  if (isCharacterImageGenerationActive(characterImageGenerationJob)) {
-    showAssetToast('当前已有角色正在生图，请等待完成。');
-    return;
-  }
-
-  characterImageGenerateButton.disabled = true;
-  characterImageGenerateButton.textContent = '正在启动…';
-  characterImageGenerationJob = {
-    characterId: character.id,
-    characterName: character.name,
-    mode: selectedCharacterMode,
-    status: 'queued',
-    message: '正在准备角色参考图并启动 Codex imagegen……',
-  };
-  renderCharacterGenerationControls();
-
-  try {
-    const response = await fetch(ASSET_API + '/api/character-images/generate', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ characterId: character.id, mode: selectedCharacterMode }),
-    });
-    const result = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      if (response.status === 409 && result.error === 'GENERATION_IN_PROGRESS') {
-        const activeResponse = await fetch(ASSET_API + '/api/character-images/generate');
-        const activeResult = await activeResponse.json().catch(() => ({}));
-        if (activeResponse.ok && activeResult.job) {
-          characterImageGenerationJob = activeResult.job;
-          renderCharacterGenerationControls();
-          await pollCharacterImageGeneration(activeResult.job.id);
-          return;
-        }
-      }
-      throw new Error(result.message || `HTTP ${response.status}`);
-    }
-    characterImageGenerationJob = result.job;
-    renderCharacterGenerationControls();
-    await pollCharacterImageGeneration(result.job.id);
-  } catch (error) {
-    characterImageGenerationJob = {
-      characterId: character.id,
-      characterName: character.name,
-      status: 'failed',
-      message: error.message || '无法启动 Codex 生图任务。',
-    };
-    renderCharacterGenerationControls();
-    showAssetToast(`AI 生图启动失败：${error.message || error}`, 6000);
-  }
-}
-
-async function pollCharacterImageGeneration(jobId) {
-  const pollVersion = ++characterImageGenerationPollVersion;
-  clearTimeout(characterImageGenerationPollTimer);
-
-  const poll = async () => {
-    if (pollVersion !== characterImageGenerationPollVersion) return;
-    try {
-      const params = new URLSearchParams({ jobId });
-      const response = await fetch(ASSET_API + '/api/character-images/generate?' + params);
-      const result = await response.json().catch(() => ({}));
-      if (response.status === 404) {
-        characterImageGenerationJob = {
-          ...characterImageGenerationJob,
-          status: 'failed',
-          message: result.message || '本地生图任务已失效，请重新启动。',
-        };
-        renderCharacterGenerationControls();
-        showAssetToast(characterImageGenerationJob.message, 6000);
-        return;
-      }
-      if (!response.ok) throw new Error(result.message || `HTTP ${response.status}`);
-      if (pollVersion !== characterImageGenerationPollVersion || !result.job) return;
-
-      characterImageGenerationJob = result.job;
-      renderCharacterGenerationControls();
-      if (isCharacterImageGenerationActive(result.job)) {
-        characterImageGenerationPollTimer = window.setTimeout(poll, 1800);
-        return;
-      }
-
-      if (result.job.status === 'completed') {
-        if (!activeCharacterId || activeCharacterId === result.job.characterId) {
-          activeCharacterId = result.job.characterId;
-        }
-        await loadCharacters();
-        showAssetToast(`「${result.job.characterName}」AI 形象已生成并保存。`, 5000);
-      } else if (result.job.status === 'failed') {
-        showAssetToast(`「${result.job.characterName}」生图失败：${result.job.error?.message || result.job.message}`, 7000);
-      }
-    } catch (error) {
-      if (pollVersion !== characterImageGenerationPollVersion) return;
-      if (characterImageGenerationJob) {
-        characterImageGenerationJob.message = `读取生图进度失败：${error.message || error}；正在重试……`;
-        renderCharacterGenerationControls();
-      }
-      characterImageGenerationPollTimer = window.setTimeout(poll, 3000);
-    }
-  };
-
-  await poll();
 }
 
 function showAssetToast(message, duration = 3000) {
