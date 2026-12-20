@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- WebAsset shows only vertex counts at the left of the high-poly and refinement preview footer.
+
 - WebAsset overlays depth-tested wire edges on shaded gray models with zoom-dependent contrast and pointer-centered zoom.
 
 - WebAsset replaces combat stats and tag inputs with narrative profiles for 26 KaisenPK characters.

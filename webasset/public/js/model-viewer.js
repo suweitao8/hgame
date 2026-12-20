@@ -12,6 +12,7 @@ import { hideSecondaryLodNodes } from './hgame-shared.js';
 export class CharacterModelViewer {
   constructor({ stage, uvCanvas, uvSelect, uvControls, runButton, status }) {
     Object.assign(this, { stage, uvCanvas, uvSelect, uvControls, runButton, status });
+    this.vertices = document.querySelector('#model-vertices');
     this.clip = document.querySelector('#model-clip');
     this.seek = document.querySelector('#model-time');
     this.bones = document.querySelector('#model-bones');
@@ -82,6 +83,8 @@ export class CharacterModelViewer {
     this.uvMeshes = [];
     this.status.textContent = '';
     this.status.title = '';
+    this.vertices.hidden = true;
+    this.vertices.textContent = '';
   }
 
   async open(url, mode, playback) {
@@ -203,7 +206,7 @@ export class CharacterModelViewer {
 
     const meshes = [];
     this.gltf.scene.traverseVisible(node => { if (node.isMesh) meshes.push(node); });
-    this.updateStats(meshes);
+    this.updateStats(meshes, mode === 'motion' ? this.status : this.vertices);
     const toggle = (button, apply) => {
       button.hidden = false;
       button.setAttribute('aria-pressed', 'false');
@@ -295,10 +298,11 @@ export class CharacterModelViewer {
     this.mixer.update(0);
   }
 
-  updateStats(meshes) {
-    const {vertices, triangles} = meshStats(meshes);
-    this.status.textContent = vertices.toLocaleString() + ' 顶点 · ' + triangles.toLocaleString() + ' 三角面';
-    this.status.title = 'GLB 顶点数包含 UV 和法线拆点';
+  updateStats(meshes, target = this.vertices) {
+    this.status.textContent = '';
+    target.textContent = meshStats(meshes).vertices.toLocaleString() + ' 顶点';
+    target.title = 'GLB 顶点数包含 UV 和法线拆点';
+    target.hidden = false;
   }
 
   toggleRun() {

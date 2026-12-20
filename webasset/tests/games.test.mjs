@@ -42,6 +42,9 @@ test('library exposes just four workspaces without a game iframe', async () => {
     for (const id of ['asset-model-status','model-clip','model-time','model-bones','model-wire']) {
       assert.ok(html.includes('id="' + id + '"'));
     }
+    assert.match(html, /class="asset-model-meta">\s*<span id="model-vertices" hidden><\/span>/);
+    const viewer = await (await fetch(base + '/js/model-viewer.js')).text();
+    assert.doesNotMatch(viewer, /三角面/);
     assert.equal((await fetch(base + '/js/library.js')).status, 200);
   });
 });

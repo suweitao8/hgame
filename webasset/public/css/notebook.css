@@ -245,6 +245,7 @@ body button:active:not(:disabled) { translate:0 1px; box-shadow:none }
 .production-bar .character-steps { min-width:0; max-width:100%; border:none; padding:2px 4px 5px 2px; margin-right:auto }
 .production-bar .character-steps button { padding-inline:12px }
 .production-bar #asset-model-status { margin:0 0 0 auto }
+#model-vertices { margin-right:auto; color:var(--muted); font:13px system-ui; font-variant-numeric:tabular-nums; white-space:nowrap }
 .production-bar :is(#stage-version, .motion-tools) { order:6; margin-left:auto; flex:0 1 265px; min-width:0 }
 .motion-tools { display:flex; align-items:center; justify-content:flex-end; gap:8px; max-width:100% }
 .motion-tools:not(:has(> :not([hidden]))) { display:none }
