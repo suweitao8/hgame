@@ -9,7 +9,7 @@ const views = new Map(tabs.map(tab => [tab.dataset.workspace, document.getElemen
 
 function activate() {
   const hash = location.hash.slice(1);
-  const [key, page] = hash.split('/');
+  const [key] = hash.split('/');
   let workspace = workspaceFor(key, views);
   if (workspace === 'studio' && studioTab.hidden) workspace = 'characters';
   remember('workspace', workspace);
@@ -23,7 +23,7 @@ function activate() {
   }
   if (workspace === 'studio') {
     void import('./project-studio.js').then(({openPage}) => {
-      if (location.hash.slice(1) === hash) openPage(page);
+      if (location.hash.slice(1) === hash) openPage();
     });
   } else document.querySelector('#studio-stage').replaceChildren();
   if (workspace === 'characters') void import('./site.js');

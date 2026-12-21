@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Show only 夜校突围 in a full-width playtest area with a bottom mode bar and fullscreen control.
+
 - Keep routine playtests in the sidebar and preserve direct links to specialist reviews without changing the remembered game mode.
 
 - Limit WebAsset character and scene browsing to 咒术回战 and show the sole project as plain text.
