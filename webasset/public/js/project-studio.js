@@ -1,6 +1,6 @@
 import { createSidebarSquareCard } from './hgame-shared.js';
 import { recall, remember } from './library-state.mjs';
-import { showPreview, covers } from '/app.js';
+import { showPreview, studioCards } from '/app.js';
 
 const search = document.querySelector('#studio-search');
 const list = document.querySelector('#studio-list');
@@ -38,7 +38,7 @@ window.addEventListener('webasset:workspace-change',({detail})=>{
   }
 });
 
-export async function openPage(id = recall('studio.page','game')) {
+export async function openPage(id) {
   const route = location.hash;
   request?.abort();
   const {signal} = request = new AbortController();
@@ -48,15 +48,18 @@ export async function openPage(id = recall('studio.page','game')) {
     const {mount,pages:entries} = await response.json();
     if (signal.aborted || location.hash !== route) return;
     const base = location.origin+mount;
-    pages = entries.map(p=>({...p,cover:covers[p.id] ? base+'assets/'+covers[p.id] : ''}));
-    const page = pages.find(p=>p.id===id) || pages[0];
+    pages = entries.filter(p=>Object.hasOwn(studioCards,p.id))
+      .map(p=>({...p,cover:base+'assets/'+studioCards[p.id]}));
+    const page = (id && entries.find(p=>p.id===id))
+      || pages.find(p=>p.id===recall('studio.page')) || pages[0];
     if (!page) { stage.textContent='暂无实机页面'; return; }
     selected = page.id;
-    remember('studio.page',selected);
+    const listed = Object.hasOwn(studioCards,selected);
+    if (listed) remember('studio.page',selected);
     if (route !== '#studio/'+selected) history.replaceState(null,'','#studio/'+selected);
     document.title = page.title+' · WebAsset';
     renderList();
-    if (!list.querySelector('[aria-current=true]')) {
+    if (listed && !list.querySelector('[aria-current=true]')) {
       search.value='';
       renderList();
     }
