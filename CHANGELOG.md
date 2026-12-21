@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Serve KaisenPK gameplay and review on the WebAsset origin, with per-browser import of legacy saves and annotations.
+- Serve KaisenPK gameplay and review on the WebAsset origin only. Retire the legacy port and storage bridge.
 
 - WebAsset shows only vertex counts at the left of the high-poly and refinement preview footer.
 

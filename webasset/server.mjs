@@ -71,9 +71,9 @@ function sendJson(response, status, data) {
 
 const DEFAULT_HTML_GAMES_ROOT = resolveDefaultHtmlGamesRoot();
 
-  studio = null,
 export function createWebAssetServer({
   preview = true,
+  studio = null,
   siteRoot = PROJECT_ROOT,
   imageRoot = path.join(siteRoot, 'assets'),
   characterCatalog = path.join(imageRoot, 'characters', 'index.json'),
@@ -122,10 +122,6 @@ export function createWebAssetServer({
   const handleComfyStudio = createComfyStudioHandler({
     siteRoot: resolvedSiteRoot,
     ...(comfyStudioCacheDir ? { cacheDir: comfyStudioCacheDir } : {}),
-    if (request.url === '/api/project-studio') {
-      return sendJson(response,200,studio ? {project:'咒术回战',path:'/studio/KaisenPK/'} : null);
-    }
-    if (studio?.(request,response)) return;
     fetchImpl: comfyFetch,
   });
   const handleDrama = createDramaHandler({
@@ -141,6 +137,10 @@ export function createWebAssetServer({
   const handleThree = createStaticHandler(resolveThreeRoot(resolvedSiteRoot), { basePath: '/vendor/three' });
 
   const server = createServer(async (request, response) => {
+    if (request.url === '/api/project-studio') {
+      return sendJson(response,200,studio ? {project:'咒术回战',path:'/studio/KaisenPK/'} : null);
+    }
+    if (studio?.(request,response)) return;
     const reqUrl = new URL(request.url || '/', 'http://127.0.0.1');
     const pathname = reqUrl.pathname;
     if (!preview && /^\/api\/games(?:\/|$)/.test(pathname)) {
@@ -356,7 +356,6 @@ async function startLanPreview({ localGame, host, port }) {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const port = Number.parseInt(process.env.WEBASSET_PORT || '', 10) || WEBASSET_PORT;
   const gamePort = Number.parseInt(process.env.WEBASSET_GAME_PORT || '', 10) || 4175;
-    if (port === WEBASSET_PORT) project?.startTransfer(server);
   const { values } = parseArgs({ options: { 'lan-game': { type: 'string' }, 'lan-host': { type: 'string' } } });
   if (values['lan-game'] || values['lan-host']) {
     if (!values['lan-game'] || !values['lan-host']) throw new Error('--lan-game and --lan-host are both required');
