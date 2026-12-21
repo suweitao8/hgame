@@ -38,11 +38,10 @@ body :is(button,a,input,select):focus-visible { outline:3px solid #1675bc; outli
 }
 .nav-tab:hover { color:var(--ink); background:#d6f4e8 }
 .nav-tab[aria-selected=true] { color:var(--ink); background:var(--yellow); border:var(--stroke); box-shadow:var(--lift); transform:rotate(-2deg) }
-.site-header #character-category, .hgame-field select, #stage-version, #model-clip, #prompt-list {
+.hgame-field select, #stage-version, #model-clip, #prompt-list {
   color-scheme:light; color:var(--ink); background:white; border:1.5px solid var(--ink);
   padding:6px 9px; border-radius:8px; font-size:13px; cursor:pointer;
 }
-.site-header #character-category { background:var(--mint); border:var(--stroke); font-weight:700; min-height:36px }
 main.workspace-layout {
   display:grid; min-height:0; height:calc(100dvh - var(--header)); padding:16px 19px 19px 16px; gap:16px;
   grid-template: minmax(0,1fr) / var(--rail) minmax(0,1fr); background:none;
@@ -126,7 +125,7 @@ body button:active:not(:disabled) { translate:0 1px; box-shadow:none }
 #prompt-text { color:var(--ink) }
 
 /* Production and scene previews */
-#character-category-label, #asset-model-status, #design-note, #shared-details, #stage-files:not([hidden]),
+#asset-model-status, #design-note, #shared-details, #stage-files:not([hidden]),
 .asset-empty, .hgame-empty, .asset-setting-empty { color:var(--muted) }
 .stage-media, .assets-stage-body .asset-model-stage {
   background:radial-gradient(#bbc9ce 1px,transparent 1.25px) 0 0/16px 16px,#eaf0f2;
@@ -163,7 +162,6 @@ body button:active:not(:disabled) { translate:0 1px; box-shadow:none }
   .brand { font-size:18px; gap:8px }
   .brand-mark { width:29px; height:29px; font-size:17px }
   .nav-tab { font-size:14px }
-  .site-header #character-category { width:120px }
   .hgame-stage-header { flex-wrap:wrap }
   .hgame-controls .hgame-audio-seek-row { min-width:100px }
   .hgame-music-row::before { display:none }
@@ -275,7 +273,6 @@ body button:active:not(:disabled) { translate:0 1px; box-shadow:none }
 .asset-settings-section { container-type:inline-size }
 .profile-identity { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin:6px 0 17px }
 .profile-identity h2 { margin:0; color:var(--ink); font-size:23px; overflow-wrap:anywhere }
-.profile-identity #character-category-label { font-size:14px; color:var(--muted) }
 .profile-identity #character-rename-input, .profile-identity .character-rename-form button {
   background:white; color:var(--ink); border:var(--stroke); padding:6px; font-size:14px; min-width:0;
 }

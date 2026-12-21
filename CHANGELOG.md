@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Limit WebAsset character and scene browsing to 咒术回战 and show the sole project as plain text.
+
 - Open playtests in WebAsset with searchable two-column cards and one active preview.
 
 - Serve KaisenPK gameplay and review on the WebAsset origin only. Retire the legacy port and storage bridge.

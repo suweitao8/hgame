@@ -37,3 +37,8 @@ test('combined lookup uses character, form and action terms within one project',
   assert.deepEqual(matching([row],'咒术回战','陀艮 幼体'),[]);
   assert.deepEqual(matching([row],'其他','直立'),[]);
 });
+
+test('new characters keep their project until explicitly classified',()=>{
+  const rows=classify([{id:'a',keywords:['项目:咒术回战']},{id:'b',keywords:['项目:咒术回战']},{id:'c',keywords:['咒术回战']}],{b:'其他'});
+  assert.deepEqual(rows.map(row=>row.category),['咒术回战','其他','未分类']);
+});

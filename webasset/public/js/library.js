@@ -1,18 +1,9 @@
 import { workspaceFor, remember } from './library-state.mjs';
-import { projectReady, setProject } from './projects.js';
+import { project } from './projects.js';
 const studioTab = document.querySelector('#nav-studio');
-const project = document.querySelector('#character-category');
 const studio = await fetch('/api/project-studio',{cache:'no-store'})
   .then(r=>r.ok ? r.json() : null).catch(()=>null);
-await projectReady;
-function syncStudio() {
-  studioTab.hidden = !studio || studio.project !== project.value;
-}
-syncStudio();
-window.addEventListener('webasset:project-change', () => {
-  syncStudio();
-  if (studioTab.hidden && !document.querySelector('#studio-view').hidden) location.hash = 'characters';
-});
+studioTab.hidden = studio?.project !== project;
 const tabs = [...document.querySelectorAll('button[data-workspace]')];
 const views = new Map(tabs.map(tab => [tab.dataset.workspace, document.getElementById(tab.getAttribute('aria-controls'))]));
 
@@ -20,10 +11,7 @@ function activate() {
   const hash = location.hash.slice(1);
   const [key, page] = hash.split('/');
   let workspace = workspaceFor(key, views);
-  if (workspace === 'studio') {
-    if (studio && key === 'studio' && studioTab.hidden) setProject(studio.project);
-    if (studioTab.hidden) workspace = 'characters';
-  }
+  if (workspace === 'studio' && studioTab.hidden) workspace = 'characters';
   remember('workspace', workspace);
   if (workspace !== 'studio' && hash !== workspace) history.replaceState(null, '', '#' + workspace);
   for (const tab of tabs) {

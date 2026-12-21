@@ -29,7 +29,7 @@ export function previewFiles(files) {
 export function classify(rows, categories) {
   return rows.map(row => ({
     ...row,
-    category: categories[row.id] || row.category || '未分类',
+    category: categories[row.id] || row.category || row.keywords?.find(k => k.startsWith('项目:'))?.slice(3) || '未分类',
   }));
 }
 

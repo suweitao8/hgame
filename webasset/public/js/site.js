@@ -1,7 +1,7 @@
 import { mergeProfiles, renderVoice, addProjectInfo } from './project-voices.mjs';
-import { addProjects, categoriesReady, projectReady, projectKey, setProject } from './projects.js';
+import { categoriesReady, project, projectKey } from './projects.js';
 import { recall, remember } from './library-state.mjs';
-import { classify, counts, matching } from './character-filter.mjs';
+import { classify, matching } from './character-filter.mjs';
 import { clearStage, mergeLibrary, showStep, frontImage } from './character-stages.js';
 import { CharacterModelViewer } from './model-viewer.js';
 import { createSidebarSquareCard } from './hgame-shared.js';
@@ -9,8 +9,6 @@ import { createSidebarSquareCard } from './hgame-shared.js';
 const ASSET_API = '';
 const assetsView = document.querySelector('#assets-view');
 const characterList = document.querySelector('#character-list');
-const categoryFilter = document.querySelector('#character-category');
-const categoryLabel = document.querySelector('#character-category-label');
 const characterSearchInput = document.querySelector('#character-search');
 const characterCreateButton = document.querySelector('#character-create-button');
 const characterCreateDialog = document.querySelector('#character-create-dialog');
@@ -211,9 +209,8 @@ async function loadCharacters() {
     const sorted = sortCharactersForDisplay(rows);
     const merged = await mergeLibrary(sorted).catch(() => sorted);
     if (requestVersion !== characterRequestVersion) return;
-    characters = mergeProfiles(classify(merged, categories),profiles);
-    await projectReady;
-    addProjects(counts(characters).keys());
+    characters = mergeProfiles(classify(merged, categories),profiles)
+      .filter(row => row.category === project);
     if (!characterLibraryLoaded) restoreProject();
     const visible = renderCharacterList();
     const initialCharacter = visible.find(character => character.id === activeCharacterId)
@@ -268,7 +265,7 @@ function renderCharacterList() {
   remember(projectKey('character.search'), characterSearchInput.value);
   characterList.replaceChildren();
   const query = characterSearchInput.value.trim();
-  const filteredCharacters = matching(characters, categoryFilter.value, query);
+  const filteredCharacters = matching(characters, project, query);
 
   if (!filteredCharacters.length) {
     const empty = document.createElement('p');
@@ -306,7 +303,6 @@ function clearSelection() {
   activeCharacterId = null;
   closeCharacterRename();
   assetCharacterTitle.textContent = '角色';
-  categoryLabel.textContent = '';
   characterRenameButton.hidden = true;
 
   document.querySelector('#design-tabs').hidden = true;
@@ -332,14 +328,6 @@ function filterCharacters() {
     selectCharacter(next.id);
   }
 }
-window.addEventListener('webasset:project-change', () => {
-  if (!characterLibraryLoaded) return;
-  restoreProject();
-  const visible = renderCharacterList();
-  if (!visible.length) return clearSelection();
-  selectCharacter((visible.find(row => row.id === activeCharacterId) || visible[0]).id);
-  characterList.querySelector('[aria-current="true"]')?.scrollIntoView({block:'nearest'});
-});
 characterSearchInput.addEventListener('input', filterCharacters);
 characterCreateButton.addEventListener('click', () => {
   characterCreateForm.reset();
@@ -370,12 +358,11 @@ characterCreateForm.addEventListener('submit', async event => {
     const response = await fetch(ASSET_API + '/api/characters', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name }),
+      body: JSON.stringify({ name, keywords: ['项目:' + project] }),
     });
     const result = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(result.message || `HTTP ${response.status}`);
 
-    setProject('');
     activeCharacterId = result.character.id;
     characterSearchInput.value = '';
     characterCreateDialog.close();
@@ -482,7 +469,6 @@ function selectCharacter(characterId) {
   if (['bake','delivery'].includes(last)) remember(projectKey('character.preview'), 'bake');
   const saved = ['bake','delivery','rig'].includes(last) ? 'motion' : last;
   const step = [...document.querySelectorAll('[data-step]')].find(btn => btn.dataset.step === saved)?.dataset.step;
-  categoryLabel.textContent = character.category;
   closeCharacterRename();
   if (assetCharacterTitle) assetCharacterTitle.textContent = character.name || character.id;
 
@@ -523,9 +509,9 @@ function renderCharacterSettings(character) {
 window.addEventListener('webasset:open-asset', event => {
   const { workspace, id } = event.detail || {};
   if (workspace !== 'characters' || !id) return;
+  if (characterLibraryLoaded && !characters.some(row => row.id === id)) return;
   activeCharacterId = id;
   if (characterLibraryLoaded) {
-    setProject('');
     characterSearchInput.value = '';
     renderCharacterList();
     selectCharacter(id);

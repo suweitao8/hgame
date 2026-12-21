@@ -1,6 +1,5 @@
-import { projectReady, projectKey, sharedReady, categoriesReady } from './projects.js';
+import { project, projectKey, sharedReady, categoriesReady } from './projects.js';
 import { sceneProject } from './character-filter.mjs';
-const project = document.querySelector('#character-category');
 import { recall, remember } from './library-state.mjs';
 const list = document.querySelector('#shared-list');
 const search = document.querySelector('#shared-search');
@@ -37,11 +36,11 @@ function select(row) {
   const dimensions = sizes.length > 1 && new Set(sizes).size === 1
     ? sizes[0] + ' × ' + sizes.length : sizes.join(' + ');
   const formats = [...new Set(images.map(f => f.name.split('.').pop().toUpperCase()))];
-  details.textContent = [project.value ? '' : row.category, dimensions, ...formats].filter(Boolean).join(' · ');
+  details.textContent = [dimensions, ...formats].filter(Boolean).join(' · ');
 }
 function render() {
   list.replaceChildren();
-  const rows = records.filter(r => r.type === type && (!project.value || project.value === r.category) && [r.name,r.id,r.project,r.category].join(' ').toLowerCase().includes(search.value.trim().toLowerCase()));
+  const rows = records.filter(r => r.type === type && project === r.category && [r.name,r.id,r.project,r.category].join(' ').toLowerCase().includes(search.value.trim().toLowerCase()));
   for (const row of rows) {
     const button = document.createElement('button');
     button.type = 'button';
@@ -64,7 +63,6 @@ async function open(workspace) {
   if (workspace !== 'scenes') return;
   type = 'scene';
   try {
-    await projectReady;
     const categories = await categoriesReady;
     search.value = recall(projectKey('scene.search'));
     const rows = await sharedReady || await fetch(root + 'index.json').then(r => r.json());
@@ -81,5 +79,3 @@ search.oninput = () => {
 };
 window.addEventListener('webasset:workspace-change', e => open(e.detail.workspace));
 open(location.hash.slice(1));
-
-window.addEventListener('webasset:project-change', () => open(location.hash.slice(1)));

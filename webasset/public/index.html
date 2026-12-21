@@ -30,7 +30,7 @@
       <button class="nav-tab" type="button" role="tab" id="nav-music" data-workspace="music" aria-controls="music-view" aria-selected="false" tabindex="-1"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 17V6l13-3v12M8 10l13-3"/><ellipse cx="5" cy="18" rx="3" ry="2.5"/><ellipse cx="18" cy="16" rx="3" ry="2.5"/></svg>音乐</button>
       <button class="nav-tab" type="button" role="tab" id="nav-studio" data-workspace="studio" aria-controls="studio-view" aria-selected="false" tabindex="-1" hidden><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l12-7z"/></svg>实机</button>
     </nav>
-    <select id="character-category" aria-label="选择项目" disabled><option value="">全部项目</option></select>
+    <span id="current-project">咒术回战</span>
   </header>
 
   <main id="studio-view" class="workspace-layout assets-layout" hidden>
@@ -135,7 +135,6 @@
           <section class="asset-settings-section" aria-label="角色资料">
         <div class="profile-identity">
           <h2 id="asset-character-title">角色</h2>
-          <span id="character-category-label"></span>
           <button id="character-rename-button" class="character-rename-button" type="button" aria-label="改名" title="改名" hidden>✎</button>
 
           <form id="character-rename-form" class="character-rename-form" hidden>
