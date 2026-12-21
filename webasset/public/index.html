@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="./css/library.css">
   <link rel="stylesheet" href="./css/notebook.css">
   <link rel="stylesheet" href="./css/project-voices.css">
+  <link rel="stylesheet" href="./css/project-studio.css">
   <script type="importmap">{"imports":{"three":"/vendor/three/build/three.module.js","three/addons/":"/vendor/three/examples/jsm/","three/examples/jsm/":"/vendor/three/examples/jsm/"}}</script>
   <script type="module" src="./js/hgame-ui-shell.js"></script>
   <script type="module" src="./js/library.js"></script>
@@ -27,9 +28,23 @@
       <button class="nav-tab" type="button" role="tab" id="nav-scenes" data-workspace="scenes" aria-controls="shared-view" aria-selected="false" tabindex="-1"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="m3 17 6-7 5 6 3-3 5 5"/><circle cx="16.5" cy="8.5" r="1.1"/></svg>场景</button>
       <button class="nav-tab" type="button" role="tab" id="nav-audio" data-workspace="audio" aria-controls="audio-view" aria-selected="false" tabindex="-1"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v4m4-9v14m5-17v20m5-15v10m4-7v4"/></svg>音效</button>
       <button class="nav-tab" type="button" role="tab" id="nav-music" data-workspace="music" aria-controls="music-view" aria-selected="false" tabindex="-1"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 17V6l13-3v12M8 10l13-3"/><ellipse cx="5" cy="18" rx="3" ry="2.5"/><ellipse cx="18" cy="16" rx="3" ry="2.5"/></svg>音乐</button>
+      <button class="nav-tab" type="button" role="tab" id="nav-studio" data-workspace="studio" aria-controls="studio-view" aria-selected="false" tabindex="-1" hidden><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l12-7z"/></svg>实机</button>
     </nav>
     <select id="character-category" aria-label="选择项目" disabled><option value="">全部项目</option></select>
   </header>
+
+  <main id="studio-view" class="workspace-layout assets-layout" hidden>
+    <aside class="workspace-sidebar asset-sidebar" aria-label="实机列表">
+      <div class="asset-sidebar-tools">
+        <label class="character-search">
+          <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+          <input id="studio-search" type="search" placeholder="搜索实机" autocomplete="off">
+        </label>
+      </div>
+      <nav id="studio-list" class="asset-character-list" aria-label="选择实机页面"></nav>
+    </aside>
+    <section id="studio-stage" aria-label="实机预览"></section>
+  </main>
 
   <main id="shared-view" class="workspace-layout hgame-layout" hidden>
     <aside class="workspace-sidebar hgame-sidebar">

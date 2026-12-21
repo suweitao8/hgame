@@ -138,7 +138,7 @@ export function createWebAssetServer({
 
   const server = createServer(async (request, response) => {
     if (request.url === '/api/project-studio') {
-      return sendJson(response,200,studio ? {project:'咒术回战',path:'/studio/KaisenPK/'} : null);
+      return sendJson(response,200,studio ? {project:'咒术回战',path:'/#studio/game'} : null);
     }
     if (studio?.(request,response)) return;
     const reqUrl = new URL(request.url || '/', 'http://127.0.0.1');

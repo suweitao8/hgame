@@ -33,10 +33,12 @@ async function runWithGames(callback) {
   }
 }
 
-test('library exposes just four workspaces without a game iframe', async () => {
+test('library offers an initially hidden native playtest workspace without loading a game', async () => {
   await runWithGames(async base => {
     const html = await (await fetch(base)).text();
-    assert.deepEqual([...html.matchAll(/data-workspace="([^"]+)"/g)].map(m => m[1]), ['characters','scenes','audio','music']);
+    assert.deepEqual([...html.matchAll(/data-workspace="([^"]+)"/g)].map(m => m[1]), ['characters','scenes','audio','music','studio']);
+    assert.match(html,/id="nav-studio"[^>]*hidden/);
+    assert.match(html,/id="studio-list" class="asset-character-list"/);
     assert.doesNotMatch(html, /game-preview|<iframe|data-purpose|nav-bundles|games-view|tests-view/);
     assert.deepEqual([...html.matchAll(/data-step="([^"]+)"/g)].map(m => m[1]), ['design','high','refine','motion']);
     for (const id of ['asset-model-status','model-clip','model-time','model-bones','model-wire']) {
