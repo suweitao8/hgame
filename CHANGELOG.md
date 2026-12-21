@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Serve KaisenPK gameplay and review on the WebAsset origin, with per-browser import of legacy saves and annotations.
+
 - WebAsset shows only vertex counts at the left of the high-poly and refinement preview footer.
 
 - WebAsset overlays depth-tested wire edges on shaded gray models with zoom-dependent contrast and pointer-centered zoom.

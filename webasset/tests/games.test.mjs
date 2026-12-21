@@ -49,6 +49,20 @@ test('library exposes just four workspaces without a game iframe', async () => {
   });
 });
 
+test('mounted project handles its own routes without replacing WebAsset', async t=>{
+  const studio=(req,res)=>{
+    if(req.url!=='/studio/KaisenPK/') return false;
+    res.writeHead(200).end('studio');
+    return true;
+  };
+  const server=createWebAssetServer({preview:false,studio});
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(()=>server.close());
+  const url='http://127.0.0.1:'+server.address().port;
+  assert.equal(await (await fetch(url+'/studio/KaisenPK/')).text(),'studio');
+  assert.match(await (await fetch(url+'/')).text(),/nav-characters/);
+});
+
 test('game search matches names without case or extra whitespace and preserves library order', () => {
   const items = [
     { id: 'a', name: '忍者之王' },

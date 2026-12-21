@@ -13,6 +13,21 @@ const read = async (name, fallback) => {
 export const categoriesReady = read('categories.json',{});
 export const sharedReady = read('index.json',null);
 const projectNames = new Set();
+const studioLink = document.createElement('a');
+studioLink.className = 'nav-tab';
+studioLink.style.textDecoration = 'none';
+studioLink.textContent = '实机';
+let studio;
+function syncStudio() {
+  if (studio && select.value === studio.project) {
+    studioLink.href = studio.path;
+    document.querySelector('.main-nav').append(studioLink);
+  } else studioLink.remove();
+}
+fetch('/api/project-studio',{cache:'no-store'}).then(r=>r.ok ? r.json() : null).then(data=>{
+  studio = data;
+  syncStudio();
+}).catch(()=>studioLink.remove());
 export function addProjects(names) {
   for (const name of names) if (name) projectNames.add(name);
   const saved = recall('project', recall('character.category'));
@@ -21,9 +36,11 @@ export function addProjects(names) {
   select.replaceChildren(new Option('全部项目',''), ...sorted.map(x => new Option(x,x)));
   if (projectNames.has(saved)) select.value = saved;
   select.disabled = false;
+  syncStudio();
 }
 export function setProject(name) {
   select.value = name;
+  syncStudio();
   remember('project', select.value);
   remember('character.category', '');
   window.dispatchEvent(new Event('webasset:project-change'));

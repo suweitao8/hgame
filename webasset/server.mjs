@@ -71,6 +71,7 @@ function sendJson(response, status, data) {
 
 const DEFAULT_HTML_GAMES_ROOT = resolveDefaultHtmlGamesRoot();
 
+  studio = null,
 export function createWebAssetServer({
   preview = true,
   siteRoot = PROJECT_ROOT,
@@ -121,6 +122,10 @@ export function createWebAssetServer({
   const handleComfyStudio = createComfyStudioHandler({
     siteRoot: resolvedSiteRoot,
     ...(comfyStudioCacheDir ? { cacheDir: comfyStudioCacheDir } : {}),
+    if (request.url === '/api/project-studio') {
+      return sendJson(response,200,studio ? {project:'咒术回战',path:'/studio/KaisenPK/'} : null);
+    }
+    if (studio?.(request,response)) return;
     fetchImpl: comfyFetch,
   });
   const handleDrama = createDramaHandler({
@@ -351,17 +356,25 @@ async function startLanPreview({ localGame, host, port }) {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const port = Number.parseInt(process.env.WEBASSET_PORT || '', 10) || WEBASSET_PORT;
   const gamePort = Number.parseInt(process.env.WEBASSET_GAME_PORT || '', 10) || 4175;
+    if (port === WEBASSET_PORT) project?.startTransfer(server);
   const { values } = parseArgs({ options: { 'lan-game': { type: 'string' }, 'lan-host': { type: 'string' } } });
   if (values['lan-game'] || values['lan-host']) {
     if (!values['lan-game'] || !values['lan-host']) throw new Error('--lan-game and --lan-host are both required');
     await startLanPreview({ localGame: values['lan-game'], host: values['lan-host'], port: gamePort });
   } else {
-    startLoopback(port);
+    await startLoopback(port);
   }
 }
 
-function startLoopback(port) {
-  const server = createWebAssetServer({ preview: false });
+export async function startLoopback(port) {
+  // Only the trusted sibling project. Never load server code from a game upload or request path.
+  const entry = new URL('../../HTML/KaisenPK/tools/studio/webasset.mjs',import.meta.url);
+  let project;
+  if (existsSync(entry)) {
+    try { project = await import(entry.href); }
+    catch (error) { console.error('KaisenPK 工作台加载失败',error); }
+  }
+  const server = createWebAssetServer({ preview: false, studio: project?.mountStudio() });
   server.listen(port, '127.0.0.1', () => {
     console.log(`WebAsset 素材库： http://127.0.0.1:${port}/`);
   });
