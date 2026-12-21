@@ -25,9 +25,9 @@ test('profile page does not request Flow presets or display legacy voice control
 
 test('the cast has distinct narrative profiles without combat stats or form fields', () => {
   const cast = JSON.parse(readFileSync(new URL('../scripts/kaisen-bios.json',import.meta.url),'utf8'));
-  assert.equal(Object.keys(cast).length,20);
-  assert.ok(cast['elite-carapace']);
-  for (const id of ['mob-droop','mob-reed','mob-trieye']) assert.equal(cast[id],undefined,id);
+  assert.equal(Object.keys(cast).length,18);
+  assert.ok(cast.yuki);
+  for (const id of ['elite-carapace','elite-finger-bearer','mob-droop','mob-reed','mob-trieye']) assert.equal(cast[id],undefined,id);
   assert.equal(new Set(Object.values(cast).map(b=>b.description)).size,Object.keys(cast).length);
   for (const {identity,description} of Object.values(cast)) {
     assert.ok(identity && description.length >= 55);

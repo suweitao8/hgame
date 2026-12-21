@@ -109,44 +109,6 @@
       293
     ]
   },
-  "elite-finger-bearer": {
-    "name": "白面指魔",
-    "form": "白面长爪",
-    "origin": "项目原稿",
-    "page": null,
-    "source": "character/kaisen-elite-finger-bearer-v1/reference.jpg",
-    "sourceSha256": "93783f290323265582d2f02295509b7f9c216d5a192042dec4d3fc81d443ab24",
-    "head": [
-      335,
-      0,
-      180
-    ],
-    "rect": [
-      106,
-      4,
-      384,
-      596
-    ]
-  },
-  "elite-carapace": {
-    "name": "重甲背壳",
-    "form": "蓝黑背甲",
-    "origin": "项目原稿",
-    "page": null,
-    "source": "character/kaisen-elite-carapace-v1/reference.jpg",
-    "sourceSha256": "2aec085a2e589c3f4d57f89e4b95c6dadb0e6413cf0643ac803d77ea4c31035d",
-    "head": [
-      390,
-      24,
-      274
-    ],
-    "rect": [
-      97,
-      4,
-      404,
-      597
-    ]
-  },
   "mahito": {
     "name": "真人",
     "form": "长发",
