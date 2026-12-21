@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Show only 夜校突围 in a full-width playtest area with a bottom mode bar and fullscreen control.
+- Show only 夜校突围 in a full-width playtest area with a horizontal strip of image cards below the game.
 
 - Keep routine playtests in the sidebar and preserve direct links to specialist reviews without changing the remembered game mode.
 

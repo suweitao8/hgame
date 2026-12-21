@@ -1,12 +1,8 @@
+import { createSidebarSquareCard } from './hgame-shared.js';
+
 const list = document.querySelector('#studio-list');
 const stage = document.querySelector('#studio-stage');
-const fullscreen = document.querySelector('#studio-fullscreen');
 let request;
-fullscreen.hidden = !document.fullscreenEnabled;
-fullscreen.onclick = async () => {
-  await stage.requestFullscreen();
-  stage.querySelector('iframe')?.focus();
-};
 window.addEventListener('webasset:workspace-change',({detail})=>{
   if (detail.workspace !== 'studio') request?.abort();
 });
@@ -25,10 +21,15 @@ export async function openPage() {
     if (!page) throw Error('缺少夜校突围入口');
     if (route !== '#studio/arcade') history.replaceState(null,'','#studio/arcade');
     document.title = page.title+' · WebAsset';
-    const item = document.createElement('span');
-    item.textContent = page.title;
-    item.setAttribute('aria-current','page');
-    list.replaceChildren(item);
+    const {button} = createSidebarSquareCard({
+      name: page.title,
+      thumbUrl: mount+'assets/campus-gate0.webp',
+      className: 'asset-character-item',
+      active: true,
+      onClick: () => stage.querySelector('iframe')?.focus(),
+    });
+    button.dataset.page = page.id;
+    list.replaceChildren(button);
     if (page.missing.length) {
       stage.textContent = '缺少文件 · '+page.missing.join('、');
       return;
@@ -36,7 +37,7 @@ export async function openPage() {
     const frame = document.createElement('iframe');
     frame.name = 'kaisen-studio';
     frame.title = page.title;
-    frame.allow = 'fullscreen; autoplay; gamepad; clipboard-write';
+    frame.allow = 'autoplay; gamepad; clipboard-write';
     frame.src = mount + page.path;
     frame.onload = () => { if (frame.isConnected) frame.focus(); };
     stage.replaceChildren(frame);
