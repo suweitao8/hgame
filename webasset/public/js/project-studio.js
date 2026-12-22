@@ -25,7 +25,7 @@ export async function openPage() {
       const active=item.id===page.id;
       const {button}=createSidebarSquareCard({
         name:item.title,
-        thumbUrl:mount+(item.id==='mobs'?'assets/mob-drag-face.webp':'assets/campus-gate0.webp'),
+        thumbUrl:mount+(item.id==='bosses'?'assets/mob-sukuna-face.webp':'assets/campus-gate0.webp'),
         className:'asset-character-item',
         active,
         onClick:()=>{

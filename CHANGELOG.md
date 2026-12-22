@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Let players switch between 夜校突围 and 小兵试战 through the image cards below the full-width game.
+- Let players switch between 夜校突围 and 首领连战 through the image cards below the full-width game.
 
 - Keep routine playtests in the sidebar and preserve direct links to specialist reviews without changing the remembered game mode.
 
