@@ -17,19 +17,25 @@ export async function openPage() {
     if (!response.ok) throw Error(response.status);
     const {mount,pages} = await response.json();
     if (signal.aborted || location.hash !== route) return;
-    const page = pages.find(p=>p.id==='arcade');
-    if (!page) throw Error('缺少夜校突围入口');
-    if (route !== '#studio/arcade') history.replaceState(null,'','#studio/arcade');
+    const page = pages.find(p=>route==='#studio/'+p.id) ?? pages[0];
+    if (!page) throw Error('缺少实机入口');
+    if (route !== '#studio/'+page.id) history.replaceState(null,'','#studio/'+page.id);
     document.title = page.title+' · WebAsset';
-    const {button} = createSidebarSquareCard({
-      name: page.title,
-      thumbUrl: mount+'assets/campus-gate0.webp',
-      className: 'asset-character-item',
-      active: true,
-      onClick: () => stage.querySelector('iframe')?.focus(),
-    });
-    button.dataset.page = page.id;
-    list.replaceChildren(button);
+    list.replaceChildren(...pages.map(item=>{
+      const active=item.id===page.id;
+      const {button}=createSidebarSquareCard({
+        name:item.title,
+        thumbUrl:mount+(item.id==='mobs'?'assets/mob-drag-face.webp':'assets/campus-gate0.webp'),
+        className:'asset-character-item',
+        active,
+        onClick:()=>{
+          if(active)stage.querySelector('iframe')?.focus();
+          else location.hash='studio/'+item.id;
+        },
+      });
+      button.dataset.page=item.id;
+      return button;
+    }));
     if (page.missing.length) {
       stage.textContent = '缺少文件 · '+page.missing.join('、');
       return;
