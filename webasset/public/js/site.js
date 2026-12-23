@@ -102,7 +102,9 @@ window.addEventListener('webasset:workspace-change', e => {
   if (e.detail.workspace !== 'characters') {
     pauseVoice();
     document.querySelector('#stage-files video')?.pause();
+    if (document.querySelector('#stage-files iframe')) clearStage();
   } else if (selectedAssetStage === 'models') modelViewer.resize?.();
+  else if (document.querySelector('[data-step="low"][aria-pressed="true"]') && !document.querySelector('#stage-files iframe')) openStep('low');
 });
 
 assetModelUvSource.addEventListener('change', () => {
@@ -149,7 +151,7 @@ function renderCharacterModels(character) {
   for (const key of availableUvSources) {
     const option = document.createElement('option');
     option.value = key;
-    option.textContent = key === 'low' ? '低模' : '高模';
+    option.textContent = key === 'low' ? '精修' : '高模';
     assetModelUvSource.append(option);
   }
   assetModelUvSource.value = selectedUvSource;
@@ -160,7 +162,7 @@ function renderCharacterModels(character) {
   if (!model) {
     assetModelEmpty.textContent = mode === 'uv'
       ? '暂无 UV'
-      : `暂无${mode === 'high' ? '高模' : '低模'}`;
+      : `暂无${mode === 'high' ? '高模' : '精修模型'}`;
     return;
   }
   void modelViewer.open(model.url, mode, model.playback);
@@ -486,7 +488,7 @@ function selectCharacter(characterId) {
 
   renderProfileFront(character);
   renderCharacterSettings(character);
-  if (character.readonly && character.projectProfile && !character.packFiles.length) showStep(character,'design',selectAssetStage,null,'settings');
+  if (step !== 'low' && character.readonly && character.projectProfile && !character.packFiles.length) showStep(character,'design',selectAssetStage,null,'settings');
   else openStep(step || (character.readonly && !character.packFiles.some(f => f.stage === 'design') ? 'motion' : 'design'));
 
 }

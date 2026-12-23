@@ -12,13 +12,20 @@ const pathFor = (row, file) => base + (file.path || [row.type,row.id,file.name].
 const stageByFormat = {mp4:'motion', webp:'bake', zip:'bake', glb:'rig', png:'design'};
 export async function mergeLibrary(records) {
   const byId = new Map(records.map(r => [r.id, r]));
-  const shared = await sharedReady;
+  const [shared, lowModels] = await Promise.all([sharedReady,
+    fetch('/local-games/KaisenPK/src/review/low-models.json', {cache:'no-store'})
+      .then(r => r.ok ? r.json() : {}).catch(() => ({}))
+  ]);
   for (const row of shared || []) {
     if (row.type !== 'character') continue;
     const id = row.characterId || row.id;
     const character = byId.get(id) || { id, name:row.name, readonly:true, assets:[], generatedAssets:[], models:{} };
     byId.set(id, character);
-    if (row.kaisenId) character.kaisenId = row.kaisenId;
+    if (row.kaisenId) {
+      character.kaisenId = row.kaisenId;
+      if (Object.hasOwn(lowModels || {}, row.kaisenId))
+        character.gameLowUrl = '/low-model.html?actor=' + encodeURIComponent(row.kaisenId);
+    }
     if (row.custom === true) character.custom = true;
     if (row.role) character.role = row.role;
     character.packFiles ??= [];
@@ -75,6 +82,7 @@ export function showStep(character, step, showPane, showModel, requestedDesign) 
   if (hasDesign || character.projectProfile || !character.readonly) present.add('design');
   if (character.models?.high) present.add('high');
   if (character.models?.low) present.add('refine');
+  if (character.gameLowUrl) present.add('low');
   for (const button of steps) {
     button.setAttribute('aria-pressed', String(step === button.dataset.step));
     button.classList.toggle('populated', present.has(button.dataset.step));
@@ -111,6 +119,19 @@ export function showStep(character, step, showPane, showModel, requestedDesign) 
   }
   const prefix = ['motion','bake'].includes(step) ? 'playback.' : 'version.';
   let versionKey = prefix + character.id + '.' + step;
+  if (step === 'low') {
+    showPane('files');
+    if (!character.gameLowUrl) {
+      panel.textContent = '暂无游戏低模';
+      return;
+    }
+    const frame = document.createElement('iframe');
+    frame.title = character.name + ' · 游戏低模';
+    frame.style.cssText = 'width:100%;height:100%;border:0;min-width:0;min-height:0';
+    frame.src = character.gameLowUrl;
+    panel.append(frame);
+    return;
+  }
   if (step === 'high') return showModel('high');
   if (step === 'motion' && embedded) return showModel('motion', embedded);
   let staged = files.filter(f => f.stage === step);
@@ -133,7 +154,7 @@ export function showStep(character, step, showPane, showModel, requestedDesign) 
     }
     if (design === 'settings') options.push(['资料', () => showPane('settings')]);
   }
-  if (step === 'refine' && character.models?.low) options.push(['低模', () => showModel('low')], ['UV', () => showModel('uv')]);
+  if (step === 'refine' && character.models?.low) options.push(['精修模型', () => showModel('low')], ['UV', () => showModel('uv')]);
   const priority = f => {
     if (f.primary || (f.sequenceUrl && !f.version.startsWith('旧版'))) return -2;
     if (f.sequenceUrl) return 0;

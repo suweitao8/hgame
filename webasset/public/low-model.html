@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<base href="/local-games/KaisenPK/">
+<title>游戏低模</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;height:100dvh;display:grid;grid-template-rows:auto minmax(0,1fr) auto;color:#19294a;font:13px system-ui;background:#faf6eb}
+aside,nav,footer,.zones{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+aside,footer{padding:7px 9px}
+aside{border-bottom:1px solid #bfcdd2}
+small{font-size:12px;font-variant-numeric:tabular-nums}
+.zones{margin-left:auto}
+nav{width:100%}
+nav:empty,#near:disabled{display:none}
+button,select{background:#fffef9;border:1.5px solid #19294a;border-radius:6px;color:inherit;cursor:pointer;padding:4px 9px;font:600 12px system-ui}
+button:hover{background:#ffedaa}
+button[aria-pressed=true]{background:#90e5ce;box-shadow:1px 1px #19294a}
+main{min-height:0;min-width:0;position:relative;background:radial-gradient(#b3c9ca .85px,transparent 1px) 0 0/16px 16px,#eaf2f3}
+canvas{display:block;width:100%;height:100%;touch-action:none}
+output{position:absolute;bottom:8px;left:8px;background:#fffdf8da;border-radius:5px;padding:4px 8px;pointer-events:none}
+footer{border-top:1px solid #bfcdd2}
+input{min-width:65px;flex:1;accent-color:#226e66}
+@media(max-width:540px){button,select{padding:3px 6px}aside,footer{padding:5px}nav{flex-wrap:nowrap;overflow:auto}nav button{flex:none}}
+</style>
+<aside>
+  <select id="actor" hidden></select><h1 hidden></h1><b hidden></b>
+  <small>正在检查模型…</small>
+  <div class="zones"><select id="zone" aria-label="预览环境"><option value="studio">模型检查</option><option value="court">校门街道</option><option value="hall">教学楼</option><option value="club">灵研社</option><option value="roof">天台决战</option></select><button id="near" aria-pressed="false">近景</button></div>
+  <nav aria-label="低模动作"></nav><small hidden></small>
+</aside>
+<main><canvas></canvas><output>正在读取低模…</output></main>
+<footer>
+  <button id="play">暂停</button><input aria-label="动作进度" type="range" min="0" step=".01" value="0">
+  <select id="speed" aria-label="播放速度"><option value=".25">¼ 倍</option><option value=".5">½ 倍</option><option selected value="1">原速</option></select>
+  <button id="chain" aria-pressed="false">连播</button><button id="wire" aria-pressed="false">线框</button><button id="home">视角复位</button>
+</footer>
+<script type="module">
+try {
+  const id = new URL(location.href).searchParams.get('actor');
+  const models = await fetch('src/review/low-models.json',{cache:'no-cache'}).then(r=>r.json());
+  if (!Object.hasOwn(models,id)) throw Error('未登记游戏低模');
+  document.querySelector('#actor').add(new Option(models[id],id));
+  await import('/local-games/KaisenPK/src/review/generated/sukuna-low/viewer.js');
+} catch (e) {
+  document.querySelector('output').textContent='低模读取失败 · '+e.message;
+}
+</script>
+</html>
