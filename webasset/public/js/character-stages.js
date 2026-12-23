@@ -82,6 +82,7 @@ export function showStep(character, step, showPane, showModel, requestedDesign) 
   if (hasDesign || character.projectProfile || !character.readonly) present.add('design');
   if (character.models?.high) present.add('high');
   if (character.models?.low) present.add('refine');
+  if (character.models?.low) present.add('uv');
   if (character.gameLowUrl) present.add('low');
   for (const button of steps) {
     button.setAttribute('aria-pressed', String(step === button.dataset.step));
@@ -119,12 +120,13 @@ export function showStep(character, step, showPane, showModel, requestedDesign) 
   }
   const prefix = ['motion','bake'].includes(step) ? 'playback.' : 'version.';
   let versionKey = prefix + character.id + '.' + step;
-  if (step === 'low') {
+  if (step === 'low' && !present.has('low')) {
     showPane('files');
-    if (!character.gameLowUrl) {
-      panel.textContent = '暂无游戏低模';
-      return;
-    }
+    panel.textContent = '暂无游戏低模';
+    return;
+  }
+  if (step === 'low' && character.gameLowUrl && !files.some(f => f.stage === 'low')) {
+    showPane('files');
     const frame = document.createElement('iframe');
     frame.title = character.name + ' · 游戏低模';
     frame.style.cssText = 'width:100%;height:100%;border:0;min-width:0;min-height:0';
@@ -154,7 +156,8 @@ export function showStep(character, step, showPane, showModel, requestedDesign) 
     }
     if (design === 'settings') options.push(['资料', () => showPane('settings')]);
   }
-  if (step === 'refine' && character.models?.low) options.push(['精修模型', () => showModel('low')], ['UV', () => showModel('uv')]);
+  if (step === 'refine' && character.models?.low) options.push(['精修模型', () => showModel('low')]);
+  if (step === 'uv' && !staged.length && present.has('uv')) return showModel('uv');
   const priority = f => {
     if (f.primary || (f.sequenceUrl && !f.version.startsWith('旧版'))) return -2;
     if (f.sequenceUrl) return 0;
@@ -165,8 +168,12 @@ export function showStep(character, step, showPane, showModel, requestedDesign) 
   for (const f of staged) {
     const label = shared?.actions.find(a => a.id === f.actionId)?.label || fileLabel(f);
     options.push([label, () => {
-      if (f.ext === 'glb') return showModel('motion', f);
+      if (f.ext === 'glb') return showModel(['motion','deform','skeleton','weights'].includes(step) ? 'motion' : 'low', f);
       if (step !== 'bake') showPane('files');
+      if (step === 'inspection') {
+        note.hidden = !f.metrics;
+        note.textContent = f.metrics || '';
+      }
       const content = document.createElement('div');
       content.className = 'stage-media';
       if (f.sequenceUrl) {

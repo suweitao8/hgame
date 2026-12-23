@@ -11,6 +11,7 @@ export function stageModels(catalog, files) {
 
 // Older catalog characters store the clip inside the low model.
 export function embeddedMotion(models, files) {
+  if (files.some(f => f.stage === 'low' && f.ext === 'glb')) return null;
   if (files.some(f => f.stage === 'motion') || models?.low?.stage === 'refine') return null;
   return models?.low || null;
 }
@@ -20,6 +21,8 @@ export function previewFiles(files) {
   const sequences = files.some(f => f.stage === 'bake' && f.sequenceUrl && !f.continuation);
   return files.filter(f => {
     if (f.continuation) return false;
+    if (['topology','uv','texture','low','inspection','skeleton','weights','deform','ingame'].includes(f.stage))
+      return ['glb','webp','png','jpg','jpeg'].includes(f.ext);
     if (f.stage === 'motion' || f.stage === 'rig') return action ? f === action : f.ext === 'glb';
     if (f.stage === 'bake' && sequences) return !!f.sequenceUrl;
     return ['design','bake'].includes(f.stage) && ['webp','png','jpg','jpeg'].includes(f.ext);
