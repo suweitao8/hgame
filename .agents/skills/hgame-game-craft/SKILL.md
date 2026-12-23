@@ -83,7 +83,17 @@ description: Use when designing or polishing HGame gameplay, hand-painted waterc
 4. **朝向特征件**：头盔/眼睛/武器/披风/尾翼/炮口，让玩家一眼看清朝向与职业定位。
 5. **程序化生命力动效**：待机微呼吸（`scaleY = 1 + 0.04*sin(t*4)`）、移动微前倾+起伏、攻击/落地瞬间挤压拉伸（`1.22 × 0.82` 弹簧回弹）。
 
+### 2D 像素风实战工艺（Pixel-Art Action 标准）
+1. **像素管线与最近邻采样**：WebGL2D/Canvas2D 固定 `imageSmoothing: false`；逻辑地图用统一像素格（如 `16px` Tile），配合 `createPixelRamp2D` 阶梯明暗色阶与 `createPixelLight2D` 步进像素光点，杜绝半透明柔光羽化破坏像素锐度。
+2. **九宫格批量像素素材**：同类像素物件优先用 ImageGen 按 `3 × 3` 九宫格批量出稿（统一像素尺度、统一受光方向与色板，四周留透明间隔），裁切为独立透明 PNG 并保留有效像素；山体、岩壁、树群保留自然完整轮廓，作为独立视差物件沿镜头行进方向错位叠放。
+3. **差异化死亡与物理反馈**：生物/人形敌人死亡爆成像素碎块（gibs）飞溅；机械单位（炮台、机甲、载具）死亡焦黑化并保留实心物理残骸碰撞体（受重力下落、持续冒黑烟、可踩踏/挡弹），强化打击层次。
+4. **横版动作战斗公平性**：
+   - 角色与敌人仅沿枪口水平正面射击（霰弹允许水平锥形散射，**禁止敌人 360° 追踪斜射**）；
+   - 视线无地块遮挡时在 `~10` 格视野内及时接敌；玩家绕后偷袭时给敌人短暂受击转身硬直（`~0.24s`），普通杂兵约 `2` 枪击倒，避免偷袭反被瞬杀；
+   - 盾兵/重装做明确破绽窗口（举盾正面减伤 `80%`，开火放盾时正常吃全额伤害）。
+
 ### 3D 程序化造型与 PBR（Three.js + HGame 原生材质）
+- **手绘卡通风格（可选）**：3D 项目要手绘墨线、Toon 光照、卡通阴影、程序化天空与角色视觉动画时，读 `$HOME/Desktop/HGame/.agents/skills/hgame-game-craft/modules/hand-ink-toon/SKILL.md`（仅适用于 Three.js WebGL2）。
 - **静态环境与建筑**：用 `createWorldMaterialPalette`（内置 8 种无缝程序化 PBR 纹理：`stone`/`wood`/`concrete`/`soil`/`grass`/`plaster`/`metal`/`smooth`，开启 `normalStrength: 0.45` + `aoIntensity: 0.35` + `roughnessVariation: 0.25`）搭配 `createProceduralModelSlots` 17 种标准件（`box`/`slab`/`stair`/`column`/`foliage`/`fence`/`door`/`window`/`bench`/`lantern`/`arch`/`crate`/`barrel`/`crystal`/`rock`/`pine`/`turret`）。
 
 #### 角色造型与实机验收

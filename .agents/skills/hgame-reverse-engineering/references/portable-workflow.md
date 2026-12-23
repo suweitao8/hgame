@@ -16,7 +16,7 @@
 1. **接手与只读初扫**：优先复用 `<reWorkspaceDir>/projects/<slug>` 已有索引；首次研究运行 `npm run re:extract` 或 `scripts/start-research.mjs`，绝不向原游戏目录写入任何文件。
 2. **双证据定画像**：用两项独立证据确认引擎、脚本后端、版本与容器，复核后更新 `production/engine-profile.json` 与 `baseline.json`（`scannerStatus: "reviewed"`）。
 3. **80/0 分割取证**：集中提取数值表、掉落/商店权重、波次导演公式、技能前后摇/打断状态机与 3C 手感常数；渲染 Shader、骨骼、寻路底层、物理求解与私有视听资源一律标 `hgame-fallback` 交由 HGame。
-4. **净室导出与装配**：运行 `npm run re:spec` 生成 `<reWorkspaceDir>/specs-out/<slug>.clean-spec.json`，再通过 `npm run re:forge`（内部串联 `hgame-spec-forge` 合规校验与 `create-game.mjs --bare`）生成独立工程并通过 `sim-balance.mjs`、`check-level.mjs` 与 `snapshot` 验收。
+4. **净室导出与装配**：运行 `npm run re:spec` 生成 `<reWorkspaceDir>/specs-out/<slug>.clean-spec.json`，再通过 `npm run re:forge`（`scripts/re-pipeline.mjs forge`：规格合规校验后调用 `create-game.mjs --bare`）生成独立工程并通过 `sim-balance.mjs`、`check-level.mjs` 与 `snapshot` 验收。
 
 ## 三、唯一覆盖账本与证据闭环
 

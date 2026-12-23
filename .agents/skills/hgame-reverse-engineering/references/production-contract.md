@@ -14,7 +14,7 @@
 | vfx | 事件/语义/锚点、预备/发生/消退时序、与命中/状态/提示的关系、镜头震动/停顿、性能与池化；只实现简单可辨反馈，不逆向 Shader、复杂材质/光照、后处理或粒子渲染，不得用视觉效果代替规则判定 |
 | asset-slots | 最低可玩资源映射：原资源 ID→语义槽位→runtime 资源路径；每个关键角色/敌人/NPC/物件有可辨认的模型、图片或占位形体，场景可导航并能辨认交互区域；只记录必要格式/尺寸/帧数/pivot/anchor/碰撞/占地/挂点。禁止复刻原作美术或 Shader，不要求完整开放世界地图 |
 | narrative | 世界观/人物、文本 ID、分支条件和跳转、演出顺序、对白/选项与超时、解锁/结局、本地化；无叙事时标 N/A 并说明 |
-| engineering | **默认目标底座为 `HGame` 引擎（`hgame-spec-forge` + `scripts/re-pipeline.mjs`）**；记录渲染 profile（`2d`/`3d`/`ui`）、`engine.config.json` 模块清单、净室规格映射（`clean-spec.json`）、版本化存档与性能预算，淘汰手搓野生单 HTML 主循环 |
+| engineering | **默认目标底座为 `HGame` 引擎（`npm run re:forge`，即 `scripts/re-pipeline.mjs forge`）**；记录渲染 profile（`2d`/`3d`/`ui`）、`engine.config.json` 模块清单、净室规格映射（`clean-spec.json`）、版本化存档与性能预算，淘汰手搓野生单 HTML 主循环 |
 
 按游戏实际需要检查这些专业问题；不适用的内容在总账本中标 `not-applicable` 并简述理由，不创建空章节或空文件。存在必需但未设计项时记录为 `missing/blocked`，继续其他不受影响的工作流。不能为使检查变绿将用户明确要求的专业标 N/A。
 

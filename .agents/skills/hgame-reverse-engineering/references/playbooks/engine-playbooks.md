@@ -39,7 +39,7 @@
 
 ## 2. 第一次接手：识别游戏技术画像
 
-每个游戏只建立一份 `analysis/<Game>/production/engine-profile.json`（已有项目可沿用现有路径），并在源版本变化时更新。新项目从 [`docs/reverse-engineering/templates/engine-profile.template.json`](reverse-engineering/templates/engine-profile.template.json) 复制。至少记录：
+每个游戏只建立一份 `analysis/<Game>/production/engine-profile.json`（已有项目可沿用现有路径），并在源版本变化时更新。新项目从 [`docs/reverse-engineering/templates/engine-profile.template.json`](../../assets/engine-profile.template.json) 复制。至少记录：
 
 | 维度 | 必须识别的内容 | 为什么重要 |
 |---|---|---|
@@ -309,7 +309,7 @@ analysis/<Game>/
 
 ### 6.1 `engine-profile.json` 最低字段
 
-实际模板以 [`engine-profile.template.json`](reverse-engineering/templates/engine-profile.template.json) 为准，字段结构如下：
+实际模板以 [`engine-profile.template.json`](../../assets/engine-profile.template.json) 为准，字段结构如下：
 
 ```json
 {
@@ -329,7 +329,7 @@ analysis/<Game>/
 
 ### 6.2 每条关键规则的证据最小集
 
-每条关键规则至少包含（新项目可从 [`module-evidence.template.json`](reverse-engineering/templates/module-evidence.template.json) 复制）：
+每条关键规则至少包含（新项目可从 [`module-evidence.template.json`](../../assets/module-evidence.template.json) 复制）：
 
 - `module_id`：覆盖账本中的稳定 ID；
 - `claim`：明确、可验证的一句话规则；

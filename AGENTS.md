@@ -20,11 +20,14 @@ HGame is an **AI-Native Universal HTML5 Game Template & Production Kit** built a
 
 ## 4. Skills, UI & Asset Pipelines (按需查阅，避免噪音)
 - **核心 Skills（`.agents/skills/`）**：
-  - `hgame`：造游工作流、选栈决策、资产复用/打包与按需校验脚本（`check-level` / `sim-balance` / `check-story-graph`）。
-  - `hgame-game-craft`：横版手绘水彩与分件动画、零外部资产全栈制作工艺（程序 3C 手感、2D/3D 程序化美术、策划节奏、24 预设 0-KB 合成音效与自适应 BGM、地编打光、三段式零贴图 VFX 及截图视觉自审）。
-  - `hgame-ui-ux`：游戏极简 UI 规范（Zero-Prose、无阻断弹窗、竖屏右下角拇指区、语义化 `data-game-controls` DOM 栏与卡片而非手绘 Canvas UI）。WebAsset 后台界面规范见 `webasset/AGENTS.md`。
+  - `hgame`：造游工作流、选栈决策、SQLite 资产库、打包与按需校验脚本（`check-level` / `sim-balance` / `check-story-graph`）。
+  - `hgame-game-craft`：横版手绘水彩与分件动画、零外部资产全栈制作工艺（程序 3C 手感、2D/3D 程序化美术、Three.js 手绘卡通 `modules/hand-ink-toon`、策划节奏、24 预设 0-KB 合成音效与自适应 BGM、地编打光、三段式零贴图 VFX 及截图视觉自审）。
+  - `hgame-ui-ux`：游戏极简 UI 规范（Zero-Prose、无阻断弹窗、横竖屏分方向适配、语义化 `data-game-controls` DOM 栏与卡片而非手绘 Canvas UI）。WebAsset 后台界面规范见 `webasset/AGENTS.md`。
+  - `hgame-vfx-production`：战斗特效生产、序列帧图集、Niagara/Unity 迁移与 WebAsset/实机一致审片。
   - `hgame-reverse-engineering`：外部游戏只读逆向取证、`clean-spec` 合规与 `1-1-2-1` 最小切片双门禁（`re:eval` + `re:doctor`）。
-  - `hgame-bilibili-toy`：仅在明确发布 B 站 Toy 时激活（`--target toy` + `toy` CLI 两段式提审）。
+  - `hgame-novel-adapt`：小说/剧本改编为 HGame 游戏（`SOURCE_BIBLE`、分镜演出表与剧本校验）。
+  - `hgame-bilibili-toy`：B 站 Toy 平台政策、审核合规、AI 接口、SDK 封装、`--target toy` 打包与两段式 CLI 发布（仅在面向 B 站 Toy 时激活）。
+  - `hunyuan3d-highpoly`：WebAsset 角色混元 3D 高模自动化生成与登记。
 - **媒体与 3D 产线**：2D 概念/精灵仅用宿主内置生图（禁本地 ComfyUI txt2img）；音频先查 WebAsset 存量，新制通用音频须回流 WebAsset 并经 `process:audio` 达标；3D 模型与 23(+3) 骨骼动画遵循 T5 LOD 预算、`npm run anim:kits` 优先、不混 `realistic`/`anime` 且不用 `turn_in_place` 槽位。详细产线参数见 `docs/guides/ASSET-AND-AUDIO-PIPELINE.md` 与 `docs/rendering/ASSET-MODEL-LOD-SPEC.md`。
 
 新建或重做 3D 人形角色时，先按[写实 CG 四视图](.agents/skills/hgame-game-craft/SKILL.md#人形角色写实-cg-四视图)审正面、朝右前 3/4、朝右正侧、背面，再做局部融合雕刻、独立材质与转台检查。

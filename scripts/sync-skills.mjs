@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Syncs HGame/.agents/skills/* into ~/.agents/skills, ~/.codex/skills, and ~/.trae/skills via junctions/symlinks.
+// Syncs HGame/.agents/skills/* into Antigravity (~/.gemini/config/skills) and Codex (~/.codex/skills, ~/.agents/skills) via junctions.
 import { lstat, mkdir, readdir, readlink, rm, symlink, unlink } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -92,7 +92,6 @@ async function main() {
   const targetRoots = [
     path.join(home, '.agents', 'skills'),
     path.join(home, '.codex', 'skills'),
-    path.join(home, '.trae', 'skills'),
     path.join(home, '.gemini', 'config', 'skills'),
   ];
 

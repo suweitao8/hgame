@@ -1,7 +1,7 @@
 // recommendations.mjs — tool recommendations for the Game Reverse Scanner.
 //
 // buildRecommendations(candidates) maps engine candidates onto the maintained
-// Canonical game-only tool catalog under the consolidated game-development Skill.
+// Canonical game-only tool catalog under the hgame-reverse-engineering Skill.
 // Every tool entry reports availability: "not_checked" —
 // the scanner never probes, installs, or executes recommended tools.
 

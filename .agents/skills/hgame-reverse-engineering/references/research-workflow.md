@@ -20,7 +20,7 @@
 ## C. 净室交接与 HGame 最小切片验证
 
 1. 运行 `npm run re:spec -- --slug <slug> [--ip-terms "TermA,TermB"]` 导出 `<reWorkspaceDir>/specs-out/<slug>.clean-spec.json`（自动剥离本机路径、原版扩展名、IP 专有名词与源码片段）。
-2. 运行 `npm run re:forge -- --slug <slug> --out "<new-game-dir>"`，经 `hgame-spec-forge` 校验规格并调用 `scripts/create-game.mjs --bare` 生成独立工程，`src/sim/` 承载纯数据逻辑。
+2. 运行 `npm run re:forge -- --slug <slug> --out "<new-game-dir>"`，经 `re-pipeline.mjs forge` 校验规格并调用 `scripts/create-game.mjs --bare` 生成独立工程，`src/sim/` 承载纯数据逻辑。
 3. 验证闭环：
    - 数值：`sim-balance.mjs` 核对胜率与 TTK；
    - 关卡：`check-level.mjs` 断言 100% 可达；

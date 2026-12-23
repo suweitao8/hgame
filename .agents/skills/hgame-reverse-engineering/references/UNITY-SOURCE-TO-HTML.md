@@ -19,7 +19,7 @@ Unity 场景内部通常带 3D Transform；实际玩法可使用 2D Sprite、正
 
 ## 2. 复制设计规律，不复制 Unity 内部代码（默认目标底座：`HGame`）
 
-Web 复刻默认统一基于 `HGame 1.0.0` 引擎与净室规格桥（`export-clean-spec.mjs` → `hgame-spec-forge`），不再手搓野生单 HTML `requestAnimationFrame` 主循环：
+Web 复刻默认统一基于 `HGame 1.0.0` 引擎与净室规格桥（`export-clean-spec.mjs` → `npm run re:forge`），不再手搓野生单 HTML `requestAnimationFrame` 主循环：
 
 | 原版 Unity 概念 | HGame 1.0.0 目标对应 | 说明 / `hgame-fallback` 边界 |
 |---|---|---|
@@ -32,7 +32,7 @@ Web 复刻默认统一基于 `HGame 1.0.0` 引擎与净室规格桥（`export-cl
 | Tilemap / NavMesh | `world/tilemap.js` (`findGridPath`) / `world/navmesh3d.js` / `FlowField2D` | 寻路网格底层标 `hgame-fallback`，由 HGame 原生接管 |
 | URP/HDRP/Shader/VFX/Audio | `vfx/index.js` (`createVfxSystem`)、`platform/audio.js` (`playSynth`)、`integrations/three.js` | 底层 Shader、复杂材质与私有视听资源一律标 `hgame-fallback` |
 
-HGame 没有 Unity `.unity` Scene 导入器；必须先通过 `export-clean-spec.mjs` 将机制与数值转为脱敏净室规格，再由 `HGame` 的 `create-game.mjs` 与 `hgame-spec-forge` 装配。
+HGame 没有 Unity `.unity` Scene 导入器；必须先通过 `export-clean-spec.mjs` 将机制与数值转为脱敏净室规格，再由 `HGame` 的 `npm run re:forge`（规格校验 + `create-game.mjs`）装配。
 
 ## 3. 先恢复规则/数学，再确定 Renderer
 
