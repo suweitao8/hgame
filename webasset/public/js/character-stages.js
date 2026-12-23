@@ -1,3 +1,4 @@
+import { motionSource } from './action-playback.mjs';
 import { sharedReady } from './projects.js';
 import { checkedSteps, previewFiles, stageModels, embeddedMotion } from './character-filter.mjs';
 import { designStage, defaultDesign, displayFiles } from './design-flow.mjs';
@@ -55,16 +56,19 @@ export async function mergeLibrary(records) {
     character.keywords = [...(character.keywords || []), row.kaisenId, row.display?.form,
       row.display?.origin, ...(row.display?.aliases || []),
       ...(row.actions || []).flatMap(action => [action.id, action.label])].filter(Boolean);
-    const playback = {actions:row.actions || [], camera:row.actionCamera};
+    const motionUrl = character.gameLowUrl && motionSource(row.kaisenId,row.actions);
+    const playback = {actions:(row.actions || []).map(({id,label})=>({id,label})),
+      camera:motionUrl ? null : row.actionCamera};
     if (row.display?.avatar) character.headshotUrl = pathFor(row, row.display.avatar);
     const edges = row.files?.find(f => f.stage === 'evidence' && f.name === 'edges.json');
     for (const f of displayFiles(row)) {
       const ext = f.name.split('.').pop().toLowerCase();
-      const url = pathFor(row,f);
+      const gameMotion = f.actionModel && motionUrl;
+      const url = gameMotion || pathFor(row,f);
       const stage = f.stage || stageByFormat[ext];
       if (!stage || stage === 'delivery' || stage === 'bake') continue;
       character.packFiles.push({ ...f, url, ext,
-        edgeUrl: edges && (f.name === 'quad.glb' || ['low','rig','motion','binding','deform'].includes(stage)) && ext === 'glb' ? pathFor(row,edges) : null, packId:row.id, previewBounds:row.previewBounds,
+        edgeUrl: !gameMotion && edges && (f.name === 'quad.glb' || ['low','rig','motion','binding','deform'].includes(stage)) && ext === 'glb' ? pathFor(row,edges) : null, packId:row.id,
         playback: f.actionId || f.actionModel ? playback : null,
         stage:stage === 'rig' ? 'motion' : stage, version:f.version || row.id });
       if (f.avatar || (!character.avatarUrl && character.readonly && f.size)) character.avatarUrl = url;

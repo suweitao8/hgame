@@ -1,7 +1,7 @@
 import { octahedra } from './arp-bones.js';
 import { solidWire } from './solid-wire.mjs';
 import { meshStats, previewIndex } from './preview-data.mjs';
-import { clipLabels } from './action-playback.mjs';
+import { clipLabels, smoothPoseTracks, scenePlayer } from './action-playback.mjs';
 import { remember, recall } from './library-state.mjs';
 import * as THREE from 'three';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
@@ -29,6 +29,8 @@ export class CharacterModelViewer {
   }
 
   clear() {
+    this.loading?.abort();
+    this.loading = null;
     this.shared = null;
     this.clipName.hidden = true;
     this.seek.max = 1000;
@@ -96,10 +98,30 @@ export class CharacterModelViewer {
     const currentVersion = this.version;
     this.status.textContent = '正在载入模型…';
     let gltf;
-    const edges = edgeUrl ? await fetch(edgeUrl).then(r => r.json()).catch(() => null) : null;
-    if (currentVersion !== this.version) return;
+    this.loading = new AbortController();
+    const {signal} = this.loading;
+    let edges;
     try {
-      gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(url);
+      if(url.startsWith('game:')){
+        const {loadGameMotion}=await import('/local-games/KaisenPK/src/review/generated/sukuna-low/character-motion.js');
+        signal.throwIfAborted();
+        const id=url.slice(5);
+        if(id==='yuta')this.renderer=new THREE.WebGLRenderer({alpha:true,antialias:true});
+        gltf=await loadGameMotion(id,signal,this.renderer);
+      }else{
+        const src = new URL(url, document.baseURI);
+        const [bytes, topology] = await Promise.all([
+          fetch(src,{signal}).then(r=>{
+            if(!r.ok)throw Error('GLB '+r.status);
+            return r.arrayBuffer();
+          }),
+          edgeUrl ? fetch(edgeUrl,{signal}).then(r=>r.json()).catch(()=>null) : null
+        ]);
+        if (signal.aborted) return;
+        edges = topology;
+        gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
+          .parseAsync(bytes, new URL('.',src).href);
+      }
     } catch (error) {
       if (currentVersion === this.version) {
         this.status.textContent = '模型加载失败：请检查 GLB 是否自包含贴图、是否使用了不支持的压缩格式。';
@@ -140,7 +162,17 @@ export class CharacterModelViewer {
     hideSecondaryLodNodes(this.gltf.scene);
     scene.add(this.gltf.scene);
 
-    const bounds = new THREE.Box3().setFromObject(this.gltf.scene);
+    const clips = mode === 'motion' ? this.gltf.animations : [];
+    const initial = previewIndex(clips, recall(this.clipKey) || (this.shared ? clips[0]?.name : undefined));
+    if (clips.length) {
+      if (!clips[0].sample) smoothPoseTracks(clips, THREE.InterpolateDiscrete, THREE.InterpolateLinear);
+      this.mixer = clips[0].sample ? scenePlayer() : new THREE.AnimationMixer(this.gltf.scene);
+      this.mixer.clipAction(clips[initial]).play();
+      this.mixer.update(0);
+      this.gltf.scene.updateMatrixWorld(true);
+    }
+    // Frame the posed mesh. Summed morph bounds exaggerate the size of corrective keys.
+    const bounds = new THREE.Box3().setFromObject(this.gltf.scene, clips.length > 0);
     const center = bounds.isEmpty() ? new THREE.Vector3() : bounds.getCenter(new THREE.Vector3());
     const size = Math.max(bounds.isEmpty() ? 1 : bounds.getSize(new THREE.Vector3()).length(), 0.1);
     const groundY = bounds.isEmpty() ? 0 : bounds.min.y;
@@ -165,7 +197,7 @@ export class CharacterModelViewer {
       gridHelper.position.y = 0;
     }
     camera.position.copy(center).addScaledVector(direction, distance);
-    const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'default' });
+    const renderer = this.renderer || new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'default' });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer = renderer;
@@ -183,7 +215,11 @@ export class CharacterModelViewer {
     this.resetView.onclick = () => controls.reset();
     this.controls = controls;
 
+    let dirty = true;
+    const invalidate = () => { dirty = true; };
+    controls.addEventListener('change',invalidate);
     const resize = () => {
+      invalidate();
       if (!this.renderer) return;
       const width = Math.max(1, this.stage.clientWidth);
       const height = Math.max(1, this.stage.clientHeight);
@@ -220,6 +256,7 @@ export class CharacterModelViewer {
         const on = button.getAttribute('aria-pressed') !== 'true';
         button.setAttribute('aria-pressed', String(on));
         apply(on);
+        invalidate();
       };
     };
     this.wireView = solidWire(meshes,edges);
@@ -237,16 +274,14 @@ export class CharacterModelViewer {
       toggle(this.bones, on => { if (this.helper.showBones) this.helper.showBones(on); else this.helper.visible = on; });
     }
 
-    const clips = mode === 'motion' ? this.gltf.animations : [];
     if (clips.length) {
-      this.mixer = new THREE.AnimationMixer(this.gltf.scene);
-      const labels = clipLabels(clips, this.gltf.parser.json.animations, this.shared?.actions);
+      const labels = clipLabels(clips, this.gltf.parser?.json.animations, this.shared?.actions);
       this.clip.replaceChildren(...labels.map((label,i) => new Option(label,String(i))));
       this.clip.hidden = clips.length < 2;
       this.clipName.hidden = clips.length !== 1;
       this.clipName.textContent = labels[0];
       this.seek.hidden = this.runButton.hidden = this.runButton.disabled = false;
-      this.clip.selectedIndex = previewIndex(clips, recall(this.clipKey) || (this.shared ? clips[0].name : undefined));
+      this.clip.selectedIndex = initial;
       this.clip.onchange = () => {
         const clip = clips[this.clip.selectedIndex];
         remember(this.clipKey, clip.name);
@@ -258,6 +293,7 @@ export class CharacterModelViewer {
         this.mixer.update(0);
       };
       this.seek.oninput = () => {
+        invalidate();
         if (this.playing) this.toggleRun();
         this.runAction.time = this.runAction.getClip().duration * this.seek.valueAsNumber / 1000;
         this.mixer.update(0);
@@ -265,15 +301,20 @@ export class CharacterModelViewer {
       this.clip.onchange();
     }
     const clock = new THREE.Clock();
+    const listeners = {signal:this.loading.signal};
+    this.stage.addEventListener('change', invalidate, listeners);
+    document.addEventListener('visibilitychange', () => clock.start(), listeners);
     const tick = () => {
       this.animationFrame = requestAnimationFrame(tick);
       const dt = clock.getDelta();
       if (!document.hidden && this.inView) {
         if (this.playing) {
-          this.mixer.update(Math.min(dt,.1));
+          this.mixer.update(dt);
           this.seek.value = 1000 * this.runAction.time / (this.runAction.getClip().duration || 1);
         }
         controls.update();
+        if (!this.playing && !dirty) return;
+        dirty = false;
         const depth = camera.isPerspectiveCamera ? controls.getDistance() : 1;
         this.wireView.update(renderer.domElement.height * size * camera.projectionMatrix.elements[5] / (2 * depth));
         if (this.helper?.visible && this.helper.updateBones) {
