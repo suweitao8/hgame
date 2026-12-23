@@ -83,13 +83,6 @@
         <span id="asset-model-status" role="status" aria-live="polite"></span>
         <span id="design-note" hidden></span>
         <select id="stage-version" aria-label="阶段文件与版本" hidden></select>
-        <div class="motion-tools">
-          <div id="motion-preview" role="group" aria-label="动画预览" hidden>
-            <button type="button" data-preview="motion" aria-pressed="true">3D</button>
-            <button type="button" data-preview="bake" aria-pressed="false">序列帧</button>
-          </div>
-          <select id="model-clip" aria-label="动画片段" hidden></select>
-        </div>
       </div>
       <div id="design-tabs" class="character-steps" role="tablist" aria-label="设定阶段" hidden>
         <button class="asset-stage-tab" data-asset-stage="settings" role="tab">资料</button>
@@ -103,7 +96,6 @@
           <div class="asset-section-heading asset-model-heading">
             <h2 id="asset-model-heading" hidden>3D 模型</h2>
             <div class="asset-model-meta">
-              <span id="model-vertices" hidden></span>
               <button id="asset-model-run" type="button" hidden disabled>播放</button>
               <input id="model-time" type="range" aria-label="动画进度" min="0" max="1000" value="0" hidden>
               <button id="model-bones" type="button" aria-pressed="false" hidden>骨骼</button>
@@ -119,6 +111,9 @@
             </div>
           </div>
           <div id="asset-model-panel" class="asset-model-panel" role="tabpanel" aria-live="polite">
+            <span id="model-vertices" hidden></span>
+            <select id="model-clip" aria-label="动画片段" hidden></select>
+            <span id="model-clip-name" hidden></span>
             <div id="asset-model-empty" class="asset-model-empty">暂无高模</div>
             <div id="asset-model-stage" class="asset-model-stage" hidden></div>
             <canvas id="asset-model-uv-canvas" class="asset-model-uv-canvas" width="960" height="600" hidden></canvas>

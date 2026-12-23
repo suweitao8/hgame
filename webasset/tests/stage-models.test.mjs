@@ -25,12 +25,12 @@ test('model stages resolve one GLB, never a file menu', () => {
   assert.deepEqual(stageModels({high:old}, [{stage:'high',ext:'png'}]), {high:old});
   assert.deepEqual(stageModels({}, [{stage:'high',ext:'png'}]), {});
 });
-test('motion prefers the action model and bake keeps only playable entries when available', () => {
+test('motion prefers the action model and ignores sequences', () => {
   const motion = {stage:'motion',ext:'glb',actionModel:true,playback:{}};
   const bake = {stage:'bake',ext:'webp',sequenceUrl:'frames.json'};
   const files = [{stage:'motion',ext:'glb',primary:true},motion,{stage:'bake',ext:'zip'},
     {stage:'bake',ext:'webp'},bake,{stage:'bake',ext:'webp',continuation:true}];
-  assert.deepEqual(previewFiles(files), [motion,bake]);
+  assert.deepEqual(previewFiles(files), [motion]);
 });
 
 test('embedded catalog clips remain accessible without competing with production actions', () => {

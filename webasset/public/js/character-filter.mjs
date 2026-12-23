@@ -23,8 +23,7 @@ export function productionStep(stage) {
 }
 
 export function previewFiles(files) {
-  const action = files.find(f => f.stage === 'motion' && f.ext === 'glb' && f.actionModel && f.playback);
-  const sequences = files.some(f => f.stage === 'bake' && f.sequenceUrl && !f.continuation);
+  const action = files.find(f => f.stage === 'motion' && f.ext === 'glb' && f.actionModel);
   return files.map(f => {
     const stage = productionStep(f.stage);
     return stage === f.stage ? f : {...f, stage};
@@ -33,8 +32,7 @@ export function previewFiles(files) {
     if (['topology','uv','texture','low','binding','deform'].includes(f.stage))
       return ['glb','webp','png','jpg','jpeg'].includes(f.ext);
     if (f.stage === 'motion' || f.stage === 'rig') return action ? f === action : f.ext === 'glb';
-    if (f.stage === 'bake' && sequences) return !!f.sequenceUrl;
-    return ['design','bake'].includes(f.stage) && ['webp','png','jpg','jpeg'].includes(f.ext);
+    return f.stage === 'design' && ['webp','png','jpg','jpeg'].includes(f.ext);
   });
 }
 

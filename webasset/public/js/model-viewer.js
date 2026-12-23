@@ -1,7 +1,7 @@
 import { octahedra } from './arp-bones.js';
 import { solidWire } from './solid-wire.mjs';
 import { meshStats, previewIndex } from './preview-data.mjs';
-import { matchedClips } from './action-playback.mjs';
+import { clipLabels } from './action-playback.mjs';
 import { remember, recall } from './library-state.mjs';
 import * as THREE from 'three';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
@@ -16,6 +16,7 @@ export class CharacterModelViewer {
   constructor({ stage, uvCanvas, uvSelect, uvControls, runButton, status }) {
     Object.assign(this, { stage, uvCanvas, uvSelect, uvControls, runButton, status });
     this.vertices = document.querySelector('#model-vertices');
+    this.clipName = document.querySelector('#model-clip-name');
     this.clip = document.querySelector('#model-clip');
     this.seek = document.querySelector('#model-time');
     this.bones = document.querySelector('#model-bones');
@@ -29,8 +30,7 @@ export class CharacterModelViewer {
 
   clear() {
     this.shared = null;
-    this.counter?.remove();
-    this.counter = null;
+    this.clipName.hidden = true;
     this.seek.max = 1000;
     this.version += 1;
     for (const control of [this.clip, this.seek, this.bones, this.wire, this.resetView]) {
@@ -95,11 +95,11 @@ export class CharacterModelViewer {
     if (!url) return;
     const currentVersion = this.version;
     this.status.textContent = '正在载入模型…';
-    let gltf, loadedBytes = 0;
+    let gltf;
     const edges = edgeUrl ? await fetch(edgeUrl).then(r => r.json()).catch(() => null) : null;
     if (currentVersion !== this.version) return;
     try {
-      gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(url, event => { loadedBytes = event.loaded; });
+      gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(url);
     } catch (error) {
       if (currentVersion === this.version) {
         this.status.textContent = '模型加载失败：请检查 GLB 是否自包含贴图、是否使用了不支持的压缩格式。';
@@ -112,11 +112,6 @@ export class CharacterModelViewer {
       return;
     }
     this.gltf = gltf;
-    const {images = [], bufferViews = []} = gltf.parser.json;
-    const views = new Set(images.map(image => image.bufferView));
-    const imageBytes = [...views].reduce((sum, i) => sum + (bufferViews[i]?.byteLength || 0), 0);
-    this.sizeLabel = loadedBytes ? ' · GLB ' + (loadedBytes / 1048576).toFixed(2) + ' MiB' : '';
-    if (imageBytes) this.sizeLabel += ' · 内嵌贴图 ' + (imageBytes / 1024).toFixed(1) + ' KiB';
     this.shared = playback;
     this.clipKey = 'clip.' + url;
     if (mode === 'uv') {
@@ -217,7 +212,7 @@ export class CharacterModelViewer {
 
     const meshes = [];
     this.gltf.scene.traverseVisible(node => { if (node.isMesh) meshes.push(node); });
-    this.updateStats(meshes, mode === 'motion' ? this.status : this.vertices);
+    this.updateStats(meshes);
     const toggle = (button, apply) => {
       button.hidden = false;
       button.setAttribute('aria-pressed', 'false');
@@ -242,40 +237,28 @@ export class CharacterModelViewer {
       toggle(this.bones, on => { if (this.helper.showBones) this.helper.showBones(on); else this.helper.visible = on; });
     }
 
-    const shared = this.shared;
-    const clips = mode !== 'motion' ? [] : shared ? matchedClips(shared.actions, this.gltf.parser.json.animations || [], this.gltf.animations)
-      : this.gltf.animations;
+    const clips = mode === 'motion' ? this.gltf.animations : [];
     if (clips.length) {
       this.mixer = new THREE.AnimationMixer(this.gltf.scene);
-      this.clip.replaceChildren(...clips.map((clip,i) => new Option(shared?.actions[i].label || clip.name || '动作 ' + (i+1), String(i))));
+      const labels = clipLabels(clips, this.gltf.parser.json.animations, this.shared?.actions);
+      this.clip.replaceChildren(...labels.map((label,i) => new Option(label,String(i))));
       this.clip.hidden = clips.length < 2;
+      this.clipName.hidden = clips.length !== 1;
+      this.clipName.textContent = labels[0];
       this.seek.hidden = this.runButton.hidden = this.runButton.disabled = false;
-      this.clip.selectedIndex = shared ? shared.actions.findIndex(a => a.id === shared.current.id) : previewIndex(clips, recall(this.clipKey));
-      if (shared) {
-        this.counter = document.createElement('output');
-        this.seek.after(this.counter);
-      }
+      this.clip.selectedIndex = previewIndex(clips, recall(this.clipKey) || (this.shared ? clips[0].name : undefined));
       this.clip.onchange = () => {
         const clip = clips[this.clip.selectedIndex];
-        if (shared) shared.select(shared.actions[this.clip.selectedIndex].id);
-        else remember(this.clipKey, clip.name);
+        remember(this.clipKey, clip.name);
         this.mixer.stopAllAction();
         this.runAction = this.mixer.clipAction(clip).reset().play();
-        this.playing = shared?.playing ?? true;
+        this.playing = true;
         this.runButton.textContent = this.playing ? '暂停' : '播放';
-        if (shared) {
-          this.seek.max = shared.current.times.length - 1;
-          return this.displayFrame();
-        }
         this.seek.value = 0;
         this.mixer.update(0);
       };
       this.seek.oninput = () => {
         if (this.playing) this.toggleRun();
-        if (shared) {
-          shared.seek(this.seek.valueAsNumber);
-          return this.displayFrame();
-        }
         this.runAction.time = this.runAction.getClip().duration * this.seek.valueAsNumber / 1000;
         this.mixer.update(0);
       };
@@ -286,10 +269,7 @@ export class CharacterModelViewer {
       this.animationFrame = requestAnimationFrame(tick);
       const dt = clock.getDelta();
       if (!document.hidden && this.inView) {
-        if (this.playing && shared) {
-          shared.advance(dt);
-          if (this.seek.valueAsNumber !== shared.frame) this.displayFrame();
-        } else if (this.playing) {
+        if (this.playing) {
           this.mixer.update(Math.min(dt,.1));
           this.seek.value = 1000 * this.runAction.time / (this.runAction.getClip().duration || 1);
         }
@@ -306,19 +286,9 @@ export class CharacterModelViewer {
     tick();
   }
 
-  displayFrame() {
-    const { current, frame } = this.shared;
-    if (this.shared.camera) this.gltf.scene.position.copy(this.right).multiplyScalar(current.travel?.[frame] || 0);
-    this.seek.value = frame;
-    this.counter.textContent = (frame+1) + ' / ' + current.times.length;
-    // Sample inside the hold to avoid float32 rounding at key boundaries.
-    this.runAction.time = (current.starts[frame] + current.times[frame]/2)/current.fps;
-    this.mixer.update(0);
-  }
-
   updateStats(meshes, target = this.vertices) {
     this.status.textContent = '';
-    target.textContent = meshStats(meshes).vertices.toLocaleString() + ' 顶点' + this.sizeLabel;
+    target.textContent = meshStats(meshes).vertices.toLocaleString() + ' 顶点';
     target.title = 'GLB 顶点数包含 UV 和法线拆点';
     target.hidden = false;
   }
@@ -326,7 +296,6 @@ export class CharacterModelViewer {
   toggleRun() {
     if (!this.runAction) return;
     this.playing = !this.playing;
-    if (this.shared) this.shared.playing = this.playing;
     this.runAction.paused = !this.playing;
     this.runButton.textContent = this.playing ? '暂停' : '播放';
   }

@@ -9,7 +9,7 @@ test('motion only offers 3D previews, even when a review video was primary', () 
   const review = [{stage:'motion', ext:'mp4', primary:true}, {stage:'motion', ext:'png'},
     {stage:'rig', ext:'zip'}, {stage:'motion', ext:'webp'}];
   assert.deepEqual(previewFiles(review), []);
-  assert.deepEqual(previewFiles([...review, motion, rig, bake]), [motion, rig, bake]);
+  assert.deepEqual(previewFiles([...review, motion, rig, bake]), [motion, rig]);
 });
 
 test('categories follow stable IDs and counts include archive-only characters', () => {
