@@ -365,3 +365,4 @@ body button:active:not(:disabled) { translate:0 1px; box-shadow:none }
   #asset-model-section .asset-model-meta button:not(#asset-model-run) { grid-column:span 2 }
   #stage-files .sequence-tools button:not(:first-child) { grid-column:span 3 }
 }
+.character-steps button.verified::after { content:'✓'; margin-left:4px; color:#126148; font-weight:700 }

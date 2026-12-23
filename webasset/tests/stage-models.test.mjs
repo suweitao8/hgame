@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { previewFiles, stageModels, embeddedMotion } from '../public/js/character-filter.mjs';
+import { checkedSteps, previewFiles, stageModels, embeddedMotion } from '../public/js/character-filter.mjs';
 
 test('legacy evidence joins the model and binding stages and a static low does not imply motion', () => {
   const low = {stage:'low', ext:'glb'};
@@ -39,4 +39,13 @@ test('embedded catalog clips remain accessible without competing with production
   assert.equal(embeddedMotion({low}, [{stage:'motion'}]), null);
   assert.equal(embeddedMotion({low:{stage:'refine'}}, []), null);
   assert.equal(embeddedMotion({}, []), null);
+});
+test('checks are separate from availability and cannot survive a changed UV file',()=>{
+  const uv={name:'layout.png',stage:'uv',sha256:'a'.repeat(64)};
+  const row={files:[uv]};
+  assert.deepEqual(checkedSteps(row),[]);
+  row.checks={uv:[{...uv}],refine:[{...uv}]};
+  assert.deepEqual(checkedSteps(row),['uv']);
+  uv.sha256='b'.repeat(64);
+  assert.deepEqual(checkedSteps(row),[]);
 });

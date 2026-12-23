@@ -81,3 +81,13 @@ export function matching(rows, category, input) {
 export function sceneProject(row, categories) {
   return categories['scene:' + row.id] || categories['project:' + row.project] || row.project || '未分类';
 }
+
+// Checks must refer to the current version's files, not a prior pack.
+export function checkedSteps(row) {
+  return Object.entries(row.checks || {}).filter(([stage, records]) =>
+    Array.isArray(records) && records.length && row.files.some(f=>f.stage===stage) &&
+    records.every(({name,sha256})=>/^[0-9a-f]{64}$/.test(sha256) &&
+      row.files.some(f=>f.name===name && f.sha256===sha256)) &&
+    row.files.filter(f=>f.stage===stage).every(f=>records.some(r=>r.name===f.name && r.sha256===f.sha256))
+  ).map(([stage])=>stage);
+}

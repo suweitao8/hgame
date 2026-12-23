@@ -1,5 +1,5 @@
 import { sharedReady, projectKey } from './projects.js';
-import { previewFiles, stageModels, embeddedMotion } from './character-filter.mjs';
+import { checkedSteps, previewFiles, stageModels, embeddedMotion } from './character-filter.mjs';
 import { createPlayback } from './action-playback.mjs';
 import { showSequence } from './sequence-player.js';
 import { designStage, defaultDesign, displayFiles } from './design-flow.mjs';
@@ -46,6 +46,11 @@ export async function mergeLibrary(records) {
       character.kaisenId = row.kaisenId;
       if (Object.hasOwn(lowModels || {}, row.kaisenId))
         character.gameLowUrl = '/low-model.html?actor=' + encodeURIComponent(row.kaisenId);
+    }
+    if (row.project === 'RiderZIO') {
+      character.production = true;
+      character.checks ??= [];
+      character.checks.push(...checkedSteps(row));
     }
     if (row.custom === true) character.custom = true;
     if (row.role) character.role = row.role;
@@ -103,13 +108,17 @@ export function showStep(character, step, showPane, showModel, requestedDesign) 
   if (hasDesign || character.projectProfile || !character.readonly) present.add('design');
   if (character.models?.high) present.add('high');
   if (character.models?.low) present.add('refine');
-  if (character.models?.low) present.add('uv');
+  if (character.models?.low && !character.production && !character.models.low.stage) present.add('uv');
   const hasLowModel = files.some(f => f.stage === 'low' && f.ext === 'glb');
   if (!hasLowModel && !character.gameLowUrl) present.delete('low');
   if (character.gameLowUrl) present.add('low');
   for (const button of steps) {
     button.setAttribute('aria-pressed', String(step === button.dataset.step));
-    button.classList.toggle('populated', present.has(button.dataset.step));
+    const id = button.dataset.step;
+    const checked = present.has(id) && !!character.checks?.includes(id);
+    button.classList.toggle('verified', checked);
+    button.title = !present.has(id) ? '暂无产物' : checked ? '已核验' : '已有产物';
+    button.classList.toggle('populated', present.has(id));
   }
   const tabs = document.querySelector('#design-tabs');
   tabs.hidden = step !== 'design';
