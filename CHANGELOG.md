@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Keep WebAsset stage and version controls together and check responsive toolbar layouts in Chrome.
+
 - Show only available character deliverables in WebAsset and restore legacy stage bookmarks.
 
 - Preserve character wire overlays when corrective shapes expand the bounds.
