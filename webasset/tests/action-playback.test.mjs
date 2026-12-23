@@ -13,7 +13,9 @@ test('GLB clips use short names in file order without a sequence table', () => {
 
 test('only replace complete matching game action sets', () => {
   const actions = ['run','idle'].map(id=>({id}));
+  assert.match(motionSource('mob-brass',actions), /mob-brass\.glb$/);
   assert.match(motionSource('yuji',actions), /yuji\.glb$/);
+  assert.match(motionSource('hanami',actions), /hanami\.glb$/);
   assert.equal(motionSource('exam',actions),'game:exam');
   assert.equal(motionSource('yuta',actions),null);
   const full = actions.concat([1,2,3,4].map(n=>({id:'attack'+n})));

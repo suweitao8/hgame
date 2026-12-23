@@ -58,7 +58,7 @@ export async function mergeLibrary(records) {
       ...(row.actions || []).flatMap(action => [action.id, action.label])].filter(Boolean);
     const motionUrl = character.gameLowUrl && motionSource(row.kaisenId,row.actions);
     const playback = {actions:(row.actions || []).map(({id,label})=>({id,label})),
-      camera:motionUrl ? null : row.actionCamera};
+      gameModel:Boolean(motionUrl),camera:motionUrl ? null : row.actionCamera};
     if (row.display?.avatar) character.headshotUrl = pathFor(row, row.display.avatar);
     const edges = row.files?.find(f => f.stage === 'evidence' && f.name === 'edges.json');
     for (const f of displayFiles(row)) {
@@ -171,7 +171,14 @@ export function showStep(character, step, showPane, showModel, requestedDesign) 
   };
   if (!shared) staged.sort((a,b) => priority(a) - priority(b));
   for (const f of staged) {
-    const label = shared?.actions.find(a => a.id === f.actionId)?.label || fileLabel(f);
+    const gameUrl = step === 'motion' && character.kaisenId === 'mob-brass' &&
+      character.gameLowUrl && f.actionModel && !f.playback?.gameModel &&
+      motionSource(character.kaisenId, f.playback?.actions.filter(a => ['idle','run'].includes(a.id)));
+    if (gameUrl) {
+      options.push(['游戏低模', () => showModel('motion', {...f, url:gameUrl, edgeUrl:null,
+        playback:{gameModel:true, actions:[{id:'idle',label:'待机'},{id:'run',label:'前跑'}]}})]);
+    }
+    const label = gameUrl ? '旧版动作（仅参考）' : shared?.actions.find(a => a.id === f.actionId)?.label || fileLabel(f);
     options.push([label, () => {
       if (f.ext === 'glb') return showModel(['motion','deform','binding'].includes(step) ? 'motion' : 'low', f);
       showPane('files');
@@ -194,7 +201,7 @@ export function showStep(character, step, showPane, showModel, requestedDesign) 
   picker.setAttribute('aria-label', step === 'refine' ? '精修视图' : '版本');
   picker.replaceChildren(...options.map(([name],i) => new Option(name,String(i))));
   picker.hidden = options.length < 2;
-  const saved = recall(versionKey);
+  const saved = step === 'motion' && character.kaisenId === 'mob-brass' ? null : recall(versionKey);
   const index = options.findIndex(([name]) => name === saved);
   if (index >= 0) picker.selectedIndex = index;
   picker.onchange = () => {

@@ -11,7 +11,7 @@ export function clipLabels(clips, definitions = [], actions = []) {
 
 // These reviewed game models replace the atlas-era pose caches only for
 // the same two actions. Never hide new clips or replace another project.
-const rigged = new Set(['gojo','yuji','toji','megumi','yuki','panda','maki','yaga']);
+const rigged = new Set(['hanami','gojo','yuji','toji','megumi','yuki','panda','maki','yaga','mob-brass']);
 export function motionSource(id, actions) {
   const expected = id==='yuta' ? ['idle','run','attack1','attack2','attack3','attack4'] : ['idle','run'];
   if (['sukuna','yuta','inkhair','exam'].includes(id) && actions?.length===expected.length &&

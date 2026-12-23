@@ -158,6 +158,11 @@ export class CharacterModelViewer {
     const fillLight = new THREE.DirectionalLight(0x99bbfa, 1.1);
     fillLight.position.set(-5, 3, -4);
     scene.add(fillLight);
+    if (this.shared?.gameModel) {
+      this.gltf.scene.traverse(node => {
+        if (node.isMesh && node.material.normalMap) node.material.userData.packedSurface='normal_rm';
+      });
+    }
     applyActorSurface(this.gltf.scene);
     hideSecondaryLodNodes(this.gltf.scene);
     scene.add(this.gltf.scene);
@@ -175,7 +180,7 @@ export class CharacterModelViewer {
     const bounds = new THREE.Box3().setFromObject(this.gltf.scene, clips.length > 0);
     const center = bounds.isEmpty() ? new THREE.Vector3() : bounds.getCenter(new THREE.Vector3());
     const size = Math.max(bounds.isEmpty() ? 1 : bounds.getSize(new THREE.Vector3()).length(), 0.1);
-    const groundY = bounds.isEmpty() ? 0 : bounds.min.y;
+    const groundY = this.shared?.gameModel || bounds.isEmpty() ? 0 : bounds.min.y;
     const gridSpan = Math.max(2, Number((size * 3.5).toFixed(2)));
     const gridHelper = new THREE.GridHelper(gridSpan, 20, 0x627a5d, 0x2f3b31);
     gridHelper.position.set(center.x, groundY, center.z);
