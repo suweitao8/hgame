@@ -4,6 +4,27 @@ import { createPlayback } from './action-playback.mjs';
 import { showSequence } from './sequence-player.js';
 import { designStage, defaultDesign, displayFiles } from './design-flow.mjs';
 import { recall, remember } from './library-state.mjs';
+import { decodeStraightRgba } from './hgame-shared.js';
+
+// Show RGB beside metallic, without treating metallic as opacity.
+async function previewSurface(url, img) {
+  const {width,height,data} = await decodeStraightRgba(url);
+  if (!img.isConnected) return;
+  const canvas = document.createElement('canvas');
+  canvas.width = 2*width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  const pixels = new ImageData(new Uint8ClampedArray(data.buffer),width,height);
+  const metal = ctx.createImageData(width,height);
+  for(let i=0;i<data.length;i+=4) {
+    metal.data[i] = metal.data[i+1] = metal.data[i+2] = data[i+3];
+    metal.data[i+3] = data[i+3] = 255;
+  }
+  ctx.putImageData(pixels,0,0);
+  ctx.putImageData(metal,width,0);
+  img.src = canvas.toDataURL();
+}
+
 let stopSequence;
 const base = '/api/hgame/shared/';
 const panel = document.querySelector('#stage-files');
@@ -185,7 +206,9 @@ export function showStep(character, step, showPane, showModel, requestedDesign) 
       } else {
         const img = new Image();
         img.alt = label;
-        img.src = f.url;
+        if (step === 'texture' && f.name === 'normal_rm.webp') {
+          previewSurface(f.url, img).catch(() => { img.alt = '无法解码 Normal_RM'; });
+        } else img.src = f.url;
         img.onclick = () => content.classList.toggle('native-size');
         content.append(img);
       }

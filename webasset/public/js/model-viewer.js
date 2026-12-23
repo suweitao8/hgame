@@ -3,6 +3,8 @@ import { meshStats, previewIndex } from './preview-data.mjs';
 import { matchedClips } from './action-playback.mjs';
 import { remember, recall } from './library-state.mjs';
 import * as THREE from 'three';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { applyActorSurface } from './actor-surface.mjs';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { hideSecondaryLodNodes } from './hgame-shared.js';
@@ -94,7 +96,7 @@ export class CharacterModelViewer {
     this.status.textContent = '正在载入模型…';
     let gltf, loadedBytes = 0;
     try {
-      gltf = await new GLTFLoader().loadAsync(url, event => { loadedBytes = event.loaded; });
+      gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(url, event => { loadedBytes = event.loaded; });
     } catch (error) {
       if (currentVersion === this.version) {
         this.status.textContent = '模型加载失败：请检查 GLB 是否自包含贴图、是否使用了不支持的压缩格式。';
@@ -136,6 +138,7 @@ export class CharacterModelViewer {
     const fillLight = new THREE.DirectionalLight(0x99bbfa, 1.1);
     fillLight.position.set(-5, 3, -4);
     scene.add(fillLight);
+    applyActorSurface(this.gltf.scene);
     hideSecondaryLodNodes(this.gltf.scene);
     scene.add(this.gltf.scene);
 
