@@ -59,6 +59,7 @@ export const ENGINE_MANAGED_SCRIPT_FILES = Object.freeze([
 export const ENGINE_MANAGED_DOCS = Object.freeze([
   { dest: 'docs/hgame/ITERATION.md', src: 'docs/guides/ITERATION.md' },
   { dest: 'docs/hgame/AGENTS.md', src: 'assets/template/AGENTS.md' },
+  { dest: 'docs/hgame/HGAME-3D.md', src: 'docs/guides/HGAME-3D.md' },
   { dest: 'docs/hgame/GAME-CRAFT.md', src: '.agents/skills/hgame-game-craft/SKILL.md' },
   { dest: 'docs/hgame/UI-UX-STANDARD.md', src: '.agents/skills/hgame-ui-ux/SKILL.md' },
   { dest: 'docs/hgame/USER-AND-AGENT-GUIDE.md', src: 'docs/guides/USER-AND-AGENT-GUIDE.md' },
@@ -129,7 +130,7 @@ export async function getEngineMetadata(repoRoot) {
   if (fs.existsSync(path.join(repoRoot, '.git'))) {
     const head = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: repoRoot, encoding: 'utf8', windowsHide: true });
     if (head.status === 0) engineCommit = head.stdout.trim();
-    const status = spawnSync('git', ['status', '--porcelain', '--', 'assets/runtime', 'types', 'assets/optional/three', 'scripts', 'docs/api/API-INDEX.json', 'assets/template/AGENTS.md', '.agents/skills/hgame-ui-ux/SKILL.md', 'docs/guides/USER-AND-AGENT-GUIDE.md'], {
+    const status = spawnSync('git', ['status', '--porcelain', '--', 'assets/runtime', 'types', 'assets/optional/three', 'scripts', 'docs/api/API-INDEX.json', ...ENGINE_MANAGED_DOCS.map(({ src }) => src)], {
       cwd: repoRoot, encoding: 'utf8', windowsHide: true,
     });
     if (status.status === 0) engineDirty = status.stdout.trim().length > 0;
@@ -554,6 +555,7 @@ async function syncProjectAgentsRulesBanner(projectDir, meta) {
     HGAME_RULES_BEGIN,
     `> **HGame 引擎同步（自动维护 · ${meta.engineVersion} @ ${commitLabel}）**：勿手改此区块、\`vendor/hgame/\` 与 \`docs/hgame/\`。规范速查：[docs/hgame/AGENTS.md](docs/hgame/AGENTS.md) | [docs/hgame/GAME-CRAFT.md](docs/hgame/GAME-CRAFT.md) | [docs/hgame/UI-UX-STANDARD.md](docs/hgame/UI-UX-STANDARD.md) | \`npm run api -- --map\`。`,
     `> **核心红线**：品质与可玩性优先、独立项目工作台（\`npm run studio\`）与实机验收（\`npm run accept:studio\`）、Direct \`main\` 阶段提交。`,
+    '> 使用 3D 场景的游戏（含混合项目）默认执行[HGame 3D 游戏制作规范](docs/hgame/HGAME-3D.md)，程序化制作场景与道具，离线包上限 50 MB。',
     HGAME_RULES_END,
   ].join(eol);
 

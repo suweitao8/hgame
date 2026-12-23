@@ -13,6 +13,7 @@ description: >-
 本机所有游戏统一用 HGame 开发。本 Skill 与全部 `hgame-*` 技能随引擎一起存放在 `$HOME\Desktop\HGame\.agents\skills\`，和引擎代码同仓库、同版本管理；改技能就改这里。做项目过程中的新想法、流程改进与避坑经验记在 [references/ideas-and-changelog.md](references/ideas-and-changelog.md)。
 
 - **资产数据库管理规范（必读）**：[references/asset-db.md](references/asset-db.md)
+- 3D 游戏和使用 3D 场景的混合项目开工前必读[HGame 3D 游戏制作规范](../../../docs/guides/HGAME-3D.md)。
 - **项目想法与迭代日志**：[references/ideas-and-changelog.md](references/ideas-and-changelog.md)
 - **配套专项技能**：见文末第 6 节
 

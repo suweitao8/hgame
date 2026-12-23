@@ -9,6 +9,7 @@ HGame is an **AI-Native Universal HTML5 Game Template & Production Kit** built a
 - **风险匹配验证**：迭代期跑与改动匹配的局部检查，交付前过对应硬性门禁。
 
 ## 2. Architecture & Safety Boundaries
+- 3D 游戏和使用 3D 场景的混合项目默认执行[HGame 3D 游戏制作规范](docs/guides/HGAME-3D.md)。
 - **核心路径与版本**：运行时在 `assets/runtime/`（`VERSION` 须与 `index.js` 的 `HGAME_VERSION` 及根 `package.json` 一致）；脚手架 `scripts/create-game.mjs`；下游同步 `scripts/sync-games.mjs`（不触碰游戏 `src/`、`tests/` 与自制资产）；打包 `scripts/package-game.mjs`；资产库 `webasset/`（`npm run webasset`、`npm run assets:db -- sync`、`npm run assets:backup`）；可选联机工作区 `network/`。
 - **模块边界**：`core/`（单 RAF 调度器与 Scene/Entity）、`platform/`（浏览器/WebAsset 适配）、`physics/`（固定确定性 Rapier `0.21.0`）、`lockstep/`（仅确认帧调度）、`network/`（仅传输与房间同步，不吸收游戏规则）。UI 项目保持 `tickHz: 0`。
 - **公共仓库安全与下游隔离**：严禁提交私有材质/专有游戏资产/逆向 dump/密钥/本机路径；保留 `LICENSE`、Rapier/Three 声明与 `.env.example`。修改 HGame 仓库时，**禁止静默修改全局 Skill 目录或外部游戏项目**。

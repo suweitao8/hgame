@@ -36,6 +36,12 @@ test('create-game generates .hgame-sync.json, isolates engine files in .gitignor
     assert.doesNotMatch(await readFile(path.join(game, 'AGENTS.md'), 'utf8'), /accept:webasset/);
     assert.ok(manifest.files['docs/api/API-INDEX.json']);
     assert.ok(manifest.files['docs/hgame/AGENTS.md']);
+    const standard = 'docs/hgame/HGAME-3D.md';
+    assert.ok(manifest.files[standard]);
+    assert.ok((await readFile(path.join(game, 'AGENTS.md'), 'utf8')).includes(standard));
+    const rules = await readFile(path.join(game, standard), 'utf8');
+    assert.match(rules, /程序化场景与道具/);
+    assert.match(rules, /50 MB 离线包体/);
     const craft = 'docs/hgame/GAME-CRAFT.md';
     assert.ok(manifest.files[craft]);
     const guide = await readFile(path.join(game, craft), 'utf8');
@@ -146,6 +152,8 @@ test('sync-games classifies status, guards local edits, preserves game files, an
     assert.equal(await readFile(path.join(gOutdated, 'scripts', 'custom-audit.mjs'), 'utf8'), 'console.log("keep");\n');
     const outdatedAgents = await readFile(path.join(gOutdated, 'AGENTS.md'), 'utf8');
     assert.match(outdatedAgents, /<!-- HGAME:RULES:BEGIN -->/);
+    assert.ok(outdatedAgents.includes('docs/hgame/HGAME-3D.md'));
+    assert.ok((await stat(path.join(gOutdated, 'docs/hgame/HGAME-3D.md'))).isFile());
     assert.match(outdatedAgents, /Keep my project rule\./);
     assert.ok((await stat(path.join(gOutdated, 'docs', 'hgame', 'UI-UX-STANDARD.md'))).isFile());
     assert.ok((await stat(path.join(gLegacy, '.hgame-sync.json'))).isFile());
