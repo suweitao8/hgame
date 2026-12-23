@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Display original Blender edges in character previews and follow matching skinned meshes.
+
 - Display verified production stages separately from available previews and require actual UV evidence for RiderZIO.
 
 - Decode Meshopt character models and preview packed normal_rm textures with separate metallic data.

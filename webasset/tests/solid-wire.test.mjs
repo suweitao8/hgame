@@ -32,3 +32,29 @@ test('solid wire keeps depth, follows skin and morphs, and restores original mat
   assert.equal(mesh.material,original);
   assert.equal(mesh.children.length,0);
 });
+test('source edges preserve a quad without the glTF diagonal',()=>{
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1,1),new THREE.MeshStandardMaterial());
+  const view = solidWire([mesh],[[-1,1,0],[1,1,0],[1,1,0],[1,-1,0],[1,-1,0],[-1,-1,0],[-1,-1,0],[-1,1,0]]);
+  view.set(true);
+  assert.equal(mesh.children[0].geometry.attributes.position.count,8);
+  assert.equal(mesh.children[0].isLineSegments,true);
+  view.dispose();
+});
+
+test('original quad follows the skeleton without introducing a diagonal',()=>{
+  const g=new THREE.PlaneGeometry(1,1);
+  g.setAttribute('skinIndex',new THREE.Uint16BufferAttribute(new Uint16Array(16),4));
+  g.setAttribute('skinWeight',new THREE.Float32BufferAttribute([1,0,0,0,1,0,0,0,1,0,0,0,1,0,0,0],4));
+  const m=new THREE.SkinnedMesh(g,new THREE.MeshBasicMaterial());
+  const b=new THREE.Bone();
+  m.add(b);
+  m.bind(new THREE.Skeleton([b]));
+  const view=solidWire([m],[[-1,1,0],[1,1,0],[1,1,0],[1,-1,0],[1,-1,0],[-1,-1,0],[-1,-1,0],[-1,1,0]]);
+  view.set(true);
+  b.position.y=1;
+  view.update(500);
+  const lines=m.children.find(o=>o.isLineSegments);
+  assert.equal(lines.geometry.index.count,8);
+  assert.equal(lines.geometry.attributes.position.getY(0),1.5);
+  view.dispose();
+});

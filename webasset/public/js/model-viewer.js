@@ -89,12 +89,14 @@ export class CharacterModelViewer {
     this.vertices.textContent = '';
   }
 
-  async open(url, mode, playback) {
+  async open(url, mode, playback, edgeUrl) {
     this.clear();
     if (!url) return;
     const currentVersion = this.version;
     this.status.textContent = '正在载入模型…';
     let gltf, loadedBytes = 0;
+    const edges = edgeUrl ? await fetch(edgeUrl).then(r => r.json()).catch(() => null) : null;
+    if (currentVersion !== this.version) return;
     try {
       gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(url, event => { loadedBytes = event.loaded; });
     } catch (error) {
@@ -121,14 +123,14 @@ export class CharacterModelViewer {
       return;
     }
     try {
-      this.show3D(mode);
+      this.show3D(mode,edges);
     } catch (error) {
       this.status.textContent = error.message?.startsWith('骨骼动作') ? error.message : '无法显示 3D 模型：当前浏览器可能未启用 WebGL。';
       console.error('3D renderer unavailable:', error);
     }
   }
 
-  show3D(mode) {
+  show3D(mode,edges) {
     this.stage.hidden = false;
     const scene = new THREE.Scene();
     scene.add(new THREE.HemisphereLight(0xf6faff, 0x53614e, 2.2));
@@ -224,7 +226,8 @@ export class CharacterModelViewer {
         apply(on);
       };
     };
-    this.wireView = solidWire(meshes);
+    this.wireView = solidWire(meshes,edges);
+    this.wire.textContent = this.wireView.originalEdges ? '原始布线' : '三角线框';
     toggle(this.wire, this.wireView.set);
     if (meshes.some(mesh => mesh.skeleton?.bones.length)) {
       this.helper = new THREE.SkeletonHelper(this.gltf.scene);

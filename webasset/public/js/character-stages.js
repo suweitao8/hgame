@@ -62,13 +62,15 @@ export async function mergeLibrary(records) {
     const playback = row.actions?.length ? createPlayback(row.actions, recall(key), v => remember(key,v)) : null;
     if (playback) playback.camera = row.actionCamera;
     if (row.display?.avatar) character.headshotUrl = pathFor(row, row.display.avatar);
+    const edges = row.files?.find(f => f.stage === 'evidence' && f.name === 'edges.json');
     for (const f of displayFiles(row)) {
       const ext = f.name.split('.').pop().toLowerCase();
       const url = pathFor(row,f);
       const stage = f.stage || stageByFormat[ext];
       if (!stage || stage === 'delivery') continue;
       const sequenceUrl = f.sequence ? pathFor(row, {path:f.sequence}) : null;
-      character.packFiles.push({ ...f, url, ext, packId:row.id, sequenceUrl, previewBounds:row.previewBounds,
+      character.packFiles.push({ ...f, url, ext,
+        edgeUrl: edges && (f.name === 'quad.glb' || ['low','rig','motion','binding','deform'].includes(stage)) && ext === 'glb' ? pathFor(row,edges) : null, packId:row.id, sequenceUrl, previewBounds:row.previewBounds,
         playback: f.actionId || f.actionModel ? playback : null,
         stage:stage === 'rig' ? 'motion' : stage, version:f.version || row.id });
       if (f.avatar || (!character.avatarUrl && character.readonly && f.size)) character.avatarUrl = url;
@@ -188,7 +190,7 @@ export function showStep(character, step, showPane, showModel, requestedDesign) 
     }
     if (design === 'settings') options.push(['资料', () => showPane('settings')]);
   }
-  if (step === 'refine' && character.models?.low) options.push(['精修模型', () => showModel('low')]);
+  if (step === 'refine' && character.models?.low) options.push([character.models.low.caption || '精修模型', () => showModel('low')]);
   if (step === 'uv' && !staged.length && present.has('uv')) return showModel('uv');
   const priority = f => {
     if ((step === 'low' || step === 'binding') && f.ext === 'glb') return f.primary ? -4 : -3;
