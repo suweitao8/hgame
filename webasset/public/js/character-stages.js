@@ -1,6 +1,6 @@
 import { motionSource } from './action-playback.mjs';
 import { sharedReady } from './projects.js';
-import { checkedSteps, previewFiles, stageModels, embeddedMotion } from './character-filter.mjs';
+import { deliverySteps, resolveStep, checkedSteps, previewFiles, stageModels, embeddedMotion } from './character-filter.mjs';
 import { designStage, defaultDesign, displayFiles } from './design-flow.mjs';
 import { recall, remember } from './library-state.mjs';
 import { decodeStraightRgba } from './hgame-shared.js';
@@ -95,26 +95,20 @@ export function clearStage() {
 
 export function showStep(character, step, showPane, showModel, requestedDesign) {
   clearStage();
-  remember('step.' + character.id, step);
   const files = previewFiles(character.packFiles || []);
-  const hasDesign = character.assets?.length || character.generatedAssets?.length;
-  const present = new Set(files.map(f => f.stage));
+  const availableSteps = deliverySteps(character, files);
+  step = resolveStep(step, availableSteps);
+  if (step) remember('step.' + character.id, step);
   const embedded = embeddedMotion(character.models, files);
-  if (embedded) present.add('motion');
-  if (hasDesign || character.projectProfile || !character.readonly) present.add('design');
-  if (character.models?.high) present.add('high');
-  if (character.models?.low) present.add('refine');
-  if (character.models?.low && !character.production && !character.models.low.stage) present.add('uv');
   const hasLowModel = files.some(f => f.stage === 'low' && f.ext === 'glb');
-  if (!hasLowModel && !character.gameLowUrl) present.delete('low');
-  if (character.gameLowUrl) present.add('low');
   for (const button of steps) {
     button.setAttribute('aria-pressed', String(step === button.dataset.step));
     const id = button.dataset.step;
-    const checked = present.has(id) && !!character.checks?.includes(id);
+    button.hidden = !availableSteps.includes(id);
+    const checked = !button.hidden && !!character.checks?.includes(id);
     button.classList.toggle('verified', checked);
-    button.title = !present.has(id) ? '暂无产物' : checked ? '已核验' : '已有产物';
-    button.classList.toggle('populated', present.has(id));
+    button.title = checked ? '已核验' : '已有产物';
+    button.classList.toggle('populated', !button.hidden);
   }
   const tabs = document.querySelector('#design-tabs');
   tabs.hidden = step !== 'design';
@@ -127,9 +121,9 @@ export function showStep(character, step, showPane, showModel, requestedDesign) 
   picker.onchange = null;
   const prefix = step === 'motion' ? 'playback.' : 'version.';
   let versionKey = prefix + character.id + '.' + step;
-  if (step === 'low' && !present.has('low')) {
+  if (!step) {
     showPane('files');
-    panel.textContent = '暂无游戏低模';
+    panel.textContent = '暂无角色产物';
     return;
   }
   if (step === 'low' && character.gameLowUrl && !hasLowModel) {
@@ -148,24 +142,26 @@ export function showStep(character, step, showPane, showModel, requestedDesign) 
   let design;
   if (step === 'design') {
     const available = new Set(staged.map(designStage));
-    available.add('settings');
+    if (character.projectProfile || character.assets?.length || character.generatedAssets?.length || available.has('gallery'))
+      available.add('settings');
     const key = 'design.' + character.id;
-    design = defaultDesign(available, requestedDesign || recall(key));
+    const preferred = requestedDesign || recall(key);
+    design = defaultDesign(available, available.has(preferred) ? preferred : null);
     remember(key, design);
     versionKey += '.' + design;
-    staged = staged.filter(f => designStage(f) === design);
+    staged = staged.filter(f => designStage(f) === (design === 'settings' ? 'gallery' : design));
     for (const tab of tabs.querySelectorAll('[data-asset-stage]')) {
       const id = tab.dataset.assetStage;
-      tab.classList.toggle('populated', available.has(id));
+      tab.hidden = !available.has(id);
+      tab.classList.toggle('populated', !tab.hidden);
       tab.setAttribute('aria-selected', String(id === design));
       tab.tabIndex = id === design ? 0 : -1;
     }
-    if (design === 'settings') options.push(['资料', () => showPane('settings')]);
+    if (design === 'settings' && (character.projectProfile || !staged.length)) options.push(['资料', () => showPane('settings')]);
   }
   if (step === 'refine' && character.models?.low) options.push([character.models.low.caption || '精修模型', () => showModel('low')]);
-  if (step === 'uv' && !staged.length && present.has('uv')) return showModel('uv');
   const priority = f => {
-    if ((step === 'low' || step === 'binding') && f.ext === 'glb') return f.primary ? -4 : -3;
+    if (step === 'low' && f.ext === 'glb') return f.primary ? -4 : -3;
     if (f.primary) return -2;
     return 1;
   };
@@ -180,9 +176,9 @@ export function showStep(character, step, showPane, showModel, requestedDesign) 
     }
     const label = gameUrl ? '旧版动作（仅参考）' : shared?.actions.find(a => a.id === f.actionId)?.label || fileLabel(f);
     options.push([label, () => {
-      if (f.ext === 'glb') return showModel(['motion','deform','binding'].includes(step) ? 'motion' : 'low', f);
+      if (f.ext === 'glb') return showModel(step === 'motion' ? 'motion' : 'low', f);
       showPane('files');
-      if (step === 'low' || step === 'deform') {
+      if (step === 'low') {
         note.hidden = !f.metrics;
         note.textContent = f.metrics || '';
       }

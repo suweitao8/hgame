@@ -27,7 +27,7 @@ test('camera reset stays available', () => {
   assert.match(html, /id="model-wire"[^]*id="model-reset"/);
 });
 
-test('low flows into binding and bend checks, ending at motion', () => {
+test('show only five character deliverables', () => {
   const steps = [...html.matchAll(/data-step="([^"]+)"/g)].map(m => m[1]);
-  assert.deepEqual(steps, ['design','high','refine','topology','uv','texture','low','binding','deform','motion']);
+  assert.deepEqual(steps, ['design','high','refine','low','motion']);
 });

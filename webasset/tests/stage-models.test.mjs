@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { checkedSteps, previewFiles, stageModels, embeddedMotion } from '../public/js/character-filter.mjs';
+import { deliverySteps, resolveStep, checkedSteps, previewFiles, stageModels, embeddedMotion } from '../public/js/character-filter.mjs';
 
 test('legacy evidence joins the model and binding stages and a static low does not imply motion', () => {
   const low = {stage:'low', ext:'glb'};
@@ -48,4 +48,23 @@ test('checks are separate from availability and cannot survive a changed UV file
   assert.deepEqual(checkedSteps(row),['uv']);
   uv.sha256='b'.repeat(64);
   assert.deepEqual(checkedSteps(row),[]);
+});
+
+test('only available deliverables appear, engineering evidence is never a finished model',()=>{
+  const proof=['topology','uv','texture','binding','deform','inspection'].map(stage=>({stage,ext:'png'}));
+  assert.deepEqual(deliverySteps({readonly:true},previewFiles(proof)),[]);
+  const row={projectProfile:{},models:{high:{},low:{stage:'refine'}},gameLowUrl:'game'};
+  assert.deepEqual(deliverySteps(row,[...proof,{stage:'motion',ext:'glb'}]),['design','high','refine','low','motion']);
+  assert.deepEqual(deliverySteps({readonly:true},[{stage:'low',ext:'glb'}]),['low']);
+  assert.deepEqual(deliverySteps({readonly:true},[{stage:'design',ext:'png'}]),['design']);
+});
+test('old bookmarks and missing stages fall back to real deliverables',()=>{
+  const stages=['design','refine','low','motion'];
+  for (const key of ['deform','binding','skeleton','weights','rig','bake','delivery'])
+    assert.equal(resolveStep(key,stages),'motion');
+  for (const key of ['inspection','uv','topology','texture'])
+    assert.equal(resolveStep(key,stages),'low');
+  assert.equal(resolveStep('motion',['design','low']),'low');
+  assert.equal(resolveStep('low',['design','refine']),'refine');
+  assert.equal(resolveStep('low',[]),undefined);
 });

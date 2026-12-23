@@ -1,7 +1,7 @@
 import { mergeProfiles, renderVoice, addProjectInfo } from './project-voices.mjs';
 import { categoriesReady, project, projectKey } from './projects.js';
 import { recall, remember } from './library-state.mjs';
-import { productionStep, classify, matching, characterLabel } from './character-filter.mjs';
+import { classify, matching, characterLabel } from './character-filter.mjs';
 import { clearStage, mergeLibrary, showStep, frontImage } from './character-stages.js';
 import { CharacterModelViewer } from './model-viewer.js';
 import { createSidebarSquareCard } from './hgame-shared.js';
@@ -310,6 +310,10 @@ function renderCharacterList() {
 
 function clearSelection() {
   activeCharacterId = null;
+  for (const button of document.querySelectorAll('[data-step]')) {
+    button.hidden = true;
+    button.setAttribute('aria-pressed', 'false');
+  }
   closeCharacterRename();
   assetCharacterTitle.textContent = '角色';
   characterRenameButton.hidden = true;
@@ -474,8 +478,6 @@ function selectCharacter(characterId) {
   activeCharacterId = character.id;
   remember(projectKey('character.id'), character.id);
   const last = recall(projectKey('character.step'), recall('step.' + character.id));
-  const saved = ['bake','delivery','rig'].includes(last) ? 'motion' : productionStep(last);
-  const step = [...document.querySelectorAll('[data-step]')].find(btn => btn.dataset.step === saved)?.dataset.step;
   closeCharacterRename();
   if (assetCharacterTitle) assetCharacterTitle.textContent = [character.name || character.id, characterLabel(character)].filter(Boolean).join(' · ');
 
@@ -486,9 +488,7 @@ function selectCharacter(characterId) {
 
   renderProfileFront(character);
   renderCharacterSettings(character);
-  if (step !== 'low' && character.readonly && character.projectProfile && !character.packFiles.length) showStep(character,'design',selectAssetStage,null,'settings');
-  else openStep(step || (character.readonly && !character.packFiles.some(f => f.stage === 'design') ? 'motion' : 'design'));
-
+  openStep(last || 'design');
 }
 
 function showAssetToast(message, duration = 3000) {

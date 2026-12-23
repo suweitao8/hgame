@@ -36,6 +36,27 @@ export function previewFiles(files) {
   });
 }
 
+// Evidence stays in the pack. Only usable assets get a viewer tab.
+export function deliverySteps(row, files) {
+  const stages = [];
+  if (row.projectProfile || row.assets?.length || row.generatedAssets?.length ||
+      files.some(f => f.stage === 'design')) stages.push('design');
+  if (row.models?.high) stages.push('high');
+  if (row.models?.low) stages.push('refine');
+  if (row.gameLowUrl || files.some(f => f.stage === 'low' && f.ext === 'glb')) stages.push('low');
+  if (embeddedMotion(row.models, files) || files.some(f => f.stage === 'motion' && f.ext === 'glb'))
+    stages.push('motion');
+  return stages;
+}
+
+export function resolveStep(saved, stages) {
+  let key = productionStep(saved);
+  if (['topology','uv','texture'].includes(key)) key = 'low';
+  if (['binding','deform','bake','delivery','rig'].includes(key)) key = 'motion';
+  if (stages.includes(key)) return key;
+  return key && key !== 'design' ? stages.at(-1) : stages[0];
+}
+
 export function classify(rows, categories) {
   return rows.map(row => ({
     ...row,

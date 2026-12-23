@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Show only available character deliverables in WebAsset and restore legacy stage bookmarks.
+
 - Preserve character wire overlays when corrective shapes expand the bounds.
 
 - Display original Blender edges in character previews and follow matching skinned meshes.
