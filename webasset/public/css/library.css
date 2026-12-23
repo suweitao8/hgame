@@ -58,3 +58,9 @@
 #prompt-meta {color:var(--accent);margin-top:10px;font:12px/1.6 system-ui;overflow-wrap:anywhere}
 #prompt-text {font:14px/1.6 system-ui;margin:6px 0 0;user-select:text}
 #prompt-toggle[aria-expanded=true] {color:var(--accent);border-color:currentColor}
+.site-header select#current-project {
+  width:8.6em; max-width:100%; padding:7px 10px; font:inherit; font-weight:700;
+  color:var(--ink); background:var(--panel-raised); border:var(--stroke);
+  border-radius:10px; box-shadow:var(--lift); cursor:pointer;
+}
+.site-header select#current-project:hover { background:var(--mint) }

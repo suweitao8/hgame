@@ -1,5 +1,8 @@
+import { mountProjectSwitch } from './project-switch.mjs';
 const root = '/api/hgame/shared/';
-export const project = document.querySelector('#current-project').textContent.trim();
+const label = document.querySelector('#current-project');
+export const project = label.textContent.trim();
+mountProjectSwitch(label, project);
 const read = async (name, fallback) => {
   try {
     const res = await fetch(root + name, {cache:'no-cache'});
