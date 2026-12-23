@@ -14,8 +14,8 @@ export function solidWire(meshes, sourceEdges) {
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position',new THREE.Float32BufferAttribute(sourceEdges.flat(),3));
     geometry.computeBoundingBox();
-    meshes[0].geometry.computeBoundingBox();
-    const bounds = meshes[0].geometry.boundingBox;
+    // The original edges describe the rest positions, excluding morph target bounds.
+    const bounds = new THREE.Box3().setFromBufferAttribute(meshes[0].geometry.attributes.position);
     const ratio = bounds.getSize(new THREE.Vector3()).y / geometry.boundingBox.getSize(new THREE.Vector3()).y;
     geometry.scale(ratio,ratio,ratio);
     if (geometry.boundingBox.min.distanceTo(bounds.min)<1e-5 && geometry.boundingBox.max.distanceTo(bounds.max)<1e-5) {

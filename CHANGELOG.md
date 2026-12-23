@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Preserve character wire overlays when corrective shapes expand the bounds.
+
 - Display original Blender edges in character previews and follow matching skinned meshes.
 
 - Display verified production stages separately from available previews and require actual UV evidence for RiderZIO.

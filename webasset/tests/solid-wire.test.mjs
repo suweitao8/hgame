@@ -58,3 +58,17 @@ test('original quad follows the skeleton without introducing a diagonal',()=>{
   assert.equal(lines.geometry.attributes.position.getY(0),1.5);
   view.dispose();
 });
+
+test('morph bounds do not invalidate matching rest edges',()=>{
+  const g=new THREE.PlaneGeometry(1,1);
+  g.morphTargetsRelative=true;
+  g.morphAttributes.position=[new THREE.Float32BufferAttribute([0,.3,0,0,0,0,0,0,0,0,0,0],3)];
+  const mesh=new THREE.Mesh(g,new THREE.MeshBasicMaterial());
+  const view=solidWire([mesh],[[-.5,.5,0],[.5,.5,0],[.5,.5,0],[.5,-.5,0]]);
+  assert.equal(view.originalEdges,true);
+  view.set(true);
+  mesh.morphTargetInfluences[0]=1;
+  view.update(500);
+  assert.ok(Math.abs(mesh.children[0].geometry.attributes.position.getY(0)-.8)<1e-5);
+  view.dispose();
+});
