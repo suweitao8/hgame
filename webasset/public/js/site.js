@@ -1,7 +1,7 @@
 import { mergeProfiles, renderVoice, addProjectInfo } from './project-voices.mjs';
 import { categoriesReady, project, projectKey } from './projects.js';
 import { recall, remember } from './library-state.mjs';
-import { classify, matching, characterLabel } from './character-filter.mjs';
+import { productionStep, classify, matching, characterLabel } from './character-filter.mjs';
 import { clearStage, mergeLibrary, showStep, frontImage } from './character-stages.js';
 import { CharacterModelViewer } from './model-viewer.js';
 import { createSidebarSquareCard } from './hgame-shared.js';
@@ -476,7 +476,7 @@ function selectCharacter(characterId) {
   remember(projectKey('character.id'), character.id);
   const last = recall(projectKey('character.step'), recall('step.' + character.id));
   if (['bake','delivery'].includes(last)) remember(projectKey('character.preview'), 'bake');
-  const saved = ['bake','delivery','rig'].includes(last) ? 'motion' : last;
+  const saved = ['bake','delivery','rig'].includes(last) ? 'motion' : productionStep(last);
   const step = [...document.querySelectorAll('[data-step]')].find(btn => btn.dataset.step === saved)?.dataset.step;
   closeCharacterRename();
   if (assetCharacterTitle) assetCharacterTitle.textContent = [character.name || character.id, characterLabel(character)].filter(Boolean).join(' · ');

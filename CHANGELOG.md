@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- WebAsset groups character comparison images under the low model, combines skeleton and weights under binding, and ends with bend checks and animation. GLB previews show file and embedded texture sizes.
+
 - Let players switch between 夜校突围 and 首领连战 through the image cards below the full-width game.
 
 - Keep routine playtests in the sidebar and preserve direct links to specialist reviews without changing the remembered game mode.

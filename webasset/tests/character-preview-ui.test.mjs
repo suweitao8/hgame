@@ -29,7 +29,7 @@ test('preview tools include camera reset and the sequence toolbar stays outside 
   assert.match(player, /abort\.signal\.addEventListener\('abort', \(\) => tools\.remove\(\)\)/);
 });
 
-test('game low models have a dedicated inspection step between refinement and animation', () => {
+test('low flows into binding and bend checks, ending at motion', () => {
   const steps = [...html.matchAll(/data-step="([^"]+)"/g)].map(m => m[1]);
-  assert.deepEqual(steps.slice(steps.indexOf('refine'),steps.indexOf('motion')+1), ['refine','low','motion']);
+  assert.deepEqual(steps, ['design','high','refine','topology','uv','texture','low','binding','deform','motion']);
 });

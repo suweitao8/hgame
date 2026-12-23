@@ -16,12 +16,21 @@ export function embeddedMotion(models, files) {
   return models?.low || null;
 }
 
+export function productionStep(stage) {
+  if (stage === 'inspection') return 'low';
+  if (stage === 'weights' || stage === 'skeleton') return 'binding';
+  return stage;
+}
+
 export function previewFiles(files) {
   const action = files.find(f => f.stage === 'motion' && f.ext === 'glb' && f.actionModel && f.playback);
   const sequences = files.some(f => f.stage === 'bake' && f.sequenceUrl && !f.continuation);
-  return files.filter(f => {
+  return files.map(f => {
+    const stage = productionStep(f.stage);
+    return stage === f.stage ? f : {...f, stage};
+  }).filter(f => {
     if (f.continuation) return false;
-    if (['topology','uv','texture','low','inspection','skeleton','weights','deform','ingame'].includes(f.stage))
+    if (['topology','uv','texture','low','binding','deform'].includes(f.stage))
       return ['glb','webp','png','jpg','jpeg'].includes(f.ext);
     if (f.stage === 'motion' || f.stage === 'rig') return action ? f === action : f.ext === 'glb';
     if (f.stage === 'bake' && sequences) return !!f.sequenceUrl;

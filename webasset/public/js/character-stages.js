@@ -83,6 +83,8 @@ export function showStep(character, step, showPane, showModel, requestedDesign) 
   if (character.models?.high) present.add('high');
   if (character.models?.low) present.add('refine');
   if (character.models?.low) present.add('uv');
+  const hasLowModel = files.some(f => f.stage === 'low' && f.ext === 'glb');
+  if (!hasLowModel && !character.gameLowUrl) present.delete('low');
   if (character.gameLowUrl) present.add('low');
   for (const button of steps) {
     button.setAttribute('aria-pressed', String(step === button.dataset.step));
@@ -125,7 +127,7 @@ export function showStep(character, step, showPane, showModel, requestedDesign) 
     panel.textContent = '暂无游戏低模';
     return;
   }
-  if (step === 'low' && character.gameLowUrl && !files.some(f => f.stage === 'low')) {
+  if (step === 'low' && character.gameLowUrl && !hasLowModel) {
     showPane('files');
     const frame = document.createElement('iframe');
     frame.title = character.name + ' · 游戏低模';
@@ -159,6 +161,7 @@ export function showStep(character, step, showPane, showModel, requestedDesign) 
   if (step === 'refine' && character.models?.low) options.push(['精修模型', () => showModel('low')]);
   if (step === 'uv' && !staged.length && present.has('uv')) return showModel('uv');
   const priority = f => {
+    if ((step === 'low' || step === 'binding') && f.ext === 'glb') return f.primary ? -4 : -3;
     if (f.primary || (f.sequenceUrl && !f.version.startsWith('旧版'))) return -2;
     if (f.sequenceUrl) return 0;
     if (step === 'bake' && f.version.startsWith('旧版')) return 3;
@@ -168,9 +171,9 @@ export function showStep(character, step, showPane, showModel, requestedDesign) 
   for (const f of staged) {
     const label = shared?.actions.find(a => a.id === f.actionId)?.label || fileLabel(f);
     options.push([label, () => {
-      if (f.ext === 'glb') return showModel(['motion','deform','skeleton','weights'].includes(step) ? 'motion' : 'low', f);
+      if (f.ext === 'glb') return showModel(['motion','deform','binding'].includes(step) ? 'motion' : 'low', f);
       if (step !== 'bake') showPane('files');
-      if (step === 'inspection') {
+      if (step === 'low' || step === 'deform') {
         note.hidden = !f.metrics;
         note.textContent = f.metrics || '';
       }
@@ -199,6 +202,7 @@ export function showStep(character, step, showPane, showModel, requestedDesign) 
   picker.onchange = () => {
     remember(versionKey, options[picker.selectedIndex]?.[0]);
     clearStage();
+    note.hidden = true;
     if (design && picker.hidden && staged[0]?.caption) {
       note.textContent = staged[0].caption;
       note.hidden = false;

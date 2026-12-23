@@ -42,7 +42,7 @@ test('library offers an initially hidden native playtest workspace without loadi
     assert.doesNotMatch(studio,/<aside|studio-search|studio-fullscreen|全屏/);
     assert.match(studio,/id="studio-stage"[\s\S]*<nav id="studio-list" class="asset-character-list"/);
     assert.doesNotMatch(html, /game-preview|<iframe|data-purpose|nav-bundles|games-view|tests-view/);
-    assert.deepEqual([...html.matchAll(/data-step="([^"]+)"/g)].map(m => m[1]), ['design','high','refine','motion']);
+    assert.deepEqual([...html.matchAll(/data-step="([^"]+)"/g)].map(m => m[1]), ['design','high','refine','topology','uv','texture','low','binding','deform','motion']);
     for (const id of ['asset-model-status','model-clip','model-time','model-bones','model-wire']) {
       assert.ok(html.includes('id="' + id + '"'));
     }

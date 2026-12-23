@@ -2,12 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { previewFiles, stageModels, embeddedMotion } from '../public/js/character-filter.mjs';
 
-test('production evidence keeps its own stage and a static low does not imply motion', () => {
+test('legacy evidence joins the model and binding stages and a static low does not imply motion', () => {
   const low = {stage:'low', ext:'glb'};
   const evidence = ['topology','uv','texture','inspection','skeleton','weights','deform','ingame']
     .map(stage => ({stage, ext:'png'}));
   const files = [low, ...evidence];
-  assert.deepEqual(previewFiles([...files, {stage:'texture',ext:'blend'}, {...low,continuation:true}]), files);
+  assert.deepEqual(previewFiles([...files, {stage:'texture',ext:'blend'}, {...low,continuation:true}]).map(f=>f.stage),
+    ['low','topology','uv','texture','low','binding','binding','deform']);
+  assert.equal(evidence[3].stage,'inspection');
   assert.equal(embeddedMotion({low}, files), null);
   assert.deepEqual(previewFiles([...files,{stage:'motion',ext:'glb'}]).at(-1), {stage:'motion',ext:'glb'});
 });

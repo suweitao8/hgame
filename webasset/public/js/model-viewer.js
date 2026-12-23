@@ -92,9 +92,9 @@ export class CharacterModelViewer {
     if (!url) return;
     const currentVersion = this.version;
     this.status.textContent = '正在载入模型…';
-    let gltf;
+    let gltf, loadedBytes = 0;
     try {
-      gltf = await new GLTFLoader().loadAsync(url);
+      gltf = await new GLTFLoader().loadAsync(url, event => { loadedBytes = event.loaded; });
     } catch (error) {
       if (currentVersion === this.version) {
         this.status.textContent = '模型加载失败：请检查 GLB 是否自包含贴图、是否使用了不支持的压缩格式。';
@@ -107,6 +107,11 @@ export class CharacterModelViewer {
       return;
     }
     this.gltf = gltf;
+    const {images = [], bufferViews = []} = gltf.parser.json;
+    const views = new Set(images.map(image => image.bufferView));
+    const imageBytes = [...views].reduce((sum, i) => sum + (bufferViews[i]?.byteLength || 0), 0);
+    this.sizeLabel = loadedBytes ? ' · GLB ' + (loadedBytes / 1048576).toFixed(2) + ' MiB' : '';
+    if (imageBytes) this.sizeLabel += ' · 内嵌贴图 ' + (imageBytes / 1024).toFixed(1) + ' KiB';
     this.shared = playback;
     this.clipKey = 'clip.' + url;
     if (mode === 'uv') {
@@ -300,7 +305,7 @@ export class CharacterModelViewer {
 
   updateStats(meshes, target = this.vertices) {
     this.status.textContent = '';
-    target.textContent = meshStats(meshes).vertices.toLocaleString() + ' 顶点';
+    target.textContent = meshStats(meshes).vertices.toLocaleString() + ' 顶点' + this.sizeLabel;
     target.title = 'GLB 顶点数包含 UV 和法线拆点';
     target.hidden = false;
   }
