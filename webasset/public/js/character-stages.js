@@ -18,6 +18,9 @@ export async function mergeLibrary(records) {
     const id = row.characterId || row.id;
     const character = byId.get(id) || { id, name:row.name, readonly:true, assets:[], generatedAssets:[], models:{} };
     byId.set(id, character);
+    if (row.kaisenId) character.kaisenId = row.kaisenId;
+    if (row.custom === true) character.custom = true;
+    if (row.role) character.role = row.role;
     character.packFiles ??= [];
     character.keywords = [...(character.keywords || []), row.kaisenId, row.display?.form,
       row.display?.origin, ...(row.display?.aliases || []),

@@ -39,15 +39,31 @@ export function counts(rows) {
   return totals;
 }
 
+// Legacy shared entries predate explicit custom and role fields.
+const customMobs = new Set(['mob-brass', 'inkhair', 'exam']);
+
+export function characterLabel(row) {
+  const mob = customMobs.has(row.kaisenId || row.projectProfile?.id);
+  if (!mob && !row.custom && !row.projectProfile?.custom) return '';
+  const role = row.role || row.projectProfile?.role || (mob ? '小兵' : '');
+  return role ? '自定义 · ' + role : '自定义角色';
+}
+
 export function matching(rows, category, input) {
   const terms = input.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
-  return rows.filter(row => {
-    if (category && row.category !== category) return false;
-    if (!terms.length) return true;
-    const fields = [row.id, row.name, row.category, ...row.keywords || [], ...row.aliases || []]
-      .map(value => String(value ?? '').toLocaleLowerCase());
-    return terms.every(term => fields.some(field => field.includes(term)));
-  });
+  const regular = [], custom = [];
+  for (const row of rows) {
+    if (category && row.category !== category) continue;
+    const label = characterLabel(row);
+    if (terms.length) {
+      const fields = [row.id, row.name, row.category, ...row.keywords || [], ...row.aliases || []];
+      if (label) fields.push('自定义角色', label.replace(' · ', ''));
+      const values = fields.map(value => String(value ?? '').toLocaleLowerCase());
+      if (!terms.every(term => values.some(field => field.includes(term)))) continue;
+    }
+    (label ? custom : regular).push(row);
+  }
+  return regular.concat(custom);
 }
 
 export function sceneProject(row, categories) {

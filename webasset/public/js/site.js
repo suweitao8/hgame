@@ -1,7 +1,7 @@
 import { mergeProfiles, renderVoice, addProjectInfo } from './project-voices.mjs';
 import { categoriesReady, project, projectKey } from './projects.js';
 import { recall, remember } from './library-state.mjs';
-import { classify, matching } from './character-filter.mjs';
+import { classify, matching, characterLabel } from './character-filter.mjs';
 import { clearStage, mergeLibrary, showStep, frontImage } from './character-stages.js';
 import { CharacterModelViewer } from './model-viewer.js';
 import { createSidebarSquareCard } from './hgame-shared.js';
@@ -293,6 +293,13 @@ function renderCharacterList() {
         imgEl.style.transform = 'scale(' + Math.max(1, 2 * imgEl.naturalWidth / imgEl.naturalHeight) + ')';
       });
     }
+    const label = characterLabel(character);
+    if (label) {
+      const subtitle = document.createElement('small');
+      subtitle.textContent = label;
+      button.append(subtitle);
+      button.title += ' · ' + label;
+    }
     button.dataset.character = character.id;
     characterList.append(button);
   }
@@ -470,7 +477,7 @@ function selectCharacter(characterId) {
   const saved = ['bake','delivery','rig'].includes(last) ? 'motion' : last;
   const step = [...document.querySelectorAll('[data-step]')].find(btn => btn.dataset.step === saved)?.dataset.step;
   closeCharacterRename();
-  if (assetCharacterTitle) assetCharacterTitle.textContent = character.name || character.id;
+  if (assetCharacterTitle) assetCharacterTitle.textContent = [character.name || character.id, characterLabel(character)].filter(Boolean).join(' · ');
 
   if (characterRenameButton) characterRenameButton.hidden = !!character.readonly;
   for (const button of characterList.querySelectorAll('.asset-character-item')) {

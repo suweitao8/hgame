@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { classify, matching, counts, previewFiles } from '../public/js/character-filter.mjs';
+import { characterLabel, classify, matching, counts, previewFiles } from '../public/js/character-filter.mjs';
 
 test('motion only offers 3D previews, even when a review video was primary', () => {
   const motion = {stage:'motion', ext:'glb'};
@@ -41,4 +41,19 @@ test('combined lookup uses character, form and action terms within one project',
 test('new characters keep their project until explicitly classified',()=>{
   const rows=classify([{id:'a',keywords:['项目:咒术回战']},{id:'b',keywords:['项目:咒术回战']},{id:'c',keywords:['咒术回战']}],{b:'其他'});
   assert.deepEqual(rows.map(row=>row.category),['咒术回战','其他','未分类']);
+});
+
+test('custom characters sort last within a project and remain searchable by role', () => {
+  const rows = [
+    {kaisenId:'inkhair'}, {kaisenId:'sukuna'}, {kaisenId:'exam'},
+    {name:'铜哨'}, {projectProfile:{id:'mob-brass'}}, {custom:true, role:'首领'},
+  ].map(row => ({category:'咒术回战', ...row}));
+  const [hair, king, exam, namesake, brass, boss] = rows;
+  const search = input => matching([...rows, {custom:true, category:'其他'}], '咒术回战', input);
+  assert.deepEqual(search(''), [king, namesake, hair, exam, brass, boss]);
+  assert.deepEqual(search('自定义角色'), [hair, exam, brass, boss]);
+  assert.deepEqual(search('自定义 小兵'), [hair, exam, brass]);
+  assert.equal(characterLabel(brass), '自定义 · 小兵');
+  assert.equal(characterLabel(boss), '自定义 · 首领');
+  assert.equal(characterLabel({custom:true}), '自定义角色');
 });
