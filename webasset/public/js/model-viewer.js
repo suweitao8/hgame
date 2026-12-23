@@ -1,3 +1,4 @@
+import { octahedra } from './arp-bones.js';
 import { solidWire } from './solid-wire.mjs';
 import { meshStats, previewIndex } from './preview-data.mjs';
 import { matchedClips } from './action-playback.mjs';
@@ -230,13 +231,15 @@ export class CharacterModelViewer {
     this.wire.textContent = this.wireView.originalEdges ? '原始布线' : '三角线框';
     toggle(this.wire, this.wireView.set);
     if (meshes.some(mesh => mesh.skeleton?.bones.length)) {
-      this.helper = new THREE.SkeletonHelper(this.gltf.scene);
+      const joints = [...new Set(meshes.flatMap(m => m.skeleton?.bones || []))];
+      this.helper = joints.every(b => b.userData.arpLength > 0 && b.userData.arpName)
+        ? octahedra(joints,this.stage) : new THREE.SkeletonHelper(this.gltf.scene);
       this.helper.visible = false;
       this.helper.renderOrder = 1000;
       this.helper.material.depthTest = false;
       this.helper.material.depthWrite = false;
       scene.add(this.helper);
-      toggle(this.bones, on => { this.helper.visible = on; });
+      toggle(this.bones, on => { if (this.helper.showBones) this.helper.showBones(on); else this.helper.visible = on; });
     }
 
     const shared = this.shared;
@@ -293,6 +296,10 @@ export class CharacterModelViewer {
         controls.update();
         const depth = camera.isPerspectiveCamera ? controls.getDistance() : 1;
         this.wireView.update(renderer.domElement.height * size * camera.projectionMatrix.elements[5] / (2 * depth));
+        if (this.helper?.visible && this.helper.updateBones) {
+          this.gltf.scene.updateMatrixWorld(true);
+          this.helper.updateBones();
+        }
         renderer.render(scene, camera);
       }
     };
